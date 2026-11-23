@@ -1,3 +1,3 @@
-// Catalog engine — public entry point.
-// Nothing is exported yet: the public surface is defined by the project owner.
-export {};
+// API pública del motor.
+export * from './core/index.js';
+export * from './infrastructure/index.js';
