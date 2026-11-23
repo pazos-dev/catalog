@@ -14,13 +14,19 @@ export class ProductApplication {
   static create(
     dto: CreateProductDto,
     categories: CategoryRepository,
+    classifications: ClassificationRepository,
     products: ProductRepository,
   ): Product {
     const product = new Product(dto);
+    const category = categories.findById(product.categoryId);
 
-    if (categories.findById(product.categoryId) === null) {
+    if (category === null) {
       throw InvalidProductError.categoryNotFound(product.categoryId);
     }
+
+    ProductRules.assertValuesFitCategory(product.values, category, (id) =>
+      classifications.findById(id),
+    );
 
     products.save(product);
 

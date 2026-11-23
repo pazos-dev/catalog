@@ -15,4 +15,16 @@ export class InvalidClassificationError extends DomainError {
   static blankName(): InvalidClassificationError {
     return new InvalidClassificationError('el nombre no puede estar vacío');
   }
+
+  static blankOptionId(): InvalidClassificationError {
+    return new InvalidClassificationError('el id de la opción no puede estar vacío');
+  }
+
+  static blankOptionName(): InvalidClassificationError {
+    return new InvalidClassificationError('el nombre de la opción no puede estar vacío');
+  }
+
+  static duplicateOptionId(id: string): InvalidClassificationError {
+    return new InvalidClassificationError(`la opción ${id} está repetida`);
+  }
 }

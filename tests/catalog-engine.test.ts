@@ -26,6 +26,17 @@ const crearMotorConClasificaciones = (): CatalogEngine => {
   return motor;
 };
 
+const crearMotorConOpciones = (): CatalogEngine => {
+  const motor = new CatalogEngine();
+
+  motor.createClassification({ id: 'c1', name: 'Marca', options: [{ id: 'o1', name: 'La Superiora' }] });
+  motor.createClassification({ id: 'c2', name: 'Corte' });
+
+  motor.createCategory({ id: 'cat-1', name: 'Carnes', classificationFieldIds: ['c2', 'c1'] });
+
+  return motor;
+};
+
 describe('entidades', () => {
   it('rechaza una categoría con id vacío', () => {
     assert.throws(() => new Category({ id: '  ', name: 'Carnes' }), (error: unknown) => {
@@ -71,6 +82,48 @@ describe('entidades', () => {
     ids.push('c2');
 
     assert.deepEqual(categoria.classificationFieldIds, ['c1']);
+  });
+});
+
+describe('clasificación con opciones', () => {
+  it('expone las opciones declaradas y las congela', () => {
+    const clasificacion = new Classification({
+      id: 'c1',
+      name: 'Marca',
+      options: [{ id: 'o1', name: 'La Superiora' }],
+    });
+
+    assert.deepEqual(clasificacion.options.map((option) => option.id), ['o1']);
+    assert.equal(clasificacion.options[0]?.name, 'La Superiora');
+    assert.throws(() => (clasificacion.options as unknown as unknown[]).push('x'), TypeError);
+  });
+
+  it('rechaza opciones repetidas y opciones en blanco', () => {
+    assert.throws(
+      () =>
+        new Classification({
+          id: 'c1',
+          name: 'Marca',
+          options: [
+            { id: 'o1', name: 'La Superiora' },
+            { id: 'o1', name: 'Otra' },
+          ],
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof InvalidClassificationError);
+        assert.match(error.message, /o1/);
+        return true;
+      },
+    );
+
+    assert.throws(
+      () => new Classification({ id: 'c1', name: 'Marca', options: [{ id: 'o1', name: '  ' }] }),
+      (error: unknown) => {
+        assert.ok(error instanceof InvalidClassificationError);
+        assert.equal(error.code, 'CLASSIFICATION_INVALID');
+        return true;
+      },
+    );
   });
 });
 
@@ -161,5 +214,143 @@ describe('producto', () => {
     const producto = motor.createProduct({ id: 'p-1', name: 'Varios', categoryId: 'cat-1' });
 
     assert.deepEqual(motor.getProductClassifications(producto), []);
+  });
+});
+
+describe('valores de clasificación', () => {
+  it('acepta un valor que referencia una opción declarada', () => {
+    const motor = crearMotorConOpciones();
+
+    const producto = motor.createProduct({
+      id: 'p-1',
+      name: 'Asado',
+      categoryId: 'cat-1',
+      values: [{ classificationId: 'c1', optionId: 'o1' }],
+    });
+
+    assert.equal(producto.values.length, 1);
+    assert.equal(producto.values[0]?.classificationId, 'c1');
+    assert.equal(producto.values[0]?.optionId, 'o1');
+    assert.equal(producto.values[0]?.text, null);
+    assert.equal(producto.values[0]?.isFreeText, false);
+    assert.equal(motor.findProduct('p-1')?.values[0]?.optionId, 'o1');
+  });
+
+  it('acepta un valor de texto libre', () => {
+    const motor = crearMotorConOpciones();
+
+    const producto = motor.createProduct({
+      id: 'p-1',
+      name: 'Asado',
+      categoryId: 'cat-1',
+      values: [{ classificationId: 'c2', text: 'libre' }],
+    });
+
+    assert.equal(producto.values[0]?.text, 'libre');
+    assert.equal(producto.values[0]?.optionId, null);
+    assert.equal(producto.values[0]?.isFreeText, true);
+    assert.equal(motor.findProduct('p-1')?.values[0]?.text, 'libre');
+  });
+
+  it('rechaza un valor de una clasificación que la categoría no declara', () => {
+    const motor = new CatalogEngine();
+
+    motor.createClassification({ id: 'c2', name: 'Corte' });
+    motor.createClassification({ id: 'c9', name: 'Color' });
+    motor.createCategory({ id: 'cat-1', name: 'Carnes', classificationFieldIds: ['c2'] });
+
+    assert.throws(
+      () =>
+        motor.createProduct({
+          id: 'p-1',
+          name: 'Asado',
+          categoryId: 'cat-1',
+          values: [{ classificationId: 'c9', text: 'rojo' }],
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof InvalidProductError);
+        assert.equal(error.code, 'PRODUCT_INVALID');
+        assert.match(error.message, /c9/);
+        return true;
+      },
+    );
+    assert.equal(motor.findProduct('p-1'), null);
+  });
+
+  it('rechaza un valor con una opción que la clasificación no declara', () => {
+    const motor = crearMotorConOpciones();
+
+    assert.throws(
+      () =>
+        motor.createProduct({
+          id: 'p-1',
+          name: 'Asado',
+          categoryId: 'cat-1',
+          values: [{ classificationId: 'c1', optionId: 'o9' }],
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof InvalidProductError);
+        assert.match(error.message, /o9/);
+        return true;
+      },
+    );
+    assert.equal(motor.findProduct('p-1'), null);
+  });
+
+  it('rechaza dos valores para la misma clasificación', () => {
+    const motor = crearMotorConOpciones();
+
+    assert.throws(
+      () =>
+        motor.createProduct({
+          id: 'p-1',
+          name: 'Asado',
+          categoryId: 'cat-1',
+          values: [
+            { classificationId: 'c1', optionId: 'o1' },
+            { classificationId: 'c1', text: 'otra' },
+          ],
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof InvalidProductError);
+        assert.match(error.message, /c1/);
+        return true;
+      },
+    );
+    assert.equal(motor.findProduct('p-1'), null);
+  });
+
+  it('rechaza un valor con opción y texto a la vez', () => {
+    assert.throws(
+      () =>
+        new Product({
+          id: 'p-1',
+          name: 'Asado',
+          categoryId: 'cat-1',
+          values: [{ classificationId: 'c1', optionId: 'o1', text: 'libre' }],
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof InvalidProductError);
+        assert.equal(error.code, 'PRODUCT_INVALID');
+        return true;
+      },
+    );
+  });
+
+  it('rechaza un valor sin opción ni texto', () => {
+    assert.throws(
+      () =>
+        new Product({
+          id: 'p-1',
+          name: 'Asado',
+          categoryId: 'cat-1',
+          values: [{ classificationId: 'c1' }],
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof InvalidProductError);
+        assert.equal(error.code, 'PRODUCT_INVALID');
+        return true;
+      },
+    );
   });
 });

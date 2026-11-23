@@ -27,4 +27,34 @@ export class InvalidProductError extends DomainError {
   static classificationNotFound(classificationId: string): InvalidProductError {
     return new InvalidProductError(`no existe la clasificación ${classificationId}`);
   }
+
+  static blankClassificationId(): InvalidProductError {
+    return new InvalidProductError('la clasificación del valor no puede estar vacía');
+  }
+
+  static blankValue(field: string): InvalidProductError {
+    return new InvalidProductError(`el valor de ${field} no puede estar vacío`);
+  }
+
+  static ambiguousValue(): InvalidProductError {
+    return new InvalidProductError('el valor no puede traer opción y texto a la vez');
+  }
+
+  static emptyValue(): InvalidProductError {
+    return new InvalidProductError('el valor debe traer una opción o un texto');
+  }
+
+  static classificationNotInCategory(classificationId: string): InvalidProductError {
+    return new InvalidProductError(`la clasificación ${classificationId} no pertenece a la categoría`);
+  }
+
+  static duplicateValue(classificationId: string): InvalidProductError {
+    return new InvalidProductError(`la clasificación ${classificationId} está repetida en los valores`);
+  }
+
+  static unknownOption(classificationId: string, optionId: string): InvalidProductError {
+    return new InvalidProductError(
+      `la opción ${optionId} no existe en la clasificación ${classificationId}`,
+    );
+  }
 }

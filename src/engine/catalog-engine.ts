@@ -62,7 +62,7 @@ export class CatalogEngine {
   }
 
   createProduct(dto: CreateProductDto): Product {
-    return ProductApplication.create(dto, this.#categories, this.#products);
+    return ProductApplication.create(dto, this.#categories, this.#classifications, this.#products);
   }
 
   findProduct(id: string): Product | null {
