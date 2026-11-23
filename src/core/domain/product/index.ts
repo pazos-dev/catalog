@@ -1,6 +1,7 @@
-export { Product } from './product.js';
-export * from './dto/index.js';
-export * from './rules/index.js';
-export * from './errors/index.js';
-export * from './repository/index.js';
-export * from './value-objects/index.js';
+export { default as Product } from "./product.js";
+export {
+  InvalidProductError,
+  InvalidProductValueError,
+} from "./productErrors.js";
+export { default as ProductRepository } from "./productRepository.js";
+export { default as ProductClassificationValue } from "./productValue.js";

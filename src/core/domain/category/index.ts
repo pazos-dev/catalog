@@ -1,5 +1,3 @@
-export { Category } from './category.js';
-export * from './dto/index.js';
-export * from './rules/index.js';
-export * from './errors/index.js';
-export * from './repository/index.js';
+export { default as Category } from "./category.js";
+export { InvalidCategoryError } from "./categoryErrors.js";
+export { default as CategoryRepository } from "./categoryRepository.js";

@@ -1,6 +1,4 @@
-export { Classification } from './classification.js';
-export * from './dto/index.js';
-export * from './rules/index.js';
-export * from './errors/index.js';
-export * from './repository/index.js';
-export * from './value-objects/index.js';
+export { default as Classification } from "./classification.js";
+export { InvalidClassificationError } from "./classificationErrors.js";
+export { default as ClassificationOption } from "./classificationOption.js";
+export { default as ClassificationRepository } from "./classificationRepository.js";

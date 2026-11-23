@@ -1,2 +1,4 @@
-export { CatalogEngine } from './catalog-engine.js';
-export * from './dto/index.js';
+export {
+  default as CatalogEngine,
+  type CatalogEngineOptions,
+} from "./catalogEngine.js";

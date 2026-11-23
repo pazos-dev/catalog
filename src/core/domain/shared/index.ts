@@ -1,2 +1,1 @@
-// Piezas compartidas por las entidades.
-export * from './errors/index.js';
+export { default as DomainError } from "./domainError.js";
