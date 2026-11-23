@@ -1,39 +1,28 @@
-// Llamado de la app: primera prueba de punta a punta sobre los casos de uso.
-import {
-  CreateCategoryUseCase,
-  CreateClassificationUseCase,
-  CreateProductUseCase,
-  GetProductClassificationsUseCase,
-  InMemoryCategoryRepository,
-  InvalidProductError,
-} from '../../index.js';
+// Llamado de la app: primera prueba de punta a punta sobre el motor instanciado.
+import { CatalogEngine, InvalidProductError } from '../../index.js';
 
-const categorias = new InMemoryCategoryRepository();
+const motor = new CatalogEngine();
 
-const crearClasificacion = new CreateClassificationUseCase();
-const crearCategoria = new CreateCategoryUseCase(categorias);
-const crearProducto = new CreateProductUseCase(categorias);
-const obtenerClasificaciones = new GetProductClassificationsUseCase(categorias);
+const marca = motor.createClassification({ id: 'c1', name: 'Marca' });
+const corte = motor.createClassification({ id: 'c2', name: 'Corte' });
 
-const marca = crearClasificacion.execute({ id: 'c1', name: 'Marca' });
-const corte = crearClasificacion.execute({ id: 'c2', name: 'Corte' });
-
-const carnes = crearCategoria.execute({
+const carnes = motor.createCategory({
   id: 'cat-1',
   name: 'Carnes',
   classificationFieldIds: [marca.id, corte.id],
 });
 
-const asado = crearProducto.execute({ id: 'p-1', name: 'Asado', categoryId: carnes.id });
+const asado = motor.createProduct({ id: 'p-1', name: 'Asado', categoryId: carnes.id });
 
-const clasificaciones = obtenerClasificaciones.execute(asado, [marca, corte]);
+const clasificaciones = motor.getProductClassifications(asado);
 
-console.log(`Producto: ${asado.name} | Categoría: ${carnes.name}`);
+console.log(`Producto: ${asado.name} | Categoría: ${motor.findCategory(carnes.id)?.name}`);
 console.log(`Clasificaciones: ${clasificaciones.map((item) => item.name).join(', ')}`);
+console.log(`Recuperado: ${motor.findProduct(asado.id)?.name}`);
 
-// Prueba negativa: la categoría no existe en el repositorio.
+// Prueba negativa: la categoría no existe en el repositorio del motor.
 try {
-  crearProducto.execute({ id: 'p-2', name: 'Milanesa', categoryId: 'cat-9' });
+  motor.createProduct({ id: 'p-2', name: 'Milanesa', categoryId: 'cat-9' });
 } catch (error) {
   if (error instanceof InvalidProductError) {
     console.log(`Rechazado: ${error.code} - ${error.message}`);

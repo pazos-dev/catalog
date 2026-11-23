@@ -1,1 +1,3 @@
-export * from './use-cases/index.js';
+export * from './category/index.js';
+export * from './classification/index.js';
+export * from './product/index.js';

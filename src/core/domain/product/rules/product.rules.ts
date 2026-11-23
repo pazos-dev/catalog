@@ -17,16 +17,16 @@ export class ProductRules {
     }
   }
 
-  /** Traduce los ids de clasificación de la categoría a clasificaciones reales. */
+  /** Traduce los ids de clasificación de la categoría usando el buscador recibido. */
   static buildClassifications(
     category: Category,
-    classifications: readonly Classification[],
+    findClassification: (id: string) => Classification | null,
   ): readonly Classification[] {
     return Object.freeze(
       category.classificationFieldIds.map((classificationId) => {
-        const classification = classifications.find((item) => item.id === classificationId);
+        const classification = findClassification(classificationId);
 
-        if (classification === undefined) {
+        if (classification === null) {
           throw InvalidProductError.classificationNotFound(classificationId);
         }
 
