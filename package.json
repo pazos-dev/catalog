@@ -19,8 +19,9 @@
   },
   "scripts": {
     "build": "tsc",
-    "typecheck": "tsc --noEmit",
-    "demo": "tsc && node dist/core/application/app.js"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit",
+    "demo": "tsc && node dist/core/application/app.js",
+    "test": "tsc && tsc -p tsconfig.tests.json && node --test tests/"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
