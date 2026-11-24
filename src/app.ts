@@ -1,10 +1,17 @@
-// Llamado de la app: prueba de punta a punta sobre el motor instanciado.
+// Llamado de la app: el motor recibe la persistencia que la app elige.
 import CatalogEngine from "./engine/catalogEngine.js";
 import ClassificationOption from "./core/domain/classification/classificationOption.js";
 import ProductClassificationValue from "./core/domain/product/productValue.js";
 import { UnknownClassificationOptionError } from "./core/application/applicationErrors.js";
+import InMemoryCategoryRepository from "./infrastructure/inMemoryCategoryRepository.js";
+import InMemoryClassificationRepository from "./infrastructure/inMemoryClassificationRepository.js";
+import InMemoryProductRepository from "./infrastructure/inMemoryProductRepository.js";
 
-const motor = new CatalogEngine();
+const motor = new CatalogEngine({
+  categoryRepository: new InMemoryCategoryRepository(),
+  classificationRepository: new InMemoryClassificationRepository(),
+  productRepository: new InMemoryProductRepository(),
+});
 
 const marca = motor.classifications.create("c1", "Marca", [
   new ClassificationOption("o1", "La Superiora"),

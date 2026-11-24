@@ -8,9 +8,16 @@ import InMemoryClassificationRepository from "../infrastructure/inMemoryClassifi
 import InMemoryProductRepository from "../infrastructure/inMemoryProductRepository.js";
 import CatalogEngine from "./catalogEngine.js";
 
+const crearMotor = () =>
+  new CatalogEngine({
+    categoryRepository: new InMemoryCategoryRepository(),
+    classificationRepository: new InMemoryClassificationRepository(),
+    productRepository: new InMemoryProductRepository(),
+  });
+
 describe("CatalogEngine", () => {
-  it("arma las tres aplicaciones con repositorios en memoria por defecto", () => {
-    const motor = new CatalogEngine();
+  it("arma las tres aplicaciones con los repositorios que recibe", () => {
+    const motor = crearMotor();
 
     expect(motor.categories).toBeDefined();
     expect(motor.classifications).toBeDefined();
@@ -18,21 +25,18 @@ describe("CatalogEngine", () => {
   });
 
   it("permite crear y recuperar una categoría", () => {
-    const motor = new CatalogEngine();
+    const motor = crearMotor();
     const category = motor.categories.create("cat-1", "Carnes");
 
     expect(motor.categories.find("cat-1")).toBe(category);
   });
 
-  it("usa los repositorios inyectados", () => {
+  it("guarda en los repositorios que la app aportó", () => {
     const categoryRepository = new InMemoryCategoryRepository();
-    const classificationRepository = new InMemoryClassificationRepository();
-    const productRepository = new InMemoryProductRepository();
-
     const motor = new CatalogEngine({
       categoryRepository,
-      classificationRepository,
-      productRepository,
+      classificationRepository: new InMemoryClassificationRepository(),
+      productRepository: new InMemoryProductRepository(),
     });
 
     const category = motor.categories.create("cat-1", "Carnes");
@@ -41,8 +45,8 @@ describe("CatalogEngine", () => {
   });
 
   it("dos motores no comparten estado", () => {
-    const uno = new CatalogEngine();
-    const otro = new CatalogEngine();
+    const uno = crearMotor();
+    const otro = crearMotor();
 
     uno.categories.create("cat-1", "Carnes");
 
@@ -50,7 +54,7 @@ describe("CatalogEngine", () => {
   });
 
   it("crea un producto con opción y texto libre de punta a punta", () => {
-    const motor = new CatalogEngine();
+    const motor = crearMotor();
     const marca = motor.classifications.create("c1", "Marca", [
       new ClassificationOption("o1", "La Superiora"),
     ]);
@@ -68,15 +72,15 @@ describe("CatalogEngine", () => {
   });
 
   it("propaga el error de aplicación cuando la categoría no existe", () => {
-    const motor = new CatalogEngine();
+    const motor = crearMotor();
 
     expect(() => motor.products.create("p-1", "Asado", "cat-9")).toThrow(
       expect.objectContaining({ code: "CATEGORY_NOT_FOUND" }),
     );
   });
 
-  it("CategoryNotFoundError es el error exportado por la capa de aplicación", () => {
-    const motor = new CatalogEngine();
+  it("expone el error de la capa de aplicación", () => {
+    const motor = crearMotor();
 
     expect(() => motor.categories.require("cat-9")).toThrow(
       CategoryNotFoundError,
