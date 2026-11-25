@@ -72,6 +72,34 @@ describe("CategoryApplication", () => {
     expect(categories.find("cat-1")).toBeNull();
   });
 
+  it("rechaza nombres que solo difieren en acentos", () => {
+    const { categories } = crearAplicacion(["Tamaño", "Tamano"]);
+
+    expect(() =>
+      categories.create({
+        id: "cat-1",
+        name: "Celulares",
+        classificationFieldIds: ["c1", "c2"],
+      }),
+    ).toThrow(
+      expect.objectContaining({ code: "CLASSIFICATION_NAME_REPEATED" }),
+    );
+  });
+
+  it("rechaza una clasificación cuyo nombre choca con un campo fijo", () => {
+    const { categories } = crearAplicacion(["Name"]);
+
+    expect(() =>
+      categories.create({
+        id: "cat-1",
+        name: "Celulares",
+        classificationFieldIds: ["c1"],
+      }),
+    ).toThrow(
+      expect.objectContaining({ code: "CLASSIFICATION_NAME_RESERVED" }),
+    );
+  });
+
   it("rechaza nombres que solo difieren en mayúsculas y espacios", () => {
     const { categories } = crearAplicacion(["  Marca", "marca  "]);
 

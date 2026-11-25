@@ -1,14 +1,13 @@
 import Category from "../domain/category/category.js";
 import type CategoryRepository from "../domain/category/categoryRepository.js";
 import type ClassificationRepository from "../domain/classification/classificationRepository.js";
+import { attributeKey, reservedAttributeKeys } from "./attributeKey.js";
 import {
   CategoryNotFoundError,
   ClassificationNotFoundError,
   RepeatedClassificationNameError,
+  ReservedClassificationNameError,
 } from "./applicationErrors.js";
-
-/** Normaliza un nombre para comparar etiquetas: sin bordes ni mayúsculas. */
-const normalizeName = (name: string): string => name.trim().toLowerCase();
 
 /** Datos de entrada para crear una categoría. */
 export type CreateCategoryInput = {
@@ -50,10 +49,11 @@ export default class CategoryApplication {
   }
 
   /**
-   * Exige que cada clasificación declarada exista y que ninguna repita el
-   * nombre de otra: dos ejes con la misma etiqueta no son dos atributos. La
-   * comparación ignora mayúsculas y espacios de borde; el nombre guardado queda
-   * como se escribió.
+   * Exige que cada clasificación declarada exista, que su llave no choque con
+   * un campo fijo del registro plano y que ninguna repita la llave de otra: dos
+   * clasificaciones con la misma llave colapsarían en el mismo atributo. La
+   * comparación usa la llave derivada del nombre, así que "Marca", "marca" y
+   * "MARCA" cuentan como la misma; el nombre guardado queda como se escribió.
    */
   private validClassificationFields(category: Category): void {
     const names = new Set<string>();
@@ -65,16 +65,23 @@ export default class CategoryApplication {
         throw new ClassificationNotFoundError(classificationId);
       }
 
-      const normalizedName = normalizeName(classification.name);
+      const key = attributeKey(classification.name);
 
-      if (names.has(normalizedName)) {
+      if (reservedAttributeKeys.has(key)) {
+        throw new ReservedClassificationNameError(
+          category.id,
+          classification.name,
+          key,
+        );
+      }
+      if (names.has(key)) {
         throw new RepeatedClassificationNameError(
           category.id,
           classification.name,
         );
       }
 
-      names.add(normalizedName);
+      names.add(key);
     }
   }
 }

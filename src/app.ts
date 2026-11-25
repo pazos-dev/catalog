@@ -41,6 +41,7 @@ const asado = motor.products.create({
 const descripcion = motor.products.describe(asado.id);
 
 console.log(`Producto: ${asado.name} | Categoría: ${asado.categoryId}`);
+console.log("Registro plano:", motor.products.flatten(asado.id));
 console.log(
   `Atributos: ${descripcion.attributes
     .map(

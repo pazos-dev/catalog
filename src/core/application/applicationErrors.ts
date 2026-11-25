@@ -44,6 +44,21 @@ export class RepeatedClassificationNameError extends ApplicationError {
   }
 }
 
+/** El nombre de la clasificación choca con un campo fijo del registro plano. */
+export class ReservedClassificationNameError extends ApplicationError {
+  readonly code = "CLASSIFICATION_NAME_RESERVED";
+
+  constructor(
+    readonly categoryId: string,
+    readonly classificationName: string,
+    readonly attributeKey: string,
+  ) {
+    super(
+      `La clasificación ${classificationName} usa la llave reservada ${attributeKey} en la categoría ${categoryId}`,
+    );
+  }
+}
+
 /** La clasificación no declara la opción pedida. */
 export class UnknownClassificationOptionError extends ApplicationError {
   readonly code = "CLASSIFICATION_OPTION_NOT_FOUND";

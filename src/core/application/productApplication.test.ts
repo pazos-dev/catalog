@@ -192,6 +192,80 @@ describe("ProductApplication", () => {
     ]);
   });
 
+  it("aplana el producto con los atributos en camelCase", () => {
+    const classificationRepository = new InMemoryClassificationRepository();
+    const classifications = new ClassificationApplication(
+      classificationRepository,
+    );
+    const categories = new CategoryApplication(
+      new InMemoryCategoryRepository(),
+      classificationRepository,
+    );
+    const products = new ProductApplication(
+      categories,
+      classifications,
+      new InMemoryProductRepository(),
+    );
+
+    classifications.create({
+      id: "c1",
+      name: "Marca",
+      options: [new ClassificationOption("o1", "Apple")],
+    });
+    classifications.create({ id: "c2", name: "Peso neto" });
+    categories.create({
+      id: "cat-1",
+      name: "pantalla",
+      classificationFieldIds: ["c1", "c2"],
+    });
+    products.create({
+      id: "p-1",
+      name: "display Iphon13",
+      categoryId: "cat-1",
+      values: [ProductClassificationValue.fromOption("c1", "o1")],
+    });
+
+    expect(products.flatten("p-1")).toEqual({
+      id: "p-1",
+      name: "display Iphon13",
+      category: "pantalla",
+      marca: "Apple",
+      pesoNeto: null,
+    });
+  });
+
+  it("aplana el texto libre y quita los acentos de la llave", () => {
+    const { products, classifications, categories } = crearAplicaciones();
+
+    classifications.create({ id: "c3", name: "Tamaño" });
+    categories.create({
+      id: "cat-2",
+      name: "pantalla",
+      classificationFieldIds: ["c3"],
+    });
+    products.create({
+      id: "p-2",
+      name: "display Iphon13",
+      categoryId: "cat-2",
+      values: [ProductClassificationValue.fromText("c3", "6.1 pulgadas")],
+    });
+
+    expect(products.flatten("p-2")).toEqual({
+      id: "p-2",
+      name: "display Iphon13",
+      category: "pantalla",
+      tamano: "6.1 pulgadas",
+    });
+  });
+
+  it("falla con código estable al aplanar un producto inexistente", () => {
+    const { products } = crearAplicaciones();
+
+    expect(() => products.flatten("p-9")).toThrow(
+      expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
+    );
+  });
+
   it("falla con código estable al describir un producto inexistente", () => {
     const { products } = crearAplicaciones();
 
