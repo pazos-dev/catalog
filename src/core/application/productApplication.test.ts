@@ -15,12 +15,13 @@ import ClassificationApplication from "./classificationApplication.js";
 import ProductApplication from "./productApplication.js";
 
 const crearAplicaciones = () => {
+  const classificationRepository = new InMemoryClassificationRepository();
   const classifications = new ClassificationApplication(
-    new InMemoryClassificationRepository(),
+    classificationRepository,
   );
   const categories = new CategoryApplication(
     new InMemoryCategoryRepository(),
-    classifications,
+    classificationRepository,
   );
   const products = new ProductApplication(
     categories,
@@ -201,11 +202,12 @@ describe("ProductApplication", () => {
 
   it("falla si el repositorio guarda una categoría con una clasificación inexistente", () => {
     const categoryRepository = new InMemoryCategoryRepository();
+    const classificationRepository = new InMemoryClassificationRepository();
     const classifications = new ClassificationApplication(
-      new InMemoryClassificationRepository(),
+      classificationRepository,
     );
     const products = new ProductApplication(
-      new CategoryApplication(categoryRepository, classifications),
+      new CategoryApplication(categoryRepository, classificationRepository),
       classifications,
       new InMemoryProductRepository(),
     );

@@ -1,6 +1,6 @@
 import Category from "../domain/category/category.js";
 import type CategoryRepository from "../domain/category/categoryRepository.js";
-import type ClassificationApplication from "./classificationApplication.js";
+import type ClassificationRepository from "../domain/classification/classificationRepository.js";
 import {
   CategoryNotFoundError,
   ClassificationNotFoundError,
@@ -21,7 +21,7 @@ export type CreateCategoryInput = {
 export default class CategoryApplication {
   constructor(
     private readonly _categories: CategoryRepository,
-    private readonly _classifications: ClassificationApplication,
+    private readonly _classifications: ClassificationRepository,
   ) {}
 
   create({ id, name, classificationFieldIds }: CreateCategoryInput): Category {
@@ -59,7 +59,7 @@ export default class CategoryApplication {
     const names = new Set<string>();
 
     for (const classificationId of category.classificationFieldIds) {
-      const classification = this._classifications.find(classificationId);
+      const classification = this._classifications.findById(classificationId);
 
       if (classification === null) {
         throw new ClassificationNotFoundError(classificationId);

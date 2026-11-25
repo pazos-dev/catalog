@@ -9,8 +9,9 @@ import InMemoryClassificationRepository from "../../infrastructure/inMemoryClass
 const crearAplicacion = (
   nombresDeClasificacion: readonly string[] = ["Marca"],
 ) => {
+  const classificationRepository = new InMemoryClassificationRepository();
   const classifications = new ClassificationApplication(
-    new InMemoryClassificationRepository(),
+    classificationRepository,
   );
 
   nombresDeClasificacion.forEach((name, index) =>
@@ -19,7 +20,7 @@ const crearAplicacion = (
 
   const categories = new CategoryApplication(
     new InMemoryCategoryRepository(),
-    classifications,
+    classificationRepository,
   );
 
   return { categories, classifications };
