@@ -2,7 +2,10 @@
 import CatalogEngine from "./engine/catalogEngine.js";
 import ClassificationOption from "./core/domain/classification/classificationOption.js";
 import ProductClassificationValue from "./core/domain/product/productValue.js";
-import { UnknownClassificationOptionError } from "./core/application/applicationErrors.js";
+import {
+  RepeatedClassificationNameError,
+  UnknownClassificationOptionError,
+} from "./core/application/applicationErrors.js";
 import InMemoryCategoryRepository from "./infrastructure/inMemoryCategoryRepository.js";
 import InMemoryClassificationRepository from "./infrastructure/inMemoryClassificationRepository.js";
 import InMemoryProductRepository from "./infrastructure/inMemoryProductRepository.js";
@@ -13,28 +16,62 @@ const motor = new CatalogEngine({
   productRepository: new InMemoryProductRepository(),
 });
 
-const marca = motor.classifications.create("c1", "Marca", [
-  new ClassificationOption("o1", "La Superiora"),
-]);
-motor.classifications.create("c2", "Corte");
-motor.categories.create("cat-1", "Carnes", [marca.id, "c2"]);
+const marca = motor.classifications.create({
+  id: "c1",
+  name: "Marca",
+  options: [new ClassificationOption("o1", "La Superiora")],
+});
+motor.classifications.create({ id: "c2", name: "Corte" });
+motor.categories.create({
+  id: "cat-1",
+  name: "Carnes",
+  classificationFieldIds: [marca.id, "c2"],
+});
 
-const asado = motor.products.create("p-1", "Asado", "cat-1", [
-  ProductClassificationValue.fromOption("c1", "o1"),
-  ProductClassificationValue.fromText("c2", "Punta de espalda"),
-]);
+const asado = motor.products.create({
+  id: "p-1",
+  name: "Asado",
+  categoryId: "cat-1",
+  values: [
+    ProductClassificationValue.fromOption("c1", "o1"),
+    ProductClassificationValue.fromText("c2", "Punta de espalda"),
+  ],
+});
+
+const descripcion = motor.products.describe(asado.id);
 
 console.log(`Producto: ${asado.name} | Categoría: ${asado.categoryId}`);
 console.log(
-  `Valores: ${asado.values.map((value) => value.optionId ?? value.text).join(", ")}`,
+  `Atributos: ${descripcion.attributes
+    .map(
+      (atributo) =>
+        `${atributo.classificationName}=${atributo.value ?? "sin informar"}`,
+    )
+    .join(", ")}`,
 );
 
 try {
-  motor.products.create("p-2", "Milanesa", "cat-1", [
-    ProductClassificationValue.fromOption("c2", "o9"),
-  ]);
+  motor.products.create({
+    id: "p-2",
+    name: "Milanesa",
+    categoryId: "cat-1",
+    values: [ProductClassificationValue.fromOption("c2", "o9")],
+  });
 } catch (error) {
   if (error instanceof UnknownClassificationOptionError) {
+    console.log(`Rechazado: ${error.code} - ${error.message}`);
+  }
+}
+
+try {
+  motor.classifications.create({ id: "c3", name: "Marca" });
+  motor.categories.create({
+    id: "cat-2",
+    name: "Bebidas",
+    classificationFieldIds: ["c1", "c3"],
+  });
+} catch (error) {
+  if (error instanceof RepeatedClassificationNameError) {
     console.log(`Rechazado: ${error.code} - ${error.message}`);
   }
 }

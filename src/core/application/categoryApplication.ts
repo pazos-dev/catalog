@@ -1,17 +1,34 @@
 import Category from "../domain/category/category.js";
 import type CategoryRepository from "../domain/category/categoryRepository.js";
-import { CategoryNotFoundError } from "./applicationErrors.js";
+import type ClassificationApplication from "./classificationApplication.js";
+import {
+  CategoryNotFoundError,
+  ClassificationNotFoundError,
+  RepeatedClassificationNameError,
+} from "./applicationErrors.js";
+
+/** Normaliza un nombre para comparar etiquetas: sin bordes ni mayúsculas. */
+const normalizeName = (name: string): string => name.trim().toLowerCase();
+
+/** Datos de entrada para crear una categoría. */
+export type CreateCategoryInput = {
+  readonly id: string;
+  readonly name: string;
+  readonly classificationFieldIds?: readonly string[];
+};
 
 /** Operaciones de la categoría. */
 export default class CategoryApplication {
-  constructor(private readonly _categories: CategoryRepository) {}
+  constructor(
+    private readonly _categories: CategoryRepository,
+    private readonly _classifications: ClassificationApplication,
+  ) {}
 
-  create(
-    id: string,
-    name: string,
-    classificationFieldIds: readonly string[] = [],
-  ): Category {
+  create({ id, name, classificationFieldIds }: CreateCategoryInput): Category {
     const category = new Category(id, name, classificationFieldIds);
+
+    this.validClassificationFields(category);
+
     this._categories.save(category);
 
     return category;
@@ -30,5 +47,34 @@ export default class CategoryApplication {
     }
 
     return category;
+  }
+
+  /**
+   * Exige que cada clasificación declarada exista y que ninguna repita el
+   * nombre de otra: dos ejes con la misma etiqueta no son dos atributos. La
+   * comparación ignora mayúsculas y espacios de borde; el nombre guardado queda
+   * como se escribió.
+   */
+  private validClassificationFields(category: Category): void {
+    const names = new Set<string>();
+
+    for (const classificationId of category.classificationFieldIds) {
+      const classification = this._classifications.find(classificationId);
+
+      if (classification === null) {
+        throw new ClassificationNotFoundError(classificationId);
+      }
+
+      const normalizedName = normalizeName(classification.name);
+
+      if (names.has(normalizedName)) {
+        throw new RepeatedClassificationNameError(
+          category.id,
+          classification.name,
+        );
+      }
+
+      names.add(normalizedName);
+    }
   }
 }

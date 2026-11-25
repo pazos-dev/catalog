@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import Category from "../domain/category/category.js";
 import InMemoryCategoryRepository from "../../infrastructure/inMemoryCategoryRepository.js";
 import InMemoryClassificationRepository from "../../infrastructure/inMemoryClassificationRepository.js";
 import InMemoryProductRepository from "../../infrastructure/inMemoryProductRepository.js";
@@ -14,9 +15,12 @@ import ClassificationApplication from "./classificationApplication.js";
 import ProductApplication from "./productApplication.js";
 
 const crearAplicaciones = () => {
-  const categories = new CategoryApplication(new InMemoryCategoryRepository());
   const classifications = new ClassificationApplication(
     new InMemoryClassificationRepository(),
+  );
+  const categories = new CategoryApplication(
+    new InMemoryCategoryRepository(),
+    classifications,
   );
   const products = new ProductApplication(
     categories,
@@ -24,11 +28,17 @@ const crearAplicaciones = () => {
     new InMemoryProductRepository(),
   );
 
-  const marca = classifications.create("c1", "Marca", [
-    new ClassificationOption("o1", "La Superiora"),
-  ]);
-  const corte = classifications.create("c2", "Corte");
-  categories.create("cat-1", "Carnes", [marca.id, corte.id]);
+  const marca = classifications.create({
+    id: "c1",
+    name: "Marca",
+    options: [new ClassificationOption("o1", "La Superiora")],
+  });
+  const corte = classifications.create({ id: "c2", name: "Corte" });
+  categories.create({
+    id: "cat-1",
+    name: "Carnes",
+    classificationFieldIds: [marca.id, corte.id],
+  });
 
   return { categories, classifications, products };
 };
@@ -36,7 +46,11 @@ const crearAplicaciones = () => {
 describe("ProductApplication", () => {
   it("crea el producto y lo deja guardado", () => {
     const { products } = crearAplicaciones();
-    const product = products.create("p-1", "Asado", "cat-1");
+    const product = products.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+    });
 
     expect(products.find("p-1")).toBe(product);
     expect(product.values).toEqual([]);
@@ -47,7 +61,12 @@ describe("ProductApplication", () => {
     const value = ProductClassificationValue.fromOption("c1", "o1");
 
     expect(() =>
-      products.create("p-1", "Asado", "cat-1", [value]),
+      products.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+        values: [value],
+      }),
     ).not.toThrow();
   });
 
@@ -56,16 +75,21 @@ describe("ProductApplication", () => {
     const value = ProductClassificationValue.fromText("c2", "Punta de espalda");
 
     expect(() =>
-      products.create("p-1", "Asado", "cat-1", [value]),
+      products.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+        values: [value],
+      }),
     ).not.toThrow();
   });
 
   it("rechaza una categoría inexistente sin guardar el producto", () => {
     const { products } = crearAplicaciones();
 
-    expect(() => products.create("p-1", "Asado", "cat-9")).toThrow(
-      CategoryNotFoundError,
-    );
+    expect(() =>
+      products.create({ id: "p-1", name: "Asado", categoryId: "cat-9" }),
+    ).toThrow(CategoryNotFoundError);
     expect(products.find("p-1")).toBeNull();
   });
 
@@ -73,9 +97,14 @@ describe("ProductApplication", () => {
     const { products } = crearAplicaciones();
     const value = ProductClassificationValue.fromText("c9", "algo");
 
-    expect(() => products.create("p-1", "Asado", "cat-1", [value])).toThrow(
-      "la categoría no declara la clasificación c9",
-    );
+    expect(() =>
+      products.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+        values: [value],
+      }),
+    ).toThrow("la categoría no declara la clasificación c9");
     expect(products.find("p-1")).toBeNull();
   });
 
@@ -83,9 +112,14 @@ describe("ProductApplication", () => {
     const { products } = crearAplicaciones();
     const value = ProductClassificationValue.fromOption("c2", "o9");
 
-    expect(() => products.create("p-1", "Asado", "cat-1", [value])).toThrow(
-      UnknownClassificationOptionError,
-    );
+    expect(() =>
+      products.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+        values: [value],
+      }),
+    ).toThrow(UnknownClassificationOptionError);
     expect(products.find("p-1")).toBeNull();
   });
 
@@ -93,11 +127,94 @@ describe("ProductApplication", () => {
     const { products } = crearAplicaciones();
 
     expect(() =>
-      products.create("p-1", "Asado", "cat-1", [
-        ProductClassificationValue.fromOption("c2", "o9"),
-      ]),
+      products.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+        values: [ProductClassificationValue.fromOption("c2", "o9")],
+      }),
     ).toThrow(
       expect.objectContaining({ code: "CLASSIFICATION_OPTION_NOT_FOUND" }),
+    );
+  });
+
+  it("describe el producto con los atributos por nombre de clasificación", () => {
+    const { products } = crearAplicaciones();
+    products.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      values: [ProductClassificationValue.fromOption("c1", "o1")],
+    });
+
+    expect(products.describe("p-1")).toEqual({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      attributes: [
+        {
+          classificationId: "c1",
+          classificationName: "Marca",
+          value: "La Superiora",
+        },
+        { classificationId: "c2", classificationName: "Corte", value: null },
+      ],
+    });
+  });
+
+  it("deja en null la clasificación declarada que el producto no informa", () => {
+    const { products } = crearAplicaciones();
+    products.create({ id: "p-1", name: "Asado", categoryId: "cat-1" });
+
+    expect(products.describe("p-1").attributes).toEqual([
+      { classificationId: "c1", classificationName: "Marca", value: null },
+      { classificationId: "c2", classificationName: "Corte", value: null },
+    ]);
+  });
+
+  it("usa el texto libre como valor del atributo", () => {
+    const { products } = crearAplicaciones();
+    products.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      values: [ProductClassificationValue.fromText("c2", "Punta de espalda")],
+    });
+
+    expect(products.describe("p-1").attributes).toEqual([
+      { classificationId: "c1", classificationName: "Marca", value: null },
+      {
+        classificationId: "c2",
+        classificationName: "Corte",
+        value: "Punta de espalda",
+      },
+    ]);
+  });
+
+  it("falla con código estable al describir un producto inexistente", () => {
+    const { products } = crearAplicaciones();
+
+    expect(() => products.describe("p-9")).toThrow(
+      expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
+    );
+  });
+
+  it("falla si el repositorio guarda una categoría con una clasificación inexistente", () => {
+    const categoryRepository = new InMemoryCategoryRepository();
+    const classifications = new ClassificationApplication(
+      new InMemoryClassificationRepository(),
+    );
+    const products = new ProductApplication(
+      new CategoryApplication(categoryRepository, classifications),
+      classifications,
+      new InMemoryProductRepository(),
+    );
+
+    categoryRepository.save(new Category("cat-2", "Bebidas", ["c9"]));
+    products.create({ id: "p-9", name: "Agua", categoryId: "cat-2" });
+
+    expect(() => products.describe("p-9")).toThrow(
+      expect.objectContaining({ code: "CLASSIFICATION_NOT_FOUND" }),
     );
   });
 });
@@ -107,7 +224,7 @@ describe("ClassificationApplication", () => {
     const classifications = new ClassificationApplication(
       new InMemoryClassificationRepository(),
     );
-    const classification = classifications.create("c1", "Marca");
+    const classification = classifications.create({ id: "c1", name: "Marca" });
 
     expect(classifications.find("c1")).toBe(classification);
   });

@@ -19,9 +19,12 @@ export default class CatalogEngine {
   readonly products: ProductApplication;
 
   constructor(options: CatalogEngineOptions) {
-    this.categories = new CategoryApplication(options.categoryRepository);
     this.classifications = new ClassificationApplication(
       options.classificationRepository,
+    );
+    this.categories = new CategoryApplication(
+      options.categoryRepository,
+      this.classifications,
     );
     this.products = new ProductApplication(
       this.categories,

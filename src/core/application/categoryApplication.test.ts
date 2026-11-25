@@ -2,37 +2,114 @@ import { describe, expect, it } from "vitest";
 
 import { CategoryNotFoundError } from "./applicationErrors.js";
 import CategoryApplication from "./categoryApplication.js";
+import ClassificationApplication from "./classificationApplication.js";
 import InMemoryCategoryRepository from "../../infrastructure/inMemoryCategoryRepository.js";
+import InMemoryClassificationRepository from "../../infrastructure/inMemoryClassificationRepository.js";
 
-const crearAplicacion = () =>
-  new CategoryApplication(new InMemoryCategoryRepository());
+const crearAplicacion = (
+  nombresDeClasificacion: readonly string[] = ["Marca"],
+) => {
+  const classifications = new ClassificationApplication(
+    new InMemoryClassificationRepository(),
+  );
+
+  nombresDeClasificacion.forEach((name, index) =>
+    classifications.create({ id: `c${index + 1}`, name }),
+  );
+
+  const categories = new CategoryApplication(
+    new InMemoryCategoryRepository(),
+    classifications,
+  );
+
+  return { categories, classifications };
+};
 
 describe("CategoryApplication", () => {
   it("crea la categoría y la deja guardada", () => {
-    const aplicacion = crearAplicacion();
-    const category = aplicacion.create("cat-1", "Carnes", ["c1"]);
+    const { categories } = crearAplicacion();
+    const category = categories.create({
+      id: "cat-1",
+      name: "Carnes",
+      classificationFieldIds: ["c1"],
+    });
 
-    expect(aplicacion.find("cat-1")).toBe(category);
+    expect(categories.find("cat-1")).toBe(category);
     expect(category.name).toBe("Carnes");
   });
 
   it("devuelve null al buscar una categoría inexistente", () => {
-    expect(crearAplicacion().find("cat-9")).toBeNull();
+    expect(crearAplicacion().categories.find("cat-9")).toBeNull();
   });
 
   it("falla con código estable al requerir una categoría inexistente", () => {
-    expect(() => crearAplicacion().require("cat-9")).toThrow(
-      CategoryNotFoundError,
-    );
-    expect(() => crearAplicacion().require("cat-9")).toThrow(
+    const { categories } = crearAplicacion();
+
+    expect(() => categories.require("cat-9")).toThrow(CategoryNotFoundError);
+    expect(() => categories.require("cat-9")).toThrow(
       expect.objectContaining({ code: "CATEGORY_NOT_FOUND" }),
     );
   });
 
   it("no guarda nada cuando el dominio rechaza los datos", () => {
-    const aplicacion = crearAplicacion();
+    const { categories } = crearAplicacion();
 
-    expect(() => aplicacion.create("cat-1", "  ")).toThrow();
-    expect(aplicacion.find("cat-1")).toBeNull();
+    expect(() => categories.create({ id: "cat-1", name: "  " })).toThrow();
+    expect(categories.find("cat-1")).toBeNull();
+  });
+
+  it("rechaza una clasificación inexistente sin guardar la categoría", () => {
+    const { categories } = crearAplicacion();
+
+    expect(() =>
+      categories.create({
+        id: "cat-1",
+        name: "Carnes",
+        classificationFieldIds: ["c9"],
+      }),
+    ).toThrow(expect.objectContaining({ code: "CLASSIFICATION_NOT_FOUND" }));
+    expect(categories.find("cat-1")).toBeNull();
+  });
+
+  it("rechaza nombres que solo difieren en mayúsculas y espacios", () => {
+    const { categories } = crearAplicacion(["  Marca", "marca  "]);
+
+    expect(() =>
+      categories.create({
+        id: "cat-1",
+        name: "Celulares",
+        classificationFieldIds: ["c1", "c2"],
+      }),
+    ).toThrow(
+      expect.objectContaining({ code: "CLASSIFICATION_NAME_REPEATED" }),
+    );
+    expect(categories.find("cat-1")).toBeNull();
+  });
+
+  it("acepta nombres distintos aunque compartan una palabra", () => {
+    const { categories } = crearAplicacion(["Marca", "Marca del producto"]);
+
+    expect(() =>
+      categories.create({
+        id: "cat-1",
+        name: "Celulares",
+        classificationFieldIds: ["c1", "c2"],
+      }),
+    ).not.toThrow();
+  });
+
+  it("rechaza dos clasificaciones con el mismo nombre sin guardar la categoría", () => {
+    const { categories } = crearAplicacion(["Marca", "Marca"]);
+
+    expect(() =>
+      categories.create({
+        id: "cat-1",
+        name: "Celulares",
+        classificationFieldIds: ["c1", "c2"],
+      }),
+    ).toThrow(
+      expect.objectContaining({ code: "CLASSIFICATION_NAME_REPEATED" }),
+    );
+    expect(categories.find("cat-1")).toBeNull();
   });
 });

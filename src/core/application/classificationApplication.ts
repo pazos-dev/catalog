@@ -3,15 +3,18 @@ import type ClassificationOption from "../domain/classification/classificationOp
 import type ClassificationRepository from "../domain/classification/classificationRepository.js";
 import { ClassificationNotFoundError } from "./applicationErrors.js";
 
+/** Datos de entrada para crear una clasificación. */
+export type CreateClassificationInput = {
+  readonly id: string;
+  readonly name: string;
+  readonly options?: readonly ClassificationOption[];
+};
+
 /** Operaciones de la clasificación. */
 export default class ClassificationApplication {
   constructor(private readonly _classifications: ClassificationRepository) {}
 
-  create(
-    id: string,
-    name: string,
-    options: readonly ClassificationOption[] = [],
-  ): Classification {
+  create({ id, name, options }: CreateClassificationInput): Classification {
     const classification = new Classification(id, name, options);
     this._classifications.save(classification);
 

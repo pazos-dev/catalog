@@ -26,7 +26,7 @@ describe("CatalogEngine", () => {
 
   it("permite crear y recuperar una categoría", () => {
     const motor = crearMotor();
-    const category = motor.categories.create("cat-1", "Carnes");
+    const category = motor.categories.create({ id: "cat-1", name: "Carnes" });
 
     expect(motor.categories.find("cat-1")).toBe(category);
   });
@@ -39,7 +39,7 @@ describe("CatalogEngine", () => {
       productRepository: new InMemoryProductRepository(),
     });
 
-    const category = motor.categories.create("cat-1", "Carnes");
+    const category = motor.categories.create({ id: "cat-1", name: "Carnes" });
 
     expect(categoryRepository.findById("cat-1")).toBe(category);
   });
@@ -48,23 +48,34 @@ describe("CatalogEngine", () => {
     const uno = crearMotor();
     const otro = crearMotor();
 
-    uno.categories.create("cat-1", "Carnes");
+    uno.categories.create({ id: "cat-1", name: "Carnes" });
 
     expect(otro.categories.find("cat-1")).toBeNull();
   });
 
   it("crea un producto con opción y texto libre de punta a punta", () => {
     const motor = crearMotor();
-    const marca = motor.classifications.create("c1", "Marca", [
-      new ClassificationOption("o1", "La Superiora"),
-    ]);
-    motor.classifications.create("c2", "Corte");
-    motor.categories.create("cat-1", "Carnes", [marca.id, "c2"]);
+    const marca = motor.classifications.create({
+      id: "c1",
+      name: "Marca",
+      options: [new ClassificationOption("o1", "La Superiora")],
+    });
+    motor.classifications.create({ id: "c2", name: "Corte" });
+    motor.categories.create({
+      id: "cat-1",
+      name: "Carnes",
+      classificationFieldIds: [marca.id, "c2"],
+    });
 
-    const product = motor.products.create("p-1", "Asado", "cat-1", [
-      ProductClassificationValue.fromOption("c1", "o1"),
-      ProductClassificationValue.fromText("c2", "Punta de espalda"),
-    ]);
+    const product = motor.products.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      values: [
+        ProductClassificationValue.fromOption("c1", "o1"),
+        ProductClassificationValue.fromText("c2", "Punta de espalda"),
+      ],
+    });
 
     expect(product.values.map((value) => value.optionId ?? value.text)).toEqual(
       ["o1", "Punta de espalda"],
@@ -74,9 +85,9 @@ describe("CatalogEngine", () => {
   it("propaga el error de aplicación cuando la categoría no existe", () => {
     const motor = crearMotor();
 
-    expect(() => motor.products.create("p-1", "Asado", "cat-9")).toThrow(
-      expect.objectContaining({ code: "CATEGORY_NOT_FOUND" }),
-    );
+    expect(() =>
+      motor.products.create({ id: "p-1", name: "Asado", categoryId: "cat-9" }),
+    ).toThrow(expect.objectContaining({ code: "CATEGORY_NOT_FOUND" }));
   });
 
   it("expone el error de la capa de aplicación", () => {
