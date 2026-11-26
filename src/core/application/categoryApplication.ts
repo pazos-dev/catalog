@@ -6,6 +6,7 @@ import { reservedAttributeKeys } from "./reservedAttributeKeys.js";
 import {
   CategoryNotFoundError,
   ClassificationNotFoundError,
+  EmptyAttributeKeyError,
   RepeatedClassificationNameError,
   ReservedClassificationNameError,
 } from "./applicationErrors.js";
@@ -50,9 +51,9 @@ export default class CategoryApplication {
   }
 
   /**
-   * Exige que cada clasificación declarada exista, que su llave no choque con
-   * un campo fijo del registro plano y que ninguna repita la llave de otra: dos
-   * clasificaciones con la misma llave
+   * Exige que cada clasificación declarada exista, que su nombre deje una llave
+   * usable, que esa llave no choque con un campo fijo del registro plano y que
+   * ninguna repita la llave de otra: dos clasificaciones con la misma llave
    * colapsarían en el mismo atributo. La comparación usa la llave derivada del
    * nombre, así que "Marca", "marca" y "MARCA" cuentan como la misma; el
    * nombre guardado queda como se escribió.
@@ -69,6 +70,9 @@ export default class CategoryApplication {
 
       const key = attributeKey(classification.name);
 
+      if (key === "") {
+        throw new EmptyAttributeKeyError(category.id, classification.name);
+      }
       if (reservedAttributeKeys.has(key)) {
         throw new ReservedClassificationNameError(
           category.id,

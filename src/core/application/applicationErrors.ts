@@ -30,6 +30,20 @@ export class ClassificationNotFoundError extends ApplicationError {
   }
 }
 
+/** El nombre de la clasificación no deja ninguna llave de atributo usable. */
+export class EmptyAttributeKeyError extends ApplicationError {
+  readonly code = "ATTRIBUTE_KEY_EMPTY";
+
+  constructor(
+    readonly categoryId: string,
+    readonly classificationName: string,
+  ) {
+    super(
+      `El nombre de la clasificación ${classificationName} no deja ninguna llave de atributo en la categoría ${categoryId}`,
+    );
+  }
+}
+
 /** La categoría declara dos clasificaciones con el mismo nombre. */
 export class RepeatedClassificationNameError extends ApplicationError {
   readonly code = "CLASSIFICATION_NAME_REPEATED";

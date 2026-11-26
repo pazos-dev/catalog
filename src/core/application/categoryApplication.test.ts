@@ -86,6 +86,22 @@ describe("CategoryApplication", () => {
     );
   });
 
+  it.each(["!!!", "Ω", "≡≡", "\uFB01", "\u1AB0"])(
+    "rechaza la clasificación %s porque no deja ninguna llave de atributo",
+    (name) => {
+      const { categories } = crearAplicacion([name]);
+
+      expect(() =>
+        categories.create({
+          id: "cat-1",
+          name: "Celulares",
+          classificationFieldIds: ["c1"],
+        }),
+      ).toThrow(expect.objectContaining({ code: "ATTRIBUTE_KEY_EMPTY" }));
+      expect(categories.find("cat-1")).toBeNull();
+    },
+  );
+
   it("rechaza una clasificación cuyo nombre choca con un campo fijo", () => {
     const { categories } = crearAplicacion(["Name"]);
 

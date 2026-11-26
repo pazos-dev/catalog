@@ -18,6 +18,7 @@ export {
   default as ApplicationError,
   CategoryNotFoundError,
   ClassificationNotFoundError,
+  EmptyAttributeKeyError,
   ProductNotFoundError,
   RepeatedClassificationNameError,
   ReservedClassificationNameError,
