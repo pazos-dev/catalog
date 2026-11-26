@@ -1,7 +1,8 @@
 import Category from "../domain/category/category.js";
 import type CategoryRepository from "../domain/category/categoryRepository.js";
 import type ClassificationRepository from "../domain/classification/classificationRepository.js";
-import { attributeKey, reservedAttributeKeys } from "./attributeKey.js";
+import { attributeKey } from "../domain/shared/attributeKey.js";
+import { reservedAttributeKeys } from "./reservedAttributeKeys.js";
 import {
   CategoryNotFoundError,
   ClassificationNotFoundError,
@@ -51,9 +52,10 @@ export default class CategoryApplication {
   /**
    * Exige que cada clasificación declarada exista, que su llave no choque con
    * un campo fijo del registro plano y que ninguna repita la llave de otra: dos
-   * clasificaciones con la misma llave colapsarían en el mismo atributo. La
-   * comparación usa la llave derivada del nombre, así que "Marca", "marca" y
-   * "MARCA" cuentan como la misma; el nombre guardado queda como se escribió.
+   * clasificaciones con la misma llave
+   * colapsarían en el mismo atributo. La comparación usa la llave derivada del
+   * nombre, así que "Marca", "marca" y "MARCA" cuentan como la misma; el
+   * nombre guardado queda como se escribió.
    */
   private validClassificationFields(category: Category): void {
     const names = new Set<string>();

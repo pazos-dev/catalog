@@ -13,7 +13,7 @@ export {
   type ProductAttribute,
   type ProductDescription,
 } from "./productApplication.js";
-export { attributeKey, reservedAttributeKeys } from "./attributeKey.js";
+export { reservedAttributeKeys } from "./reservedAttributeKeys.js";
 export {
   default as ApplicationError,
   CategoryNotFoundError,

@@ -6,7 +6,7 @@ import type Category from "../domain/category/category.js";
 import type Classification from "../domain/classification/classification.js";
 import type CategoryApplication from "./categoryApplication.js";
 import type ClassificationApplication from "./classificationApplication.js";
-import { attributeKey } from "./attributeKey.js";
+import { attributeKey } from "../domain/shared/attributeKey.js";
 import {
   ClassificationNotFoundError,
   ProductNotFoundError,
