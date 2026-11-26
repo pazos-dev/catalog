@@ -71,6 +71,7 @@ describe("CatalogEngine", () => {
       id: "p-1",
       name: "Asado",
       categoryId: "cat-1",
+      sku: "CAR-ASADO-01",
       values: [
         ProductClassificationValue.fromOption("c1", "o1"),
         ProductClassificationValue.fromText("c2", "Punta de espalda"),
@@ -86,7 +87,12 @@ describe("CatalogEngine", () => {
     const motor = crearMotor();
 
     expect(() =>
-      motor.products.create({ id: "p-1", name: "Asado", categoryId: "cat-9" }),
+      motor.products.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-9",
+        sku: "SKU-1",
+      }),
     ).toThrow(expect.objectContaining({ code: "CATEGORY_NOT_FOUND" }));
   });
 

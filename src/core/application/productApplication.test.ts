@@ -6,6 +6,8 @@ import InMemoryClassificationRepository from "../../infrastructure/inMemoryClass
 import InMemoryProductRepository from "../../infrastructure/inMemoryProductRepository.js";
 import ClassificationOption from "../domain/classification/classificationOption.js";
 import ProductClassificationValue from "../domain/product/productValue.js";
+import Product from "../domain/product/product.js";
+import ProductVariant from "../domain/product/productVariant.js";
 import {
   CategoryNotFoundError,
   UnknownClassificationOptionError,
@@ -51,6 +53,7 @@ describe("ProductApplication", () => {
       id: "p-1",
       name: "Asado",
       categoryId: "cat-1",
+      sku: "SKU-1",
     });
 
     expect(products.find("p-1")).toBe(product);
@@ -66,6 +69,7 @@ describe("ProductApplication", () => {
         id: "p-1",
         name: "Asado",
         categoryId: "cat-1",
+        sku: "SKU-1",
         values: [value],
       }),
     ).not.toThrow();
@@ -80,6 +84,7 @@ describe("ProductApplication", () => {
         id: "p-1",
         name: "Asado",
         categoryId: "cat-1",
+        sku: "SKU-1",
         values: [value],
       }),
     ).not.toThrow();
@@ -89,7 +94,12 @@ describe("ProductApplication", () => {
     const { products } = crearAplicaciones();
 
     expect(() =>
-      products.create({ id: "p-1", name: "Asado", categoryId: "cat-9" }),
+      products.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-9",
+        sku: "SKU-1",
+      }),
     ).toThrow(CategoryNotFoundError);
     expect(products.find("p-1")).toBeNull();
   });
@@ -103,6 +113,7 @@ describe("ProductApplication", () => {
         id: "p-1",
         name: "Asado",
         categoryId: "cat-1",
+        sku: "SKU-1",
         values: [value],
       }),
     ).toThrow("la categoría no declara la clasificación c9");
@@ -118,6 +129,7 @@ describe("ProductApplication", () => {
         id: "p-1",
         name: "Asado",
         categoryId: "cat-1",
+        sku: "SKU-1",
         values: [value],
       }),
     ).toThrow(UnknownClassificationOptionError);
@@ -132,6 +144,7 @@ describe("ProductApplication", () => {
         id: "p-1",
         name: "Asado",
         categoryId: "cat-1",
+        sku: "SKU-1",
         values: [ProductClassificationValue.fromOption("c2", "o9")],
       }),
     ).toThrow(
@@ -145,6 +158,7 @@ describe("ProductApplication", () => {
       id: "p-1",
       name: "Asado",
       categoryId: "cat-1",
+      sku: "SKU-1",
       values: [ProductClassificationValue.fromOption("c1", "o1")],
     });
 
@@ -160,12 +174,18 @@ describe("ProductApplication", () => {
         },
         { classificationId: "c2", classificationName: "Corte", value: null },
       ],
+      variants: [{ id: "p-1", sku: "SKU-1", attributes: [] }],
     });
   });
 
   it("deja en null la clasificación declarada que el producto no informa", () => {
     const { products } = crearAplicaciones();
-    products.create({ id: "p-1", name: "Asado", categoryId: "cat-1" });
+    products.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      sku: "SKU-1",
+    });
 
     expect(products.describe("p-1").attributes).toEqual([
       { classificationId: "c1", classificationName: "Marca", value: null },
@@ -179,6 +199,7 @@ describe("ProductApplication", () => {
       id: "p-1",
       name: "Asado",
       categoryId: "cat-1",
+      sku: "SKU-1",
       values: [ProductClassificationValue.fromText("c2", "Punta de espalda")],
     });
 
@@ -222,6 +243,7 @@ describe("ProductApplication", () => {
       id: "p-1",
       name: "display Iphon13",
       categoryId: "cat-1",
+      sku: "SKU-1",
       values: [ProductClassificationValue.fromOption("c1", "o1")],
     });
 
@@ -247,6 +269,7 @@ describe("ProductApplication", () => {
       id: "p-2",
       name: "display Iphon13",
       categoryId: "cat-2",
+      sku: "SKU-1",
       values: [ProductClassificationValue.fromText("c3", "6.1 pulgadas")],
     });
 
@@ -287,9 +310,187 @@ describe("ProductApplication", () => {
     );
 
     categoryRepository.save(new Category("cat-2", "Bebidas", ["c9"]));
-    products.create({ id: "p-9", name: "Agua", categoryId: "cat-2" });
+    products.create({
+      id: "p-9",
+      name: "Agua",
+      categoryId: "cat-2",
+      sku: "SKU-9",
+    });
 
     expect(() => products.describe("p-9")).toThrow(
+      expect.objectContaining({ code: "CLASSIFICATION_NOT_FOUND" }),
+    );
+  });
+
+  /** Producto con eje de color: dos variantes que cubren la misma clasificación. */
+  const crearProductoConEjes = () => {
+    const classificationRepository = new InMemoryClassificationRepository();
+    const classifications = new ClassificationApplication(
+      classificationRepository,
+    );
+    const categories = new CategoryApplication(
+      new InMemoryCategoryRepository(),
+      classificationRepository,
+    );
+    const productRepository = new InMemoryProductRepository();
+    const products = new ProductApplication(
+      categories,
+      classifications,
+      productRepository,
+    );
+
+    classifications.create({
+      id: "c-color",
+      name: "Color",
+      options: [
+        new ClassificationOption("o-negro", "Negro"),
+        new ClassificationOption("o-azul", "Azul"),
+      ],
+    });
+    classifications.create({ id: "c-marca", name: "Marca" });
+    categories.create({
+      id: "cat-cel",
+      name: "Celulares",
+      classificationFieldIds: ["c-color", "c-marca"],
+    });
+
+    productRepository.save(
+      new Product(
+        "p-1",
+        "iPhone 14",
+        "cat-cel",
+        [ProductClassificationValue.fromText("c-marca", "Apple")],
+        [
+          new ProductVariant("p-1", "IPH14-NEGRO", [
+            ProductClassificationValue.fromOption("c-color", "o-negro"),
+          ]),
+          new ProductVariant("v-2", "IPH14-AZUL", [
+            ProductClassificationValue.fromOption("c-color", "o-azul"),
+          ]),
+        ],
+      ),
+    );
+
+    return { products, productRepository };
+  };
+
+  it("crea la variante base con el sku informado", () => {
+    const { products } = crearAplicaciones();
+    const product = products.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      sku: "CAR-ASADO-01",
+    });
+
+    expect(product.variants).toHaveLength(1);
+
+    const [base] = product.variants;
+
+    expect(base?.id).toBe("p-1");
+    expect(base?.sku).toBe("CAR-ASADO-01");
+    expect(base?.values).toEqual([]);
+  });
+
+  it("rechaza un sku en blanco sin guardar el producto", () => {
+    const { products } = crearAplicaciones();
+
+    expect(() =>
+      products.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+        sku: "  ",
+      }),
+    ).toThrow("el sku no puede estar vacío");
+    expect(products.find("p-1")).toBeNull();
+  });
+
+  it("describe las variantes con su sku y sus ejes", () => {
+    const { products } = crearProductoConEjes();
+
+    expect(products.describe("p-1")).toEqual({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+      attributes: [
+        {
+          classificationId: "c-color",
+          classificationName: "Color",
+          value: null,
+        },
+        {
+          classificationId: "c-marca",
+          classificationName: "Marca",
+          value: "Apple",
+        },
+      ],
+      variants: [
+        {
+          id: "p-1",
+          sku: "IPH14-NEGRO",
+          attributes: [
+            {
+              classificationId: "c-color",
+              classificationName: "Color",
+              value: "Negro",
+            },
+          ],
+        },
+        {
+          id: "v-2",
+          sku: "IPH14-AZUL",
+          attributes: [
+            {
+              classificationId: "c-color",
+              classificationName: "Color",
+              value: "Azul",
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("aplana la variante con su sku y sus ejes sobre los datos del producto", () => {
+    const { products } = crearProductoConEjes();
+
+    expect(products.flattenVariant("p-1", "v-2")).toEqual({
+      id: "p-1",
+      name: "iPhone 14",
+      category: "Celulares",
+      sku: "IPH14-AZUL",
+      marca: "Apple",
+      color: "Azul",
+    });
+  });
+
+  it("falla con código estable al aplanar una variante inexistente", () => {
+    const { products } = crearProductoConEjes();
+
+    expect(() => products.flattenVariant("p-1", "v-9")).toThrow(
+      expect.objectContaining({ code: "PRODUCT_VARIANT_NOT_FOUND" }),
+    );
+  });
+
+  it("falla al describir una variante con una clasificación inexistente", () => {
+    const { products, productRepository } = crearProductoConEjes();
+
+    productRepository.save(
+      new Product(
+        "p-2",
+        "iPhone 15",
+        "cat-cel",
+        [],
+        [
+          new ProductVariant("p-2", "IPH15-NEGRO", [
+            ProductClassificationValue.fromOption("c-9", "o-9"),
+          ]),
+        ],
+      ),
+    );
+
+    expect(() => products.describe("p-2")).toThrow(
       expect.objectContaining({ code: "CLASSIFICATION_NOT_FOUND" }),
     );
   });

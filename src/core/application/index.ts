@@ -12,6 +12,7 @@ export {
   type FlatProduct,
   type ProductAttribute,
   type ProductDescription,
+  type ProductVariantDescription,
 } from "./productApplication.js";
 export { reservedAttributeKeys } from "./reservedAttributeKeys.js";
 export {
@@ -20,6 +21,7 @@ export {
   ClassificationNotFoundError,
   EmptyAttributeKeyError,
   ProductNotFoundError,
+  ProductVariantNotFoundError,
   RepeatedClassificationNameError,
   ReservedClassificationNameError,
   UnknownClassificationOptionError,

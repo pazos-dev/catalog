@@ -32,6 +32,7 @@ const asado = motor.products.create({
   id: "p-1",
   name: "Asado",
   categoryId: "cat-1",
+  sku: "CAR-ASADO-01",
   values: [
     ProductClassificationValue.fromOption("c1", "o1"),
     ProductClassificationValue.fromText("c2", "Punta de espalda"),
@@ -42,6 +43,12 @@ const descripcion = motor.products.describe(asado.id);
 
 console.log(`Producto: ${asado.name} | Categoría: ${asado.categoryId}`);
 console.log("Registro plano:", motor.products.flatten(asado.id));
+console.log(
+  "Variantes:",
+  descripcion.variants.map(
+    (variante) => `${variante.sku} (${variante.attributes.length} ejes)`,
+  ),
+);
 console.log(
   `Atributos: ${descripcion.attributes
     .map(
@@ -56,6 +63,7 @@ try {
     id: "p-2",
     name: "Milanesa",
     categoryId: "cat-1",
+    sku: "CAR-MILANESA-01",
     values: [ProductClassificationValue.fromOption("c2", "o9")],
   });
 } catch (error) {

@@ -21,6 +21,18 @@ export class ProductNotFoundError extends ApplicationError {
   }
 }
 
+/** La variante pedida no existe dentro del producto. */
+export class ProductVariantNotFoundError extends ApplicationError {
+  readonly code = "PRODUCT_VARIANT_NOT_FOUND";
+
+  constructor(
+    readonly productId: string,
+    readonly variantId: string,
+  ) {
+    super(`No existe la variante ${variantId} del producto ${productId}`);
+  }
+}
+
 /** La clasificación pedida no existe. */
 export class ClassificationNotFoundError extends ApplicationError {
   readonly code = "CLASSIFICATION_NOT_FOUND";

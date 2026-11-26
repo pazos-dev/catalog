@@ -116,6 +116,18 @@ describe("CategoryApplication", () => {
     );
   });
 
+  it("rechaza la clasificación Sku porque el registro plano ya tiene sku", () => {
+    const { categories } = crearAplicacion(["Sku"]);
+
+    expect(() =>
+      categories.create({
+        id: "cat-1",
+        name: "Celulares",
+        classificationFieldIds: ["c1"],
+      }),
+    ).toThrow("usa la llave reservada sku");
+  });
+
   it("rechaza nombres que solo difieren en mayúsculas y espacios", () => {
     const { categories } = crearAplicacion(["  Marca", "marca  "]);
 

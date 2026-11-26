@@ -8,12 +8,16 @@ import {
 } from "./productErrors.js";
 import ProductGuard from "./productGuard.js";
 import ProductClassificationValue from "./productValue.js";
+import ProductVariant from "./productVariant.js";
 
 const carnes = new Category("cat-1", "Carnes", ["c1", "c2"]);
 
+/** Variante base mínima: el producto siempre nace con una. */
+const base = () => [new ProductVariant("p-1", "SKU-1")];
+
 describe("Product", () => {
   it("expone los datos recibidos", () => {
-    const product = new Product("p-1", "Asado", "cat-1");
+    const product = new Product("p-1", "Asado", "cat-1", [], base());
 
     expect(product.id).toBe("p-1");
     expect(product.name).toBe("Asado");
@@ -22,24 +26,88 @@ describe("Product", () => {
   });
 
   it("rechaza un id vacío", () => {
-    expect(() => new Product("  ", "Asado", "cat-1")).toThrow(
+    expect(() => new Product("  ", "Asado", "cat-1", [], base())).toThrow(
       InvalidProductError,
     );
   });
 
   it("rechaza un nombre en blanco", () => {
-    expect(() => new Product("p-1", "  ", "cat-1")).toThrow(
+    expect(() => new Product("p-1", "  ", "cat-1", [], base())).toThrow(
       "el nombre no puede estar vacío",
     );
   });
 
   it("rechaza un producto sin categoría", () => {
-    expect(() => new Product("p-1", "Asado", "")).toThrow(InvalidProductError);
+    expect(() => new Product("p-1", "Asado", "", [], base())).toThrow(
+      InvalidProductError,
+    );
   });
 
   it("publica un código de error estable", () => {
-    expect(() => new Product("", "Asado", "cat-1")).toThrow(
+    expect(() => new Product("", "Asado", "cat-1", [], base())).toThrow(
       expect.objectContaining({ code: "PRODUCT_INVALID" }),
+    );
+  });
+
+  it("exige al menos una variante", () => {
+    expect(() => new Product("p-1", "Asado", "cat-1", [], [])).toThrow(
+      "el producto debe tener al menos una variante",
+    );
+  });
+
+  it("rechaza dos variantes con el mismo sku", () => {
+    const variants = [
+      new ProductVariant("p-1", "SKU-1"),
+      new ProductVariant("v-2", "SKU-1"),
+    ];
+
+    expect(() => new Product("p-1", "Asado", "cat-1", [], variants)).toThrow(
+      "el sku SKU-1 está repetido",
+    );
+  });
+
+  it("rechaza dos variantes con el mismo id", () => {
+    const variants = [
+      new ProductVariant("p-1", "SKU-1"),
+      new ProductVariant("p-1", "SKU-2"),
+    ];
+
+    expect(() => new Product("p-1", "Asado", "cat-1", [], variants)).toThrow(
+      "la variante p-1 está repetida",
+    );
+  });
+
+  it("rechaza la misma clasificación en el producto y en sus variantes", () => {
+    const variants = [
+      new ProductVariant("p-1", "SKU-1", [
+        ProductClassificationValue.fromOption("c1", "o1"),
+      ]),
+    ];
+
+    expect(
+      () =>
+        new Product(
+          "p-1",
+          "Asado",
+          "cat-1",
+          [ProductClassificationValue.fromText("c1", "La Superiora")],
+          variants,
+        ),
+    ).toThrow(
+      "la clasificación c1 no puede estar en el producto y en sus variantes",
+    );
+  });
+
+  it("rechaza variantes que no cubren los mismos ejes", () => {
+    const variants = [
+      new ProductVariant("p-1", "SKU-1", [
+        ProductClassificationValue.fromOption("c1", "o1"),
+      ]),
+      new ProductVariant("v-2", "SKU-2"),
+    ];
+
+    expect(() => new Product("p-1", "Asado", "cat-1", [], variants)).toThrow(
+      "todas las variantes deben cubrir los mismos ejes",
     );
   });
 });

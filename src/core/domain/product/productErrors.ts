@@ -17,3 +17,12 @@ export class InvalidProductValueError extends DomainError {
     super(`Valor de clasificación inválido: ${reason}`);
   }
 }
+
+/** Variante con datos que violan sus invariantes. */
+export class InvalidProductVariantError extends DomainError {
+  readonly code = "PRODUCT_VARIANT_INVALID";
+
+  constructor(readonly reason: string) {
+    super(`Variante inválida: ${reason}`);
+  }
+}

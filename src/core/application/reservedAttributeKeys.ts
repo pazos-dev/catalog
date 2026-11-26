@@ -3,4 +3,5 @@ export const reservedAttributeKeys: ReadonlySet<string> = new Set([
   "id",
   "name",
   "category",
+  "sku",
 ]);
