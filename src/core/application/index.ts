@@ -1,24 +1,24 @@
-export {
-  default as CategoryApplication,
-  type CreateCategoryInput,
-} from "./categoryApplication.js";
-export {
-  default as ClassificationApplication,
-  type CreateClassificationInput,
-} from "./classificationApplication.js";
-export {
-  default as ProductApplication,
-  type CreateProductInput,
-  type FlatProduct,
-  type ProductAttribute,
-  type ProductDescription,
-  type ProductVariantDescription,
-} from "./productApplication.js";
+export { default as CategoryApplication } from "./categoryApplication.js";
+export { default as ClassificationApplication } from "./classificationApplication.js";
+export { default as CatalogRequirements } from "./catalogRequirements.js";
+export { default as ProductCommands } from "./productCommands.js";
+export { default as ProductQueries } from "./productQueries.js";
 export { reservedAttributeKeys } from "./reservedAttributeKeys.js";
+export type { CreateCategoryInput } from "./dto/categoryDtos.js";
+export type { CreateClassificationInput } from "./dto/classificationDtos.js";
+export type {
+  AddVariantInput,
+  CreateProductInput,
+  FlatProduct,
+  ProductAttribute,
+  ProductDescription,
+  ProductVariantDescription,
+} from "./dto/productDtos.js";
 export {
   default as ApplicationError,
   CategoryNotFoundError,
   ClassificationNotFoundError,
+  ConcurrentProductModificationError,
   EmptyAttributeKeyError,
   ProductNotFoundError,
   ProductVariantNotFoundError,

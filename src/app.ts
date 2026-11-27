@@ -28,7 +28,7 @@ motor.categories.create({
   classificationFieldIds: [marca.id, "c2"],
 });
 
-const asado = motor.products.create({
+const asado = motor.productCommands.create({
   id: "p-1",
   name: "Asado",
   categoryId: "cat-1",
@@ -39,10 +39,10 @@ const asado = motor.products.create({
   ],
 });
 
-const descripcion = motor.products.describe(asado.id);
+const descripcion = motor.productQueries.describe(asado.id);
 
 console.log(`Producto: ${asado.name} | Categoría: ${asado.categoryId}`);
-console.log("Registro plano:", motor.products.flatten(asado.id));
+console.log("Registro plano:", motor.productQueries.flatten(asado.id));
 console.log(
   "Variantes:",
   descripcion.variants.map(
@@ -59,7 +59,7 @@ console.log(
 );
 
 try {
-  motor.products.create({
+  motor.productCommands.create({
     id: "p-2",
     name: "Milanesa",
     categoryId: "cat-1",

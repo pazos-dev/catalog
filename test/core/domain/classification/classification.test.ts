@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import Classification from "./classification.js";
-import { InvalidClassificationError } from "./classificationErrors.js";
-import ClassificationOption from "./classificationOption.js";
+import Classification from "../../../../src/core/domain/classification/classification.js";
+import { InvalidClassificationError } from "../../../../src/core/domain/classification/classificationErrors.js";
+import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
 
 const marca = new ClassificationOption("o1", "La Superiora");
 const coto = new ClassificationOption("o2", "Coto");

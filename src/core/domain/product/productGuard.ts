@@ -1,9 +1,9 @@
-import type Category from "../category/category.js";
 import {
   InvalidProductError,
   InvalidProductValueError,
   InvalidProductVariantError,
 } from "./productErrors.js";
+import ProductRules from "./productRules.js";
 import type ProductClassificationValue from "./productValue.js";
 import type ProductVariant from "./productVariant.js";
 
@@ -27,67 +27,92 @@ export default class ProductGuard {
     }
   }
 
-  static validValues(
-    values: readonly ProductClassificationValue[],
-    category: Category,
+  /** Exige que la clasificación del valor no se repita y la registra. */
+  static validUnrepeatedClassification(
+    classificationId: string,
+    seen: Set<string>,
   ): void {
-    const seen = new Set<string>();
+    if (seen.has(classificationId)) {
+      throw new InvalidProductValueError(
+        `la clasificación ${classificationId} está repetida`,
+      );
+    }
+    seen.add(classificationId);
+  }
 
-    for (const value of values) {
-      if (!category.declaresClassification(value.classificationId)) {
-        throw new InvalidProductValueError(
-          `la categoría no declara la clasificación ${value.classificationId}`,
-        );
+  /** Exige al menos una variante y una identidad por variante. */
+  static validVariants(variants: readonly ProductVariant[]): void {
+    ProductGuard.validVariantCount(variants);
+
+    const reference = variants[0];
+    const ids = new Set<string>();
+    const skus = new Set<string>();
+    const combinations = new Set<string>();
+
+    for (const variant of variants) {
+      ProductGuard.validVariantId(variant, ids);
+      ProductGuard.validVariantSku(variant, skus);
+      ProductGuard.validVariantCombination(variant, combinations);
+
+      if (reference !== undefined) {
+        ProductGuard.validVariantAxes(reference, variant);
       }
-      if (seen.has(value.classificationId)) {
-        throw new InvalidProductValueError(
-          `la clasificación ${value.classificationId} está repetida`,
-        );
-      }
-      seen.add(value.classificationId);
     }
   }
 
-  /** Exige al menos una variante, identidad y sku únicos, y los mismos ejes. */
-  static validVariants(variants: readonly ProductVariant[]): void {
+  /** Exige al menos una variante. */
+  static validVariantCount(variants: readonly ProductVariant[]): void {
     if (variants.length === 0) {
       throw new InvalidProductError(
         "el producto debe tener al menos una variante",
       );
     }
+  }
 
-    const ids = new Set<string>();
-    const skus = new Set<string>();
-    let axes: string | null = null;
+  /** Exige un id de variante único y lo registra. */
+  static validVariantId(variant: ProductVariant, ids: Set<string>): void {
+    if (ids.has(variant.id)) {
+      throw new InvalidProductVariantError(
+        `la variante ${variant.id} está repetida`,
+      );
+    }
+    ids.add(variant.id);
+  }
 
-    for (const variant of variants) {
-      if (ids.has(variant.id)) {
-        throw new InvalidProductVariantError(
-          `la variante ${variant.id} está repetida`,
-        );
-      }
-      if (skus.has(variant.sku)) {
-        throw new InvalidProductVariantError(
-          `el sku ${variant.sku} está repetido`,
-        );
-      }
-      ids.add(variant.id);
-      skus.add(variant.sku);
+  /** Exige un sku único entre las variantes y lo registra. */
+  static validVariantSku(variant: ProductVariant, skus: Set<string>): void {
+    if (skus.has(variant.sku)) {
+      throw new InvalidProductVariantError(
+        `el sku ${variant.sku} está repetido`,
+      );
+    }
+    skus.add(variant.sku);
+  }
 
-      const covered = variant.values
-        .map((value) => value.classificationId)
-        .sort()
-        .join(",");
+  /** Exige una combinación de ejes distinta por variante y la registra. */
+  static validVariantCombination(
+    variant: ProductVariant,
+    combinations: Set<string>,
+  ): void {
+    const combination = ProductRules.axisCombination(variant);
 
-      if (axes === null) {
-        axes = covered;
-        continue;
-      }
-      if (axes !== covered) {
-        throw new InvalidProductVariantError(
-          "todas las variantes deben cubrir los mismos ejes",
-        );
-      }
+    if (combinations.has(combination)) {
+      throw new InvalidProductVariantError(
+        `la combinación de ejes de la variante ${variant.id} está repetida`,
+      );
+    }
+    combinations.add(combination);
+  }
+
+  /** Exige que toda variante cubra los ejes de la primera. */
+  static validVariantAxes(
+    reference: ProductVariant,
+    variant: ProductVariant,
+  ): void {
+    if (!ProductRules.coversSameAxes(reference, variant)) {
+      throw new InvalidProductVariantError(
+        "todas las variantes deben cubrir los mismos ejes",
+      );
     }
   }
 

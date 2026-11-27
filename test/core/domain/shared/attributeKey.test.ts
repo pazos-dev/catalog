@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { attributeKey } from "./attributeKey.js";
+import { attributeKey } from "../../../../src/core/domain/shared/attributeKey.js";
 
 describe("attributeKey", () => {
   it("deriva la llave en minúsculas para una sola palabra", () => {

@@ -12,4 +12,14 @@ export default class InMemoryProductRepository extends ProductRepository {
   override save(product: Product): void {
     this._items.set(product.id, product);
   }
+
+  override saveIfUnchanged(previous: Product, next: Product): boolean {
+    if (this._items.get(previous.id) !== previous) {
+      return false;
+    }
+
+    this.save(next);
+
+    return true;
+  }
 }

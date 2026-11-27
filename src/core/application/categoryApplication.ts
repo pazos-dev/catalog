@@ -2,21 +2,14 @@ import Category from "../domain/category/category.js";
 import type CategoryRepository from "../domain/category/categoryRepository.js";
 import type ClassificationRepository from "../domain/classification/classificationRepository.js";
 import { attributeKey } from "../domain/shared/attributeKey.js";
-import { reservedAttributeKeys } from "./reservedAttributeKeys.js";
 import {
-  CategoryNotFoundError,
-  ClassificationNotFoundError,
   EmptyAttributeKeyError,
   RepeatedClassificationNameError,
   ReservedClassificationNameError,
 } from "./applicationErrors.js";
-
-/** Datos de entrada para crear una categoría. */
-export type CreateCategoryInput = {
-  readonly id: string;
-  readonly name: string;
-  readonly classificationFieldIds?: readonly string[];
-};
+import CatalogRequirements from "./catalogRequirements.js";
+import type { CreateCategoryInput } from "./dto/categoryDtos.js";
+import { reservedAttributeKeys } from "./reservedAttributeKeys.js";
 
 /** Operaciones de la categoría. */
 export default class CategoryApplication {
@@ -41,13 +34,7 @@ export default class CategoryApplication {
 
   /** Devuelve la categoría o falla si no existe. */
   require(id: string): Category {
-    const category = this._categories.findById(id);
-
-    if (category === null) {
-      throw new CategoryNotFoundError(id);
-    }
-
-    return category;
+    return CatalogRequirements.category(this._categories, id);
   }
 
   /**
@@ -62,11 +49,10 @@ export default class CategoryApplication {
     const names = new Set<string>();
 
     for (const classificationId of category.classificationFieldIds) {
-      const classification = this._classifications.findById(classificationId);
-
-      if (classification === null) {
-        throw new ClassificationNotFoundError(classificationId);
-      }
+      const classification = CatalogRequirements.classification(
+        this._classifications,
+        classificationId,
+      );
 
       const key = attributeKey(classification.name);
 

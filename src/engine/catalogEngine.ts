@@ -1,6 +1,7 @@
 import CategoryApplication from "../core/application/categoryApplication.js";
 import ClassificationApplication from "../core/application/classificationApplication.js";
-import ProductApplication from "../core/application/productApplication.js";
+import ProductCommands from "../core/application/productCommands.js";
+import ProductQueries from "../core/application/productQueries.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import type ClassificationRepository from "../core/domain/classification/classificationRepository.js";
 import type ProductRepository from "../core/domain/product/productRepository.js";
@@ -16,7 +17,8 @@ export type CatalogEngineOptions = {
 export default class CatalogEngine {
   readonly categories: CategoryApplication;
   readonly classifications: ClassificationApplication;
-  readonly products: ProductApplication;
+  readonly productCommands: ProductCommands;
+  readonly productQueries: ProductQueries;
 
   constructor(options: CatalogEngineOptions) {
     this.categories = new CategoryApplication(
@@ -26,9 +28,14 @@ export default class CatalogEngine {
     this.classifications = new ClassificationApplication(
       options.classificationRepository,
     );
-    this.products = new ProductApplication(
-      this.categories,
-      this.classifications,
+    this.productCommands = new ProductCommands(
+      options.categoryRepository,
+      options.classificationRepository,
+      options.productRepository,
+    );
+    this.productQueries = new ProductQueries(
+      options.categoryRepository,
+      options.classificationRepository,
       options.productRepository,
     );
   }

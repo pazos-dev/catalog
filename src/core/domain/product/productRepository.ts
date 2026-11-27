@@ -5,4 +5,10 @@ export default abstract class ProductRepository {
   abstract findById(id: string): Product | null;
 
   abstract save(product: Product): void;
+
+  /**
+   * Guarda el producto solo si el almacenado sigue siendo el que se leyó.
+   * Devuelve falso cuando otra escritura lo reemplazó y por eso no guardó nada.
+   */
+  abstract saveIfUnchanged(previous: Product, next: Product): boolean;
 }

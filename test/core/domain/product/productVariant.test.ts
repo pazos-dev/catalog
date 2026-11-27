@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { InvalidProductVariantError } from "./productErrors.js";
-import ProductClassificationValue from "./productValue.js";
-import ProductVariant from "./productVariant.js";
+import { InvalidProductVariantError } from "../../../../src/core/domain/product/productErrors.js";
+import ProductClassificationValue from "../../../../src/core/domain/product/productValue.js";
+import ProductVariant from "../../../../src/core/domain/product/productVariant.js";
 
 describe("ProductVariant", () => {
   it("expone id, sku y valores", () => {

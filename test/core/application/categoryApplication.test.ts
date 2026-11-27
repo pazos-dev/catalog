@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { CategoryNotFoundError } from "./applicationErrors.js";
-import CategoryApplication from "./categoryApplication.js";
-import ClassificationApplication from "./classificationApplication.js";
-import InMemoryCategoryRepository from "../../infrastructure/inMemoryCategoryRepository.js";
-import InMemoryClassificationRepository from "../../infrastructure/inMemoryClassificationRepository.js";
+import { CategoryNotFoundError } from "../../../src/core/application/applicationErrors.js";
+import CategoryApplication from "../../../src/core/application/categoryApplication.js";
+import ClassificationApplication from "../../../src/core/application/classificationApplication.js";
+import InMemoryCategoryRepository from "../../../src/infrastructure/inMemoryCategoryRepository.js";
+import InMemoryClassificationRepository from "../../../src/infrastructure/inMemoryClassificationRepository.js";
 
 const crearAplicacion = (
   nombresDeClasificacion: readonly string[] = ["Marca"],

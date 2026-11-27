@@ -1,0 +1,107 @@
+import CategoryApplication from "../../../src/core/application/categoryApplication.js";
+import ClassificationApplication from "../../../src/core/application/classificationApplication.js";
+import ProductCommands from "../../../src/core/application/productCommands.js";
+import ProductQueries from "../../../src/core/application/productQueries.js";
+import ClassificationOption from "../../../src/core/domain/classification/classificationOption.js";
+import Product from "../../../src/core/domain/product/product.js";
+import ProductClassificationValue from "../../../src/core/domain/product/productValue.js";
+import ProductVariant from "../../../src/core/domain/product/productVariant.js";
+import InMemoryCategoryRepository from "../../../src/infrastructure/inMemoryCategoryRepository.js";
+import InMemoryClassificationRepository from "../../../src/infrastructure/inMemoryClassificationRepository.js";
+import InMemoryProductRepository from "../../../src/infrastructure/inMemoryProductRepository.js";
+
+export const crearAplicaciones = () => {
+  const classificationRepository = new InMemoryClassificationRepository();
+  const classifications = new ClassificationApplication(
+    classificationRepository,
+  );
+  const categoryRepository = new InMemoryCategoryRepository();
+  const categories = new CategoryApplication(
+    categoryRepository,
+    classificationRepository,
+  );
+  const productRepository = new InMemoryProductRepository();
+  const commands = new ProductCommands(
+    categoryRepository,
+    classificationRepository,
+    productRepository,
+  );
+  const queries = new ProductQueries(
+    categoryRepository,
+    classificationRepository,
+    productRepository,
+  );
+
+  const marca = classifications.create({
+    id: "c1",
+    name: "Marca",
+    options: [new ClassificationOption("o1", "La Superiora")],
+  });
+  const corte = classifications.create({ id: "c2", name: "Corte" });
+  categories.create({
+    id: "cat-1",
+    name: "Carnes",
+    classificationFieldIds: [marca.id, corte.id],
+  });
+
+  return { categories, classifications, commands, queries, productRepository };
+};
+
+/** Producto con eje de color: variantes que cubren la misma clasificación. */
+export const crearProductoConEjes = () => {
+  const classificationRepository = new InMemoryClassificationRepository();
+  const classifications = new ClassificationApplication(
+    classificationRepository,
+  );
+  const categoryRepository = new InMemoryCategoryRepository();
+  const categories = new CategoryApplication(
+    categoryRepository,
+    classificationRepository,
+  );
+  const productRepository = new InMemoryProductRepository();
+  const commands = new ProductCommands(
+    categoryRepository,
+    classificationRepository,
+    productRepository,
+  );
+  const queries = new ProductQueries(
+    categoryRepository,
+    classificationRepository,
+    productRepository,
+  );
+
+  classifications.create({
+    id: "c-color",
+    name: "Color",
+    options: [
+      new ClassificationOption("o-negro", "Negro"),
+      new ClassificationOption("o-azul", "Azul"),
+      new ClassificationOption("o-blanco", "Blanco"),
+    ],
+  });
+  classifications.create({ id: "c-marca", name: "Marca" });
+  categories.create({
+    id: "cat-cel",
+    name: "Celulares",
+    classificationFieldIds: ["c-color", "c-marca"],
+  });
+
+  productRepository.save(
+    new Product(
+      "p-1",
+      "iPhone 14",
+      "cat-cel",
+      [ProductClassificationValue.fromText("c-marca", "Apple")],
+      [
+        new ProductVariant("p-1", "IPH14-NEGRO", [
+          ProductClassificationValue.fromOption("c-color", "o-negro"),
+        ]),
+        new ProductVariant("v-2", "IPH14-AZUL", [
+          ProductClassificationValue.fromOption("c-color", "o-azul"),
+        ]),
+      ],
+    ),
+  );
+
+  return { commands, queries, productRepository };
+};

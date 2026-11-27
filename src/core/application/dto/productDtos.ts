@@ -1,0 +1,63 @@
+import type ProductClassificationValue from "../../domain/product/productValue.js";
+
+/** Datos de entrada para crear un producto con su variante base. */
+export type CreateProductInput = {
+  readonly id: string;
+  readonly name: string;
+  readonly categoryId: string;
+  /** Sku de la variante base: el producto no puede existir sin una variante. */
+  readonly sku: string;
+  /** Valores de las clasificaciones que describen el producto entero. */
+  readonly values?: readonly ProductClassificationValue[];
+};
+
+/** Datos de entrada para agregar una variante a un producto existente. */
+export type AddVariantInput = {
+  readonly id: string;
+  readonly sku: string;
+  /** Valores de los ejes que cubre la variante. */
+  readonly values?: readonly ProductClassificationValue[];
+};
+
+/** Atributo del producto: la clasificación resuelta y el valor elegido. */
+export type ProductAttribute = {
+  readonly classificationId: string;
+  readonly classificationName: string;
+  /** Nombre de la opción elegida o texto libre; null si no se informó. */
+  readonly value: string | null;
+};
+
+/** Variante del producto con sus ejes ya resueltos. */
+export type ProductVariantDescription = {
+  readonly id: string;
+  readonly sku: string;
+  /** Un atributo por eje, en el orden en que la categoría los declara. */
+  readonly attributes: readonly ProductAttribute[];
+};
+
+/** Vista del producto con sus clasificaciones y sus variantes resueltas. */
+export type ProductDescription = {
+  readonly id: string;
+  readonly name: string;
+  readonly categoryId: string;
+  /**
+   * Un atributo por clasificación que declare la categoría, en el orden en que
+   * la categoría las declara. El id identifica y el nombre etiqueta: si la
+   * clasificación se renombra, el id sigue siendo la referencia estable.
+   */
+  readonly attributes: readonly ProductAttribute[];
+  /** Una entrada por variante, en el orden en que se guardaron. */
+  readonly variants: readonly ProductVariantDescription[];
+};
+
+/**
+ * Registro plano del producto: los campos fijos más una llave por clasificación
+ * derivada de su nombre ("Marca" queda "marca", "Peso neto" queda "pesoNeto").
+ */
+export type FlatProduct = {
+  readonly id: string;
+  readonly name: string;
+  /** Nombre de la categoría del producto. */
+  readonly category: string;
+  readonly [attribute: string]: string | null;
+};

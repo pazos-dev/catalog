@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { CategoryNotFoundError } from "../core/application/applicationErrors.js";
-import ClassificationOption from "../core/domain/classification/classificationOption.js";
-import ProductClassificationValue from "../core/domain/product/productValue.js";
-import InMemoryCategoryRepository from "../infrastructure/inMemoryCategoryRepository.js";
-import InMemoryClassificationRepository from "../infrastructure/inMemoryClassificationRepository.js";
-import InMemoryProductRepository from "../infrastructure/inMemoryProductRepository.js";
-import CatalogEngine from "./catalogEngine.js";
+import { CategoryNotFoundError } from "../../src/core/application/applicationErrors.js";
+import ClassificationOption from "../../src/core/domain/classification/classificationOption.js";
+import ProductClassificationValue from "../../src/core/domain/product/productValue.js";
+import InMemoryCategoryRepository from "../../src/infrastructure/inMemoryCategoryRepository.js";
+import InMemoryClassificationRepository from "../../src/infrastructure/inMemoryClassificationRepository.js";
+import InMemoryProductRepository from "../../src/infrastructure/inMemoryProductRepository.js";
+import CatalogEngine from "../../src/engine/catalogEngine.js";
 
 const crearMotor = () =>
   new CatalogEngine({
@@ -16,12 +16,13 @@ const crearMotor = () =>
   });
 
 describe("CatalogEngine", () => {
-  it("arma las tres aplicaciones con los repositorios que recibe", () => {
+  it("arma las aplicaciones con los repositorios que recibe", () => {
     const motor = crearMotor();
 
     expect(motor.categories).toBeDefined();
     expect(motor.classifications).toBeDefined();
-    expect(motor.products).toBeDefined();
+    expect(motor.productCommands).toBeDefined();
+    expect(motor.productQueries).toBeDefined();
   });
 
   it("permite crear y recuperar una categoría", () => {
@@ -67,7 +68,7 @@ describe("CatalogEngine", () => {
       classificationFieldIds: [marca.id, "c2"],
     });
 
-    const product = motor.products.create({
+    const product = motor.productCommands.create({
       id: "p-1",
       name: "Asado",
       categoryId: "cat-1",
@@ -87,7 +88,7 @@ describe("CatalogEngine", () => {
     const motor = crearMotor();
 
     expect(() =>
-      motor.products.create({
+      motor.productCommands.create({
         id: "p-1",
         name: "Asado",
         categoryId: "cat-9",

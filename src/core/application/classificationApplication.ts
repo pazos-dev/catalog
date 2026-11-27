@@ -1,14 +1,7 @@
 import Classification from "../domain/classification/classification.js";
-import type ClassificationOption from "../domain/classification/classificationOption.js";
 import type ClassificationRepository from "../domain/classification/classificationRepository.js";
-import { ClassificationNotFoundError } from "./applicationErrors.js";
-
-/** Datos de entrada para crear una clasificación. */
-export type CreateClassificationInput = {
-  readonly id: string;
-  readonly name: string;
-  readonly options?: readonly ClassificationOption[];
-};
+import CatalogRequirements from "./catalogRequirements.js";
+import type { CreateClassificationInput } from "./dto/classificationDtos.js";
 
 /** Operaciones de la clasificación. */
 export default class ClassificationApplication {
@@ -27,12 +20,6 @@ export default class ClassificationApplication {
 
   /** Devuelve la clasificación o falla si no existe. */
   require(id: string): Classification {
-    const classification = this._classifications.findById(id);
-
-    if (classification === null) {
-      throw new ClassificationNotFoundError(id);
-    }
-
-    return classification;
+    return CatalogRequirements.classification(this._classifications, id);
   }
 }

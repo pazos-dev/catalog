@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import Category from "./category.js";
-import { InvalidCategoryError } from "./categoryErrors.js";
+import Category from "../../../../src/core/domain/category/category.js";
+import { InvalidCategoryError } from "../../../../src/core/domain/category/categoryErrors.js";
 
 describe("Category", () => {
   it("expone los datos recibidos", () => {

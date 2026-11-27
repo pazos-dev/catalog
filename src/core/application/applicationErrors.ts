@@ -33,6 +33,15 @@ export class ProductVariantNotFoundError extends ApplicationError {
   }
 }
 
+/** El producto guardado cambió entre la lectura y la escritura. */
+export class ConcurrentProductModificationError extends ApplicationError {
+  readonly code = "PRODUCT_CONCURRENT_MODIFICATION";
+
+  constructor(readonly productId: string) {
+    super(`El producto ${productId} cambió antes de guardar la variante nueva`);
+  }
+}
+
 /** La clasificación pedida no existe. */
 export class ClassificationNotFoundError extends ApplicationError {
   readonly code = "CLASSIFICATION_NOT_FOUND";
