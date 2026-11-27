@@ -11,4 +11,10 @@ export default abstract class ProductRepository {
    * Devuelve falso cuando otra escritura lo reemplazó y por eso no guardó nada.
    */
   abstract saveIfUnchanged(previous: Product, next: Product): boolean;
+
+  /**
+   * Elimina el producto solo si el almacenado sigue siendo el que se leyó.
+   * Devuelve falso cuando otra escritura lo reemplazó y por eso no eliminó nada.
+   */
+  abstract removeIfUnchanged(previous: Product): boolean;
 }

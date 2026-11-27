@@ -4,6 +4,7 @@ import {
   CategoryNotFoundError,
   ConcurrentProductModificationError,
   ProductNotFoundError,
+  ProductVariantNotFoundError,
   UnknownClassificationOptionError,
 } from "../../../../src/core/application/shared/applicationErrors.js";
 import CategoryApplication from "../../../../src/core/application/category/categoryApplication.js";
@@ -12,6 +13,7 @@ import ProductCommands from "../../../../src/core/application/product/productCom
 import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
 import Product from "../../../../src/core/domain/product/product.js";
 import {
+  InvalidProductError,
   InvalidProductValueError,
   InvalidProductVariantError,
 } from "../../../../src/core/domain/product/productErrors.js";
@@ -22,6 +24,10 @@ import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryC
 import InMemoryClassificationRepository from "../../../../src/infrastructure/inMemoryClassificationRepository.js";
 import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
 import { crearAplicaciones, crearProductoConEjes } from "./productFixtures.js";
+
+/** Valores de clasificación como tuplas comparables. */
+const describirValores = (values: readonly ProductClassificationValue[]) =>
+  values.map((value) => [value.classificationId, value.optionId, value.text]);
 
 describe("ProductCommands", () => {
   it("crea el producto y lo deja guardado", () => {
@@ -311,6 +317,10 @@ describe("ProductCommands", () => {
     override saveIfUnchanged(previous: Product, next: Product): boolean {
       return this._repository.saveIfUnchanged(previous, next);
     }
+
+    override removeIfUnchanged(previous: Product): boolean {
+      return this._repository.removeIfUnchanged(previous);
+    }
   }
 
   /** Producto leído antes de que otra escritura guardara una tercera variante. */
@@ -415,5 +425,244 @@ describe("ProductCommands", () => {
       "IPH14-AZUL",
       "IPH14-VERDE",
     ]);
+  });
+
+  it("actualiza el nombre y conserva los valores del producto", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+    const product = commands.update("p-1", { name: "iPhone 15" });
+
+    expect(product.name).toBe("iPhone 15");
+    expect(describirValores(product.values)).toEqual([
+      ["c-marca", null, "Apple"],
+    ]);
+    expect(productRepository.findById("p-1")).toBe(product);
+  });
+
+  it("reemplaza los valores que describen el producto", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+    const product = commands.update("p-1", {
+      values: [ProductClassificationValue.fromText("c-marca", "Samsung")],
+    });
+
+    expect(product.name).toBe("iPhone 14");
+    expect(describirValores(product.values)).toEqual([
+      ["c-marca", null, "Samsung"],
+    ]);
+    expect(productRepository.findById("p-1")).toBe(product);
+  });
+
+  it("rechaza una clasificación que la categoría no declara al actualizar", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+    const actualizar = () =>
+      commands.update("p-1", {
+        values: [ProductClassificationValue.fromText("c-9", "algo")],
+      });
+
+    expect(actualizar).toThrow(InvalidProductValueError);
+    expect(actualizar).toThrow("la categoría no declara la clasificación c-9");
+    expect(
+      describirValores(productRepository.findById("p-1")?.values ?? []),
+    ).toEqual([["c-marca", null, "Apple"]]);
+  });
+
+  it("rechaza mover al producto una clasificación que sus variantes ya llevan", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+    const actualizar = () =>
+      commands.update("p-1", {
+        values: [ProductClassificationValue.fromOption("c-color", "o-negro")],
+      });
+
+    expect(actualizar).toThrow(InvalidProductValueError);
+    expect(actualizar).toThrow(
+      "la clasificación c-color no puede estar en el producto y en sus variantes",
+    );
+    expect(
+      describirValores(productRepository.findById("p-1")?.values ?? []),
+    ).toEqual([["c-marca", null, "Apple"]]);
+  });
+
+  it("falla con código PRODUCT_NOT_FOUND al actualizar un producto inexistente", () => {
+    const { commands } = crearProductoConEjes();
+    const actualizar = () => commands.update("p-9", { name: "Nada" });
+
+    expect(actualizar).toThrow(ProductNotFoundError);
+    expect(actualizar).toThrow(
+      expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
+    );
+  });
+
+  it("rechaza actualizar un producto cuando el guardado cambió", () => {
+    const { commands, productRepository, actual } =
+      crearProductoConLecturaVieja();
+    const actualizar = () => commands.update("p-1", { name: "iPhone 15" });
+
+    expect(actualizar).toThrow(ConcurrentProductModificationError);
+    expect(actualizar).toThrow(
+      expect.objectContaining({ code: "PRODUCT_CONCURRENT_MODIFICATION" }),
+    );
+    expect(productRepository.findById("p-1")).toBe(actual);
+    expect(productRepository.findById("p-1")?.name).toBe("iPhone 14");
+  });
+
+  it("reemplaza el sku provisional de la variante por el definitivo", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+    const product = commands.updateVariant("p-1", "v-2", {
+      sku: "BRR-IPH14-AZUL",
+    });
+
+    expect(product.variants.map((variant) => variant.sku)).toEqual([
+      "IPH14-NEGRO",
+      "BRR-IPH14-AZUL",
+    ]);
+    expect(productRepository.findById("p-1")).toBe(product);
+  });
+
+  it("reemplaza los ejes de la variante", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+    const product = commands.updateVariant("p-1", "v-2", {
+      values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
+    });
+    const variante = product.variants[1];
+
+    expect(describirValores(variante?.values ?? [])).toEqual([
+      ["c-color", "o-blanco", null],
+    ]);
+    expect(variante?.sku).toBe("IPH14-AZUL");
+    expect(productRepository.findById("p-1")).toBe(product);
+  });
+
+  it("rechaza una combinación de ejes repetida al actualizar la variante", () => {
+    const { commands } = crearProductoConEjes();
+    const actualizar = () =>
+      commands.updateVariant("p-1", "v-2", {
+        values: [ProductClassificationValue.fromOption("c-color", "o-negro")],
+      });
+
+    expect(actualizar).toThrow(InvalidProductVariantError);
+    expect(actualizar).toThrow(
+      "la combinación de ejes de la variante v-2 está repetida",
+    );
+  });
+
+  it("rechaza un sku que ya usa otra variante del producto", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+    const actualizar = () =>
+      commands.updateVariant("p-1", "v-2", { sku: "IPH14-NEGRO" });
+
+    expect(actualizar).toThrow(InvalidProductVariantError);
+    expect(actualizar).toThrow("el sku IPH14-NEGRO está repetido");
+    expect(
+      productRepository.findById("p-1")?.variants.map((variant) => variant.sku),
+    ).toEqual(["IPH14-NEGRO", "IPH14-AZUL"]);
+  });
+
+  it("falla con código PRODUCT_VARIANT_NOT_FOUND al actualizar una variante inexistente", () => {
+    const { commands } = crearProductoConEjes();
+    const actualizar = () =>
+      commands.updateVariant("p-1", "v-9", { sku: "BRR-IPH14-VERDE" });
+
+    expect(actualizar).toThrow(ProductVariantNotFoundError);
+    expect(actualizar).toThrow(
+      expect.objectContaining({ code: "PRODUCT_VARIANT_NOT_FOUND" }),
+    );
+  });
+
+  it("falla con código PRODUCT_NOT_FOUND al actualizar una variante de un producto inexistente", () => {
+    const { commands } = crearProductoConEjes();
+    const actualizar = () =>
+      commands.updateVariant("p-9", "v-2", { sku: "BRR-IPH14-AZUL" });
+
+    expect(actualizar).toThrow(ProductNotFoundError);
+    expect(actualizar).toThrow(
+      expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
+    );
+  });
+
+  it("rechaza actualizar una variante cuando el producto guardado cambió", () => {
+    const { commands, productRepository, actual } =
+      crearProductoConLecturaVieja();
+    const actualizar = () =>
+      commands.updateVariant("p-1", "v-2", { sku: "BRR-IPH14-AZUL" });
+
+    expect(actualizar).toThrow(ConcurrentProductModificationError);
+    expect(productRepository.findById("p-1")).toBe(actual);
+    expect(
+      productRepository.findById("p-1")?.variants.map((variant) => variant.sku),
+    ).toEqual(["IPH14-NEGRO", "IPH14-AZUL", "IPH14-VERDE"]);
+  });
+
+  it("elimina la variante y guarda el producto", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+    const product = commands.removeVariant("p-1", "v-2");
+
+    expect(product.variants.map((variant) => variant.id)).toEqual(["p-1"]);
+    expect(productRepository.findById("p-1")).toBe(product);
+  });
+
+  it("se niega a eliminar la última variante del producto", () => {
+    const { commands, productRepository } = crearAplicaciones();
+
+    commands.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      sku: "SKU-1",
+    });
+
+    const eliminar = () => commands.removeVariant("p-1", "p-1");
+
+    expect(eliminar).toThrow(InvalidProductError);
+    expect(eliminar).toThrow("el producto debe tener al menos una variante");
+    expect(productRepository.findById("p-1")?.variants).toHaveLength(1);
+  });
+
+  it("falla con código PRODUCT_VARIANT_NOT_FOUND al eliminar una variante inexistente", () => {
+    const { commands } = crearProductoConEjes();
+    const eliminar = () => commands.removeVariant("p-1", "v-9");
+
+    expect(eliminar).toThrow(ProductVariantNotFoundError);
+    expect(eliminar).toThrow(
+      expect.objectContaining({ code: "PRODUCT_VARIANT_NOT_FOUND" }),
+    );
+  });
+
+  it("rechaza eliminar una variante cuando el producto guardado cambió", () => {
+    const { commands, productRepository, actual } =
+      crearProductoConLecturaVieja();
+    const eliminar = () => commands.removeVariant("p-1", "v-2");
+
+    expect(eliminar).toThrow(ConcurrentProductModificationError);
+    expect(productRepository.findById("p-1")).toBe(actual);
+    expect(productRepository.findById("p-1")?.variants).toHaveLength(3);
+  });
+
+  it("elimina el producto y deja de encontrarse", () => {
+    const { commands, queries } = crearProductoConEjes();
+
+    commands.remove("p-1");
+
+    expect(queries.find("p-1")).toBeNull();
+  });
+
+  it("falla con código PRODUCT_NOT_FOUND al eliminar un producto inexistente", () => {
+    const { commands } = crearProductoConEjes();
+    const eliminar = () => commands.remove("p-9");
+
+    expect(eliminar).toThrow(ProductNotFoundError);
+    expect(eliminar).toThrow(
+      expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
+    );
+  });
+
+  it("rechaza eliminar el producto cuando el guardado cambió", () => {
+    const { commands, productRepository, actual } =
+      crearProductoConLecturaVieja();
+    const eliminar = () => commands.remove("p-1");
+
+    expect(eliminar).toThrow(ConcurrentProductModificationError);
+    expect(eliminar).toThrow(
+      expect.objectContaining({ code: "PRODUCT_CONCURRENT_MODIFICATION" }),
+    );
+    expect(productRepository.findById("p-1")).toBe(actual);
   });
 });

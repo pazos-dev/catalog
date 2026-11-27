@@ -19,6 +19,22 @@ export type AddVariantInput = {
   readonly values?: readonly ProductClassificationValue[];
 };
 
+/** Datos de entrada para actualizar los datos propios del producto. */
+export type UpdateProductInput = {
+  /** Nombre nuevo; si se omite, conserva el actual. */
+  readonly name?: string;
+  /** Valores que describen el producto; si se omiten, conservan los actuales. */
+  readonly values?: readonly ProductClassificationValue[];
+};
+
+/** Datos de entrada para actualizar una variante existente. */
+export type UpdateVariantInput = {
+  /** Sku nuevo: reemplaza el provisional de un borrador; si se omite, conserva el actual. */
+  readonly sku?: string;
+  /** Valores de los ejes de la variante; si se omiten, conservan los actuales. */
+  readonly values?: readonly ProductClassificationValue[];
+};
+
 /** Atributo del producto: la clasificación resuelta y el valor elegido. */
 export type ProductAttribute = {
   readonly classificationId: string;

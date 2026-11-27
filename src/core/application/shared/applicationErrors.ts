@@ -38,7 +38,7 @@ export class ConcurrentProductModificationError extends ApplicationError {
   readonly code = "PRODUCT_CONCURRENT_MODIFICATION";
 
   constructor(readonly productId: string) {
-    super(`El producto ${productId} cambió antes de guardar la variante nueva`);
+    super(`El producto ${productId} cambió antes de guardar los cambios`);
   }
 }
 

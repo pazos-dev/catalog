@@ -22,4 +22,14 @@ export default class InMemoryProductRepository extends ProductRepository {
 
     return true;
   }
+
+  override removeIfUnchanged(previous: Product): boolean {
+    if (this._items.get(previous.id) !== previous) {
+      return false;
+    }
+
+    this._items.delete(previous.id);
+
+    return true;
+  }
 }

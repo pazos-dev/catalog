@@ -13,6 +13,8 @@ export type {
   ProductAttribute,
   ProductDescription,
   ProductVariantDescription,
+  UpdateProductInput,
+  UpdateVariantInput,
 } from "./product/dto/productDtos.js";
 export {
   default as ApplicationError,
