@@ -78,15 +78,18 @@ describe("ProductQueries", () => {
 
   it("aplana el producto con los atributos en camelCase", () => {
     const classificationRepository = new InMemoryClassificationRepository();
+    const categoryRepository = new InMemoryCategoryRepository();
+    const productRepository = new InMemoryProductRepository();
     const classifications = new ClassificationApplication(
       classificationRepository,
+      categoryRepository,
+      productRepository,
     );
-    const categoryRepository = new InMemoryCategoryRepository();
     const categories = new CategoryApplication(
       categoryRepository,
       classificationRepository,
+      productRepository,
     );
-    const productRepository = new InMemoryProductRepository();
     const commands = new ProductCommands(
       categoryRepository,
       classificationRepository,

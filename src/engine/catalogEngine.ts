@@ -24,9 +24,12 @@ export default class CatalogEngine {
     this.categories = new CategoryApplication(
       options.categoryRepository,
       options.classificationRepository,
+      options.productRepository,
     );
     this.classifications = new ClassificationApplication(
       options.classificationRepository,
+      options.categoryRepository,
+      options.productRepository,
     );
     this.productCommands = new ProductCommands(
       options.categoryRepository,

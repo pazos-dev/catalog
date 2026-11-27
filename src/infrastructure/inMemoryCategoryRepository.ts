@@ -9,7 +9,31 @@ export default class InMemoryCategoryRepository extends CategoryRepository {
     return this._items.get(id) ?? null;
   }
 
+  override findAll(): readonly Category[] {
+    return [...this._items.values()];
+  }
+
   override save(category: Category): void {
     this._items.set(category.id, category);
+  }
+
+  override saveIfUnchanged(previous: Category, next: Category): boolean {
+    if (this._items.get(previous.id) !== previous) {
+      return false;
+    }
+
+    this.save(next);
+
+    return true;
+  }
+
+  override removeIfUnchanged(previous: Category): boolean {
+    if (this._items.get(previous.id) !== previous) {
+      return false;
+    }
+
+    this._items.delete(previous.id);
+
+    return true;
   }
 }

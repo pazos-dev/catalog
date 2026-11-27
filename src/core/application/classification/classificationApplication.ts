@@ -1,11 +1,20 @@
+import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import Classification from "../../domain/classification/classification.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
-import CatalogRequirements from "../shared/catalogRequirements.js";
-import type { CreateClassificationInput } from "./dto/classificationDtos.js";
+import type ProductRepository from "../../domain/product/productRepository.js";
+import ClassificationGuard from "./classificationGuard.js";
+import type {
+  CreateClassificationInput,
+  UpdateClassificationInput,
+} from "./dto/classificationDtos.js";
 
 /** Operaciones de la clasificación. */
 export default class ClassificationApplication {
-  constructor(private readonly _classifications: ClassificationRepository) {}
+  constructor(
+    private readonly _classifications: ClassificationRepository,
+    private readonly _categories: CategoryRepository,
+    private readonly _products: ProductRepository,
+  ) {}
 
   create({ id, name, options }: CreateClassificationInput): Classification {
     const classification = new Classification(id, name, options);
@@ -20,6 +29,61 @@ export default class ClassificationApplication {
 
   /** Devuelve la clasificación o falla si no existe. */
   require(id: string): Classification {
-    return CatalogRequirements.classification(this._classifications, id);
+    return ClassificationGuard.existing(this._classifications, id);
+  }
+
+  /**
+   * Actualiza nombre y opciones; un campo omitido conserva el actual. El nombre
+   * no cambia si alguna categoría declara la clasificación, porque la llave del
+   * registro plano se deriva de él, y ninguna opción en uso se puede quitar.
+   * Falla si otra escritura reemplazó la clasificación leída.
+   */
+  update(
+    classificationId: string,
+    { name, options }: UpdateClassificationInput,
+  ): Classification {
+    const classification = ClassificationGuard.existing(
+      this._classifications,
+      classificationId,
+    );
+    const nextName = name ?? classification.name;
+    const nextOptions = options ?? classification.options;
+
+    ClassificationGuard.validRenameUnused(
+      this._categories.findAll(),
+      classification,
+      nextName,
+    );
+    ClassificationGuard.validRetainedOptions(
+      this._products.findAll(),
+      classification,
+      nextOptions,
+    );
+
+    const next = new Classification(classification.id, nextName, nextOptions);
+
+    ClassificationGuard.validUnchanged(
+      this._classifications.saveIfUnchanged(classification, next),
+      classification.id,
+    );
+
+    return next;
+  }
+
+  /** Elimina la clasificación; falla si una categoría todavía la declara. */
+  remove(classificationId: string): void {
+    const classification = ClassificationGuard.existing(
+      this._classifications,
+      classificationId,
+    );
+
+    ClassificationGuard.validRemovable(
+      this._categories.findAll(),
+      classification,
+    );
+    ClassificationGuard.validUnchanged(
+      this._classifications.removeIfUnchanged(classification),
+      classification.id,
+    );
   }
 }

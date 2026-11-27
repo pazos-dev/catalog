@@ -2,10 +2,8 @@
 import CatalogEngine from "./engine/catalogEngine.js";
 import ClassificationOption from "./core/domain/classification/classificationOption.js";
 import ProductClassificationValue from "./core/domain/product/productValue.js";
-import {
-  RepeatedClassificationNameError,
-  UnknownClassificationOptionError,
-} from "./core/application/shared/applicationErrors.js";
+import { RepeatedClassificationNameError } from "./core/application/category/categoryErrors.js";
+import { UnknownClassificationOptionError } from "./core/application/classification/classificationErrors.js";
 import InMemoryCategoryRepository from "./infrastructure/inMemoryCategoryRepository.js";
 import InMemoryClassificationRepository from "./infrastructure/inMemoryClassificationRepository.js";
 import InMemoryProductRepository from "./infrastructure/inMemoryProductRepository.js";

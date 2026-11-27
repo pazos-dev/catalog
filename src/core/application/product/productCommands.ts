@@ -3,17 +3,14 @@ import type ClassificationRepository from "../../domain/classification/classific
 import Product from "../../domain/product/product.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
 import ProductVariant from "../../domain/product/productVariant.js";
-import {
-  ConcurrentProductModificationError,
-  ProductVariantNotFoundError,
-} from "../shared/applicationErrors.js";
-import CatalogRequirements from "../shared/catalogRequirements.js";
+import CategoryGuard from "../category/categoryGuard.js";
 import type {
   AddVariantInput,
   CreateProductInput,
   UpdateProductInput,
   UpdateVariantInput,
 } from "./dto/productDtos.js";
+import ProductGuard from "./productGuard.js";
 
 /** Comandos del producto: crean y modifican el agregado. */
 export default class ProductCommands {
@@ -34,19 +31,19 @@ export default class ProductCommands {
     const product = new Product(id, name, categoryId, values, [
       new ProductVariant(id, sku),
     ]);
-    const category = CatalogRequirements.category(
+    const category = CategoryGuard.existing(
       this._categories,
       product.categoryId,
     );
 
-    CatalogRequirements.classifiedValues(
+    ProductGuard.validDeclaredValues(
       product.values,
       category,
       this._classifications,
     );
 
     for (const variant of product.variants) {
-      CatalogRequirements.classifiedValues(
+      ProductGuard.validDeclaredValues(
         variant.values,
         category,
         this._classifications,
@@ -67,14 +64,14 @@ export default class ProductCommands {
     productId: string,
     { id, sku, values = [] }: AddVariantInput,
   ): Product {
-    const product = CatalogRequirements.product(this._products, productId);
-    const category = CatalogRequirements.category(
+    const product = ProductGuard.existing(this._products, productId);
+    const category = CategoryGuard.existing(
       this._categories,
       product.categoryId,
     );
     const variant = new ProductVariant(id, sku, values);
 
-    CatalogRequirements.classifiedValues(
+    ProductGuard.validDeclaredValues(
       variant.values,
       category,
       this._classifications,
@@ -88,23 +85,24 @@ export default class ProductCommands {
       [...product.variants, variant],
     );
 
-    if (!this._products.saveIfUnchanged(product, next)) {
-      throw new ConcurrentProductModificationError(product.id);
-    }
+    ProductGuard.validUnchanged(
+      this._products.saveIfUnchanged(product, next),
+      product.id,
+    );
 
     return next;
   }
 
   /** Actualiza nombre y valores del producto; un campo omitido conserva el actual. */
   update(productId: string, { name, values }: UpdateProductInput): Product {
-    const product = CatalogRequirements.product(this._products, productId);
-    const category = CatalogRequirements.category(
+    const product = ProductGuard.existing(this._products, productId);
+    const category = CategoryGuard.existing(
       this._categories,
       product.categoryId,
     );
     const nextValues = values ?? product.values;
 
-    CatalogRequirements.classifiedValues(
+    ProductGuard.validDeclaredValues(
       nextValues,
       category,
       this._classifications,
@@ -118,9 +116,10 @@ export default class ProductCommands {
       product.variants,
     );
 
-    if (!this._products.saveIfUnchanged(product, next)) {
-      throw new ConcurrentProductModificationError(product.id);
-    }
+    ProductGuard.validUnchanged(
+      this._products.saveIfUnchanged(product, next),
+      product.id,
+    );
 
     return next;
   }
@@ -131,19 +130,19 @@ export default class ProductCommands {
     variantId: string,
     { sku, values }: UpdateVariantInput,
   ): Product {
-    const product = CatalogRequirements.product(this._products, productId);
-    const category = CatalogRequirements.category(
+    const product = ProductGuard.existing(this._products, productId);
+    const category = CategoryGuard.existing(
       this._categories,
       product.categoryId,
     );
-    const current = ProductCommands.variant(product, variantId);
+    const current = ProductGuard.existingVariant(product, variantId);
     const variant = new ProductVariant(
       current.id,
       sku ?? current.sku,
       values ?? current.values,
     );
 
-    CatalogRequirements.classifiedValues(
+    ProductGuard.validDeclaredValues(
       variant.values,
       category,
       this._classifications,
@@ -159,17 +158,18 @@ export default class ProductCommands {
       ),
     );
 
-    if (!this._products.saveIfUnchanged(product, next)) {
-      throw new ConcurrentProductModificationError(product.id);
-    }
+    ProductGuard.validUnchanged(
+      this._products.saveIfUnchanged(product, next),
+      product.id,
+    );
 
     return next;
   }
 
   /** Elimina una variante; quitar la última falla por la invariante del dominio. */
   removeVariant(productId: string, variantId: string): Product {
-    const product = CatalogRequirements.product(this._products, productId);
-    const variant = ProductCommands.variant(product, variantId);
+    const product = ProductGuard.existing(this._products, productId);
+    const variant = ProductGuard.existingVariant(product, variantId);
     const next = new Product(
       product.id,
       product.name,
@@ -178,32 +178,21 @@ export default class ProductCommands {
       product.variants.filter((candidate) => candidate !== variant),
     );
 
-    if (!this._products.saveIfUnchanged(product, next)) {
-      throw new ConcurrentProductModificationError(product.id);
-    }
+    ProductGuard.validUnchanged(
+      this._products.saveIfUnchanged(product, next),
+      product.id,
+    );
 
     return next;
   }
 
   /** Elimina el producto y falla si otra escritura lo reemplazó antes. */
   remove(productId: string): void {
-    const product = CatalogRequirements.product(this._products, productId);
+    const product = ProductGuard.existing(this._products, productId);
 
-    if (!this._products.removeIfUnchanged(product)) {
-      throw new ConcurrentProductModificationError(product.id);
-    }
-  }
-
-  /** Devuelve la variante del producto o falla si no existe. */
-  private static variant(product: Product, variantId: string): ProductVariant {
-    const variant = product.variants.find(
-      (candidate) => candidate.id === variantId,
+    ProductGuard.validUnchanged(
+      this._products.removeIfUnchanged(product),
+      product.id,
     );
-
-    if (variant === undefined) {
-      throw new ProductVariantNotFoundError(product.id, variantId);
-    }
-
-    return variant;
   }
 }

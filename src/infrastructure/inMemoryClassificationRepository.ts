@@ -9,7 +9,34 @@ export default class InMemoryClassificationRepository extends ClassificationRepo
     return this._items.get(id) ?? null;
   }
 
+  override findAll(): readonly Classification[] {
+    return [...this._items.values()];
+  }
+
   override save(classification: Classification): void {
     this._items.set(classification.id, classification);
+  }
+
+  override saveIfUnchanged(
+    previous: Classification,
+    next: Classification,
+  ): boolean {
+    if (this._items.get(previous.id) !== previous) {
+      return false;
+    }
+
+    this.save(next);
+
+    return true;
+  }
+
+  override removeIfUnchanged(previous: Classification): boolean {
+    if (this._items.get(previous.id) !== previous) {
+      return false;
+    }
+
+    this._items.delete(previous.id);
+
+    return true;
   }
 }

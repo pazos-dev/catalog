@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
 
+import CategoryApplication from "../../../../src/core/application/category/categoryApplication.js";
+import { CategoryNotFoundError } from "../../../../src/core/application/category/categoryErrors.js";
+import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
+import { UnknownClassificationOptionError } from "../../../../src/core/application/classification/classificationErrors.js";
+import ProductCommands from "../../../../src/core/application/product/productCommands.js";
 import {
-  CategoryNotFoundError,
   ConcurrentProductModificationError,
   ProductNotFoundError,
   ProductVariantNotFoundError,
-  UnknownClassificationOptionError,
-} from "../../../../src/core/application/shared/applicationErrors.js";
-import CategoryApplication from "../../../../src/core/application/category/categoryApplication.js";
-import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
-import ProductCommands from "../../../../src/core/application/product/productCommands.js";
+} from "../../../../src/core/application/product/productErrors.js";
 import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
 import Product from "../../../../src/core/domain/product/product.js";
 import {
@@ -310,6 +310,10 @@ describe("ProductCommands", () => {
         : this._repository.findById(id);
     }
 
+    override findAll(): readonly Product[] {
+      return this._repository.findAll();
+    }
+
     override save(product: Product): void {
       this._repository.save(product);
     }
@@ -326,15 +330,18 @@ describe("ProductCommands", () => {
   /** Producto leído antes de que otra escritura guardara una tercera variante. */
   const crearProductoConLecturaVieja = () => {
     const classificationRepository = new InMemoryClassificationRepository();
+    const categoryRepository = new InMemoryCategoryRepository();
+    const productRepository = new InMemoryProductRepository();
     const classifications = new ClassificationApplication(
       classificationRepository,
+      categoryRepository,
+      productRepository,
     );
-    const categoryRepository = new InMemoryCategoryRepository();
     const categories = new CategoryApplication(
       categoryRepository,
       classificationRepository,
+      productRepository,
     );
-    const productRepository = new InMemoryProductRepository();
 
     classifications.create({
       id: "c-color",

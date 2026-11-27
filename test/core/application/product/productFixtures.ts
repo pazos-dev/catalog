@@ -12,15 +12,18 @@ import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryPr
 
 export const crearAplicaciones = () => {
   const classificationRepository = new InMemoryClassificationRepository();
+  const categoryRepository = new InMemoryCategoryRepository();
+  const productRepository = new InMemoryProductRepository();
   const classifications = new ClassificationApplication(
     classificationRepository,
+    categoryRepository,
+    productRepository,
   );
-  const categoryRepository = new InMemoryCategoryRepository();
   const categories = new CategoryApplication(
     categoryRepository,
     classificationRepository,
+    productRepository,
   );
-  const productRepository = new InMemoryProductRepository();
   const commands = new ProductCommands(
     categoryRepository,
     classificationRepository,
@@ -50,15 +53,18 @@ export const crearAplicaciones = () => {
 /** Producto con eje de color: variantes que cubren la misma clasificación. */
 export const crearProductoConEjes = () => {
   const classificationRepository = new InMemoryClassificationRepository();
+  const categoryRepository = new InMemoryCategoryRepository();
+  const productRepository = new InMemoryProductRepository();
   const classifications = new ClassificationApplication(
     classificationRepository,
+    categoryRepository,
+    productRepository,
   );
-  const categoryRepository = new InMemoryCategoryRepository();
   const categories = new CategoryApplication(
     categoryRepository,
     classificationRepository,
+    productRepository,
   );
-  const productRepository = new InMemoryProductRepository();
   const commands = new ProductCommands(
     categoryRepository,
     classificationRepository,

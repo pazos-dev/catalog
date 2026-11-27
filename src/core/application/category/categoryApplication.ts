@@ -1,21 +1,20 @@
 import Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
-import { attributeKey } from "../../domain/shared/attributeKey.js";
-import {
-  EmptyAttributeKeyError,
-  RepeatedClassificationNameError,
-  ReservedClassificationNameError,
-} from "../shared/applicationErrors.js";
-import CatalogRequirements from "../shared/catalogRequirements.js";
-import type { CreateCategoryInput } from "./dto/categoryDtos.js";
-import { reservedAttributeKeys } from "../shared/reservedAttributeKeys.js";
+import type ProductRepository from "../../domain/product/productRepository.js";
+import ClassificationGuard from "../classification/classificationGuard.js";
+import CategoryGuard from "./categoryGuard.js";
+import type {
+  CreateCategoryInput,
+  UpdateCategoryInput,
+} from "./dto/categoryDtos.js";
 
 /** Operaciones de la categoría. */
 export default class CategoryApplication {
   constructor(
     private readonly _categories: CategoryRepository,
     private readonly _classifications: ClassificationRepository,
+    private readonly _products: ProductRepository,
   ) {}
 
   create({ id, name, classificationFieldIds }: CreateCategoryInput): Category {
@@ -34,7 +33,44 @@ export default class CategoryApplication {
 
   /** Devuelve la categoría o falla si no existe. */
   require(id: string): Category {
-    return CatalogRequirements.category(this._categories, id);
+    return CategoryGuard.existing(this._categories, id);
+  }
+
+  /**
+   * Actualiza nombre y clasificaciones declaradas; un campo omitido conserva el
+   * actual. Las clasificaciones vuelven a validarse, así que un cambio inválido
+   * no se guarda. Falla si otra escritura reemplazó la categoría leída.
+   */
+  update(
+    categoryId: string,
+    { name, classificationFieldIds }: UpdateCategoryInput,
+  ): Category {
+    const category = CategoryGuard.existing(this._categories, categoryId);
+    const next = new Category(
+      category.id,
+      name ?? category.name,
+      classificationFieldIds ?? category.classificationFieldIds,
+    );
+
+    this.validClassificationFields(next);
+
+    CategoryGuard.validUnchanged(
+      this._categories.saveIfUnchanged(category, next),
+      category.id,
+    );
+
+    return next;
+  }
+
+  /** Elimina la categoría; falla si todavía tiene productos o si cambió antes. */
+  remove(categoryId: string): void {
+    const category = CategoryGuard.existing(this._categories, categoryId);
+
+    CategoryGuard.validRemovable(this._products.findAll(), category);
+    CategoryGuard.validUnchanged(
+      this._categories.removeIfUnchanged(category),
+      category.id,
+    );
   }
 
   /**
@@ -46,34 +82,17 @@ export default class CategoryApplication {
    * nombre guardado queda como se escribió.
    */
   private validClassificationFields(category: Category): void {
-    const names = new Set<string>();
+    const keys = new Set<string>();
 
     for (const classificationId of category.classificationFieldIds) {
-      const classification = CatalogRequirements.classification(
+      const classification = ClassificationGuard.existing(
         this._classifications,
         classificationId,
       );
 
-      const key = attributeKey(classification.name);
-
-      if (key === "") {
-        throw new EmptyAttributeKeyError(category.id, classification.name);
-      }
-      if (reservedAttributeKeys.has(key)) {
-        throw new ReservedClassificationNameError(
-          category.id,
-          classification.name,
-          key,
-        );
-      }
-      if (names.has(key)) {
-        throw new RepeatedClassificationNameError(
-          category.id,
-          classification.name,
-        );
-      }
-
-      names.add(key);
+      CategoryGuard.validAttributeKey(category, classification);
+      CategoryGuard.validUnreservedAttributeKey(category, classification);
+      CategoryGuard.validUnrepeatedAttributeKey(category, classification, keys);
     }
   }
 }

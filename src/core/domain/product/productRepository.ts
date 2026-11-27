@@ -4,6 +4,8 @@ import type Product from "./product.js";
 export default abstract class ProductRepository {
   abstract findById(id: string): Product | null;
 
+  abstract findAll(): readonly Product[];
+
   abstract save(product: Product): void;
 
   /**

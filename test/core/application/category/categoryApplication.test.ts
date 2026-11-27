@@ -1,17 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import { CategoryNotFoundError } from "../../../../src/core/application/shared/applicationErrors.js";
 import CategoryApplication from "../../../../src/core/application/category/categoryApplication.js";
+import {
+  CategoryInUseError,
+  CategoryNotFoundError,
+  ConcurrentCategoryModificationError,
+} from "../../../../src/core/application/category/categoryErrors.js";
 import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
+import ProductCommands from "../../../../src/core/application/product/productCommands.js";
+import Category from "../../../../src/core/domain/category/category.js";
+import CategoryRepository from "../../../../src/core/domain/category/categoryRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryClassificationRepository from "../../../../src/infrastructure/inMemoryClassificationRepository.js";
+import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
 
 const crearAplicacion = (
   nombresDeClasificacion: readonly string[] = ["Marca"],
 ) => {
+  const categoryRepository = new InMemoryCategoryRepository();
   const classificationRepository = new InMemoryClassificationRepository();
+  const productRepository = new InMemoryProductRepository();
   const classifications = new ClassificationApplication(
     classificationRepository,
+    categoryRepository,
+    productRepository,
   );
 
   nombresDeClasificacion.forEach((name, index) =>
@@ -19,11 +31,73 @@ const crearAplicacion = (
   );
 
   const categories = new CategoryApplication(
-    new InMemoryCategoryRepository(),
+    categoryRepository,
     classificationRepository,
+    productRepository,
+  );
+  const commands = new ProductCommands(
+    categoryRepository,
+    classificationRepository,
+    productRepository,
   );
 
-  return { categories, classifications };
+  return {
+    categories,
+    classifications,
+    commands,
+    categoryRepository,
+    classificationRepository,
+    productRepository,
+  };
+};
+
+/** Repositorio con una lectura atrasada: otra escritura ya reemplazó la categoría. */
+class RepositorioConLecturaVieja extends CategoryRepository {
+  constructor(
+    private readonly _repository: InMemoryCategoryRepository,
+    private readonly _vieja: Category,
+  ) {
+    super();
+  }
+
+  override findById(id: string): Category | null {
+    return id === this._vieja.id ? this._vieja : this._repository.findById(id);
+  }
+
+  override findAll(): readonly Category[] {
+    return this._repository.findAll();
+  }
+
+  override save(category: Category): void {
+    this._repository.save(category);
+  }
+
+  override saveIfUnchanged(previous: Category, next: Category): boolean {
+    return this._repository.saveIfUnchanged(previous, next);
+  }
+
+  override removeIfUnchanged(previous: Category): boolean {
+    return this._repository.removeIfUnchanged(previous);
+  }
+}
+
+/** Aplicación cuya lectura devuelve una categoría que otra escritura ya reemplazó. */
+const crearAppConLecturaVieja = () => {
+  const { categoryRepository, classificationRepository, productRepository } =
+    crearAplicacion();
+  const vieja = new Category("cat-1", "Carnes", ["c1"]);
+  const actual = new Category("cat-1", "Achuras", ["c1"]);
+  categoryRepository.save(actual);
+
+  return {
+    categories: new CategoryApplication(
+      new RepositorioConLecturaVieja(categoryRepository, vieja),
+      classificationRepository,
+      productRepository,
+    ),
+    categoryRepository,
+    actual,
+  };
 };
 
 describe("CategoryApplication", () => {
@@ -168,5 +242,131 @@ describe("CategoryApplication", () => {
       expect.objectContaining({ code: "CLASSIFICATION_NAME_REPEATED" }),
     );
     expect(categories.find("cat-1")).toBeNull();
+  });
+
+  it("actualiza el nombre y conserva las clasificaciones declaradas", () => {
+    const { categories, categoryRepository } = crearAplicacion();
+    categories.create({
+      id: "cat-1",
+      name: "Carnes",
+      classificationFieldIds: ["c1"],
+    });
+
+    const category = categories.update("cat-1", { name: "Achuras" });
+
+    expect(category.id).toBe("cat-1");
+    expect(category.name).toBe("Achuras");
+    expect(category.classificationFieldIds).toEqual(["c1"]);
+    expect(categoryRepository.findById("cat-1")).toBe(category);
+  });
+
+  it("reemplaza las clasificaciones declaradas al actualizar", () => {
+    const { categories } = crearAplicacion(["Marca", "Corte"]);
+    categories.create({
+      id: "cat-1",
+      name: "Carnes",
+      classificationFieldIds: ["c1"],
+    });
+
+    const category = categories.update("cat-1", {
+      classificationFieldIds: ["c2"],
+    });
+
+    expect(category.name).toBe("Carnes");
+    expect(category.classificationFieldIds).toEqual(["c2"]);
+  });
+
+  it("rechaza actualizar con una clasificación inexistente y deja intacta la guardada", () => {
+    const { categories, categoryRepository } = crearAplicacion();
+    const guardada = categories.create({
+      id: "cat-1",
+      name: "Carnes",
+      classificationFieldIds: ["c1"],
+    });
+
+    const actualizar = () =>
+      categories.update("cat-1", { classificationFieldIds: ["c9"] });
+
+    expect(actualizar).toThrow(
+      expect.objectContaining({ code: "CLASSIFICATION_NOT_FOUND" }),
+    );
+    expect(categoryRepository.findById("cat-1")).toBe(guardada);
+    expect(
+      categoryRepository.findById("cat-1")?.classificationFieldIds,
+    ).toEqual(["c1"]);
+  });
+
+  it("vuelve a validar las clasificaciones repetidas al actualizar", () => {
+    const { categories, categoryRepository } = crearAplicacion([
+      "Marca",
+      "Marca",
+    ]);
+    const guardada = categories.create({ id: "cat-1", name: "Carnes" });
+
+    expect(() =>
+      categories.update("cat-1", { classificationFieldIds: ["c1", "c2"] }),
+    ).toThrow(
+      expect.objectContaining({ code: "CLASSIFICATION_NAME_REPEATED" }),
+    );
+    expect(categoryRepository.findById("cat-1")).toBe(guardada);
+  });
+
+  it("elimina una categoría que ningún producto usa", () => {
+    const { categories } = crearAplicacion();
+    categories.create({ id: "cat-1", name: "Carnes" });
+
+    categories.remove("cat-1");
+
+    expect(categories.find("cat-1")).toBeNull();
+  });
+
+  it("rechaza eliminar una categoría con productos", () => {
+    const { categories, commands, categoryRepository } = crearAplicacion();
+    const guardada = categories.create({
+      id: "cat-1",
+      name: "Carnes",
+      classificationFieldIds: ["c1"],
+    });
+    commands.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      sku: "SKU-1",
+    });
+
+    const eliminar = () => categories.remove("cat-1");
+
+    expect(eliminar).toThrow(CategoryInUseError);
+    expect(eliminar).toThrow(
+      expect.objectContaining({ code: "CATEGORY_IN_USE" }),
+    );
+    expect(categoryRepository.findById("cat-1")).toBe(guardada);
+  });
+
+  it("rechaza actualizar una categoría cuando la guardada cambió", () => {
+    const { categories, categoryRepository, actual } =
+      crearAppConLecturaVieja();
+
+    const actualizar = () => categories.update("cat-1", { name: "Cerdo" });
+
+    expect(actualizar).toThrow(ConcurrentCategoryModificationError);
+    expect(actualizar).toThrow(
+      expect.objectContaining({ code: "CATEGORY_CONCURRENT_MODIFICATION" }),
+    );
+    expect(categoryRepository.findById("cat-1")).toBe(actual);
+    expect(categoryRepository.findById("cat-1")?.name).toBe("Achuras");
+  });
+
+  it("rechaza eliminar una categoría cuando la guardada cambió", () => {
+    const { categories, categoryRepository, actual } =
+      crearAppConLecturaVieja();
+
+    const eliminar = () => categories.remove("cat-1");
+
+    expect(eliminar).toThrow(ConcurrentCategoryModificationError);
+    expect(eliminar).toThrow(
+      expect.objectContaining({ code: "CATEGORY_CONCURRENT_MODIFICATION" }),
+    );
+    expect(categoryRepository.findById("cat-1")).toBe(actual);
   });
 });

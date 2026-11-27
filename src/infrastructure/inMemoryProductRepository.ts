@@ -9,6 +9,10 @@ export default class InMemoryProductRepository extends ProductRepository {
     return this._items.get(id) ?? null;
   }
 
+  override findAll(): readonly Product[] {
+    return [...this._items.values()];
+  }
+
   override save(product: Product): void {
     this._items.set(product.id, product);
   }
