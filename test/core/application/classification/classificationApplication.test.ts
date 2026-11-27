@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import ClassificationApplication from "../../../src/core/application/classificationApplication.js";
-import InMemoryClassificationRepository from "../../../src/infrastructure/inMemoryClassificationRepository.js";
+import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
+import InMemoryClassificationRepository from "../../../../src/infrastructure/inMemoryClassificationRepository.js";
 
 describe("ClassificationApplication", () => {
   it("crea la clasificación y la deja guardada", () => {

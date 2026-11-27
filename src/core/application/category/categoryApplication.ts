@@ -1,15 +1,15 @@
-import Category from "../domain/category/category.js";
-import type CategoryRepository from "../domain/category/categoryRepository.js";
-import type ClassificationRepository from "../domain/classification/classificationRepository.js";
-import { attributeKey } from "../domain/shared/attributeKey.js";
+import Category from "../../domain/category/category.js";
+import type CategoryRepository from "../../domain/category/categoryRepository.js";
+import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
+import { attributeKey } from "../../domain/shared/attributeKey.js";
 import {
   EmptyAttributeKeyError,
   RepeatedClassificationNameError,
   ReservedClassificationNameError,
-} from "./applicationErrors.js";
-import CatalogRequirements from "./catalogRequirements.js";
+} from "../shared/applicationErrors.js";
+import CatalogRequirements from "../shared/catalogRequirements.js";
 import type { CreateCategoryInput } from "./dto/categoryDtos.js";
-import { reservedAttributeKeys } from "./reservedAttributeKeys.js";
+import { reservedAttributeKeys } from "../shared/reservedAttributeKeys.js";
 
 /** Operaciones de la categoría. */
 export default class CategoryApplication {

@@ -5,7 +5,7 @@ import ProductClassificationValue from "./core/domain/product/productValue.js";
 import {
   RepeatedClassificationNameError,
   UnknownClassificationOptionError,
-} from "./core/application/applicationErrors.js";
+} from "./core/application/shared/applicationErrors.js";
 import InMemoryCategoryRepository from "./infrastructure/inMemoryCategoryRepository.js";
 import InMemoryClassificationRepository from "./infrastructure/inMemoryClassificationRepository.js";
 import InMemoryProductRepository from "./infrastructure/inMemoryProductRepository.js";

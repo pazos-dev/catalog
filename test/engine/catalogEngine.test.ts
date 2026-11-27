@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CategoryNotFoundError } from "../../src/core/application/applicationErrors.js";
+import { CategoryNotFoundError } from "../../src/core/application/shared/applicationErrors.js";
 import ClassificationOption from "../../src/core/domain/classification/classificationOption.js";
 import ProductClassificationValue from "../../src/core/domain/product/productValue.js";
 import InMemoryCategoryRepository from "../../src/infrastructure/inMemoryCategoryRepository.js";

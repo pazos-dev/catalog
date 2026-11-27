@@ -1,10 +1,10 @@
-import type CategoryRepository from "../domain/category/categoryRepository.js";
-import type ClassificationRepository from "../domain/classification/classificationRepository.js";
-import Product from "../domain/product/product.js";
-import type ProductRepository from "../domain/product/productRepository.js";
-import ProductVariant from "../domain/product/productVariant.js";
-import { ConcurrentProductModificationError } from "./applicationErrors.js";
-import CatalogRequirements from "./catalogRequirements.js";
+import type CategoryRepository from "../../domain/category/categoryRepository.js";
+import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
+import Product from "../../domain/product/product.js";
+import type ProductRepository from "../../domain/product/productRepository.js";
+import ProductVariant from "../../domain/product/productVariant.js";
+import { ConcurrentProductModificationError } from "../shared/applicationErrors.js";
+import CatalogRequirements from "../shared/catalogRequirements.js";
 import type { AddVariantInput, CreateProductInput } from "./dto/productDtos.js";
 
 /** Comandos del producto: crean y modifican el agregado. */

@@ -1,9 +1,9 @@
-import type CategoryRepository from "../domain/category/categoryRepository.js";
-import type ClassificationRepository from "../domain/classification/classificationRepository.js";
-import type Product from "../domain/product/product.js";
-import type ProductRepository from "../domain/product/productRepository.js";
-import { ProductVariantNotFoundError } from "./applicationErrors.js";
-import CatalogRequirements from "./catalogRequirements.js";
+import type CategoryRepository from "../../domain/category/categoryRepository.js";
+import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
+import type Product from "../../domain/product/product.js";
+import type ProductRepository from "../../domain/product/productRepository.js";
+import { ProductVariantNotFoundError } from "../shared/applicationErrors.js";
+import CatalogRequirements from "../shared/catalogRequirements.js";
 import type { FlatProduct, ProductDescription } from "./dto/productDtos.js";
 import {
   flatProduct,

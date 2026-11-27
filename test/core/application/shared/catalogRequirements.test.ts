@@ -3,19 +3,19 @@ import { describe, expect, it } from "vitest";
 import {
   ClassificationNotFoundError,
   UnknownClassificationOptionError,
-} from "../../../src/core/application/applicationErrors.js";
-import CatalogRequirements from "../../../src/core/application/catalogRequirements.js";
-import CategoryApplication from "../../../src/core/application/categoryApplication.js";
-import ClassificationApplication from "../../../src/core/application/classificationApplication.js";
-import Category from "../../../src/core/domain/category/category.js";
-import ClassificationOption from "../../../src/core/domain/classification/classificationOption.js";
-import { InvalidProductValueError } from "../../../src/core/domain/product/productErrors.js";
-import Product from "../../../src/core/domain/product/product.js";
-import ProductClassificationValue from "../../../src/core/domain/product/productValue.js";
-import ProductVariant from "../../../src/core/domain/product/productVariant.js";
-import InMemoryCategoryRepository from "../../../src/infrastructure/inMemoryCategoryRepository.js";
-import InMemoryClassificationRepository from "../../../src/infrastructure/inMemoryClassificationRepository.js";
-import InMemoryProductRepository from "../../../src/infrastructure/inMemoryProductRepository.js";
+} from "../../../../src/core/application/shared/applicationErrors.js";
+import CatalogRequirements from "../../../../src/core/application/shared/catalogRequirements.js";
+import CategoryApplication from "../../../../src/core/application/category/categoryApplication.js";
+import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
+import Category from "../../../../src/core/domain/category/category.js";
+import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
+import { InvalidProductValueError } from "../../../../src/core/domain/product/productErrors.js";
+import Product from "../../../../src/core/domain/product/product.js";
+import ProductClassificationValue from "../../../../src/core/domain/product/productValue.js";
+import ProductVariant from "../../../../src/core/domain/product/productVariant.js";
+import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
+import InMemoryClassificationRepository from "../../../../src/infrastructure/inMemoryClassificationRepository.js";
+import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
 
 describe("CatalogRequirements", () => {
   const crearRepositorios = () => {

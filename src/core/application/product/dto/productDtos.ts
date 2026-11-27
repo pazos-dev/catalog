@@ -1,4 +1,4 @@
-import type ProductClassificationValue from "../../domain/product/productValue.js";
+import type ProductClassificationValue from "../../../domain/product/productValue.js";
 
 /** Datos de entrada para crear un producto con su variante base. */
 export type CreateProductInput = {

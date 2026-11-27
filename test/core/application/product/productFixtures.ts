@@ -1,14 +1,14 @@
-import CategoryApplication from "../../../src/core/application/categoryApplication.js";
-import ClassificationApplication from "../../../src/core/application/classificationApplication.js";
-import ProductCommands from "../../../src/core/application/productCommands.js";
-import ProductQueries from "../../../src/core/application/productQueries.js";
-import ClassificationOption from "../../../src/core/domain/classification/classificationOption.js";
-import Product from "../../../src/core/domain/product/product.js";
-import ProductClassificationValue from "../../../src/core/domain/product/productValue.js";
-import ProductVariant from "../../../src/core/domain/product/productVariant.js";
-import InMemoryCategoryRepository from "../../../src/infrastructure/inMemoryCategoryRepository.js";
-import InMemoryClassificationRepository from "../../../src/infrastructure/inMemoryClassificationRepository.js";
-import InMemoryProductRepository from "../../../src/infrastructure/inMemoryProductRepository.js";
+import CategoryApplication from "../../../../src/core/application/category/categoryApplication.js";
+import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
+import ProductCommands from "../../../../src/core/application/product/productCommands.js";
+import ProductQueries from "../../../../src/core/application/product/productQueries.js";
+import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
+import Product from "../../../../src/core/domain/product/product.js";
+import ProductClassificationValue from "../../../../src/core/domain/product/productValue.js";
+import ProductVariant from "../../../../src/core/domain/product/productVariant.js";
+import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
+import InMemoryClassificationRepository from "../../../../src/infrastructure/inMemoryClassificationRepository.js";
+import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
 
 export const crearAplicaciones = () => {
   const classificationRepository = new InMemoryClassificationRepository();

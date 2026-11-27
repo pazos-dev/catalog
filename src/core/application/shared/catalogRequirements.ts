@@ -1,12 +1,12 @@
-import type Category from "../domain/category/category.js";
-import type CategoryRepository from "../domain/category/categoryRepository.js";
-import type Classification from "../domain/classification/classification.js";
-import type ClassificationRepository from "../domain/classification/classificationRepository.js";
-import type Product from "../domain/product/product.js";
-import { InvalidProductValueError } from "../domain/product/productErrors.js";
-import ProductGuard from "../domain/product/productGuard.js";
-import type ProductRepository from "../domain/product/productRepository.js";
-import type ProductClassificationValue from "../domain/product/productValue.js";
+import type Category from "../../domain/category/category.js";
+import type CategoryRepository from "../../domain/category/categoryRepository.js";
+import type Classification from "../../domain/classification/classification.js";
+import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
+import type Product from "../../domain/product/product.js";
+import { InvalidProductValueError } from "../../domain/product/productErrors.js";
+import ProductGuard from "../../domain/product/productGuard.js";
+import type ProductRepository from "../../domain/product/productRepository.js";
+import type ProductClassificationValue from "../../domain/product/productValue.js";
 import {
   CategoryNotFoundError,
   ClassificationNotFoundError,

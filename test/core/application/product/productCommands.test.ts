@@ -5,23 +5,23 @@ import {
   ConcurrentProductModificationError,
   ProductNotFoundError,
   UnknownClassificationOptionError,
-} from "../../../src/core/application/applicationErrors.js";
-import CategoryApplication from "../../../src/core/application/categoryApplication.js";
-import ClassificationApplication from "../../../src/core/application/classificationApplication.js";
-import ProductCommands from "../../../src/core/application/productCommands.js";
-import ClassificationOption from "../../../src/core/domain/classification/classificationOption.js";
-import Product from "../../../src/core/domain/product/product.js";
+} from "../../../../src/core/application/shared/applicationErrors.js";
+import CategoryApplication from "../../../../src/core/application/category/categoryApplication.js";
+import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
+import ProductCommands from "../../../../src/core/application/product/productCommands.js";
+import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
+import Product from "../../../../src/core/domain/product/product.js";
 import {
   InvalidProductValueError,
   InvalidProductVariantError,
-} from "../../../src/core/domain/product/productErrors.js";
-import ProductRepository from "../../../src/core/domain/product/productRepository.js";
-import ProductClassificationValue from "../../../src/core/domain/product/productValue.js";
-import ProductVariant from "../../../src/core/domain/product/productVariant.js";
-import InMemoryCategoryRepository from "../../../src/infrastructure/inMemoryCategoryRepository.js";
-import InMemoryClassificationRepository from "../../../src/infrastructure/inMemoryClassificationRepository.js";
-import InMemoryProductRepository from "../../../src/infrastructure/inMemoryProductRepository.js";
-import { crearAplicaciones, crearProductoConEjes } from "./catalogFixtures.js";
+} from "../../../../src/core/domain/product/productErrors.js";
+import ProductRepository from "../../../../src/core/domain/product/productRepository.js";
+import ProductClassificationValue from "../../../../src/core/domain/product/productValue.js";
+import ProductVariant from "../../../../src/core/domain/product/productVariant.js";
+import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
+import InMemoryClassificationRepository from "../../../../src/infrastructure/inMemoryClassificationRepository.js";
+import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
+import { crearAplicaciones, crearProductoConEjes } from "./productFixtures.js";
 
 describe("ProductCommands", () => {
   it("crea el producto y lo deja guardado", () => {

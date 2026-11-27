@@ -1,10 +1,10 @@
-import type Category from "../domain/category/category.js";
-import type Classification from "../domain/classification/classification.js";
-import type Product from "../domain/product/product.js";
-import type ProductClassificationValue from "../domain/product/productValue.js";
-import type ProductVariant from "../domain/product/productVariant.js";
-import { attributeKey } from "../domain/shared/attributeKey.js";
-import { UnknownClassificationOptionError } from "./applicationErrors.js";
+import type Category from "../../domain/category/category.js";
+import type Classification from "../../domain/classification/classification.js";
+import type Product from "../../domain/product/product.js";
+import type ProductClassificationValue from "../../domain/product/productValue.js";
+import type ProductVariant from "../../domain/product/productVariant.js";
+import { attributeKey } from "../../domain/shared/attributeKey.js";
+import { UnknownClassificationOptionError } from "../shared/applicationErrors.js";
 import type {
   FlatProduct,
   ProductAttribute,

@@ -1,7 +1,7 @@
-import CategoryApplication from "../core/application/categoryApplication.js";
-import ClassificationApplication from "../core/application/classificationApplication.js";
-import ProductCommands from "../core/application/productCommands.js";
-import ProductQueries from "../core/application/productQueries.js";
+import CategoryApplication from "../core/application/category/categoryApplication.js";
+import ClassificationApplication from "../core/application/classification/classificationApplication.js";
+import ProductCommands from "../core/application/product/productCommands.js";
+import ProductQueries from "../core/application/product/productQueries.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import type ClassificationRepository from "../core/domain/classification/classificationRepository.js";
 import type ProductRepository from "../core/domain/product/productRepository.js";

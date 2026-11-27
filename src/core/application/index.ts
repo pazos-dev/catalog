@@ -1,11 +1,11 @@
-export { default as CategoryApplication } from "./categoryApplication.js";
-export { default as ClassificationApplication } from "./classificationApplication.js";
-export { default as CatalogRequirements } from "./catalogRequirements.js";
-export { default as ProductCommands } from "./productCommands.js";
-export { default as ProductQueries } from "./productQueries.js";
-export { reservedAttributeKeys } from "./reservedAttributeKeys.js";
-export type { CreateCategoryInput } from "./dto/categoryDtos.js";
-export type { CreateClassificationInput } from "./dto/classificationDtos.js";
+export { default as CategoryApplication } from "./category/categoryApplication.js";
+export { default as ClassificationApplication } from "./classification/classificationApplication.js";
+export { default as CatalogRequirements } from "./shared/catalogRequirements.js";
+export { default as ProductCommands } from "./product/productCommands.js";
+export { default as ProductQueries } from "./product/productQueries.js";
+export { reservedAttributeKeys } from "./shared/reservedAttributeKeys.js";
+export type { CreateCategoryInput } from "./category/dto/categoryDtos.js";
+export type { CreateClassificationInput } from "./classification/dto/classificationDtos.js";
 export type {
   AddVariantInput,
   CreateProductInput,
@@ -13,7 +13,7 @@ export type {
   ProductAttribute,
   ProductDescription,
   ProductVariantDescription,
-} from "./dto/productDtos.js";
+} from "./product/dto/productDtos.js";
 export {
   default as ApplicationError,
   CategoryNotFoundError,
@@ -25,4 +25,4 @@ export {
   RepeatedClassificationNameError,
   ReservedClassificationNameError,
   UnknownClassificationOptionError,
-} from "./applicationErrors.js";
+} from "./shared/applicationErrors.js";

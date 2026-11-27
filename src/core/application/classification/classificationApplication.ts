@@ -1,6 +1,6 @@
-import Classification from "../domain/classification/classification.js";
-import type ClassificationRepository from "../domain/classification/classificationRepository.js";
-import CatalogRequirements from "./catalogRequirements.js";
+import Classification from "../../domain/classification/classification.js";
+import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
+import CatalogRequirements from "../shared/catalogRequirements.js";
 import type { CreateClassificationInput } from "./dto/classificationDtos.js";
 
 /** Operaciones de la clasificación. */
