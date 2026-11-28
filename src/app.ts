@@ -81,3 +81,21 @@ try {
     console.log(`Rechazado: ${error.code} - ${error.message}`);
   }
 }
+
+// Lectura paginada: una página de productos, cada uno con sus variantes adentro.
+const pagina = motor.productQueries.search({
+  filter: { categoryId: "cat-1", text: "asado" },
+  sort: { field: "name", direction: "asc" },
+  page: { offset: 0, limit: 10 },
+  pruneVariants: true,
+});
+
+console.log(
+  `Página: ${pagina.items.length} de ${pagina.total} productos (offset ${pagina.offset}, límite ${pagina.limit})`,
+);
+
+for (const producto of pagina.items) {
+  console.log(
+    `${producto.name}: ${producto.variants.map((variante) => variante.sku).join(", ")}`,
+  );
+}
