@@ -15,7 +15,6 @@ import {
   ProductNotFoundError,
   ProductVariantNotFoundError,
 } from "../../../../src/core/application/product/productErrors.js";
-import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
 import Product from "../../../../src/core/domain/product/product.js";
 import {
   InvalidProductError,
@@ -46,6 +45,52 @@ describe("ProductCommands", () => {
 
     expect(queries.find("p-1")).toBe(product);
     expect(product.values).toEqual([]);
+  });
+
+  it("genera el id cuando el llamador no lo informa y la variante base lo reutiliza", () => {
+    const { commands, queries } = crearAplicaciones();
+    const product = commands.create({
+      name: "Asado",
+      categoryId: "cat-1",
+      sku: "SKU-1",
+    });
+
+    expect(product.id).not.toBe("");
+    expect(product.variants.map((variant) => variant.id)).toEqual([product.id]);
+    expect(queries.find(product.id)).toBe(product);
+  });
+
+  it("genera ids distintos en creaciones consecutivas", () => {
+    const { commands } = crearAplicaciones();
+
+    const primera = commands.create({
+      name: "Asado",
+      categoryId: "cat-1",
+      sku: "SKU-1",
+    });
+    const segunda = commands.create({
+      name: "Milanesa",
+      categoryId: "cat-1",
+      sku: "SKU-2",
+    });
+
+    expect(primera.id).not.toBe(segunda.id);
+  });
+
+  it("rechaza un id de producto vacío en lugar de generarlo", () => {
+    const { commands, productRepository } = crearAplicaciones();
+    const crear = () =>
+      commands.create({
+        id: "",
+        name: "Asado",
+        categoryId: "cat-1",
+        sku: "SKU-1",
+      });
+
+    // La variante base se construye primero y rechaza el id vacío con su error.
+    expect(crear).toThrow(InvalidProductVariantError);
+    expect(crear).toThrow("el id no puede estar vacío");
+    expect(productRepository.findAll()).toHaveLength(0);
   });
 
   it("acepta una opción declarada por su clasificación", () => {
@@ -201,6 +246,41 @@ describe("ProductCommands", () => {
     ).toThrow("todas las variantes deben cubrir los mismos ejes");
   });
 
+  it("genera el id de la variante cuando el llamador no lo informa", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+    const product = commands.addVariant("p-1", {
+      sku: "IPH14-BLANCO",
+      values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
+    });
+    const nueva = product.variants[2];
+
+    expect(nueva?.id).not.toBe("");
+    expect(nueva?.id).not.toBe("p-1");
+    expect(productRepository.findById("p-1")).toBe(product);
+  });
+
+  it("sigue exigiendo los mismos ejes cuando la variante no trae id", () => {
+    const { commands } = crearProductoConEjes();
+
+    expect(() => commands.addVariant("p-1", { sku: "IPH14-BLANCO" })).toThrow(
+      "todas las variantes deben cubrir los mismos ejes",
+    );
+  });
+
+  it("rechaza un id de variante vacío en lugar de generarlo", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+    const agregar = () =>
+      commands.addVariant("p-1", {
+        id: "",
+        sku: "IPH14-BLANCO",
+        values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
+      });
+
+    expect(agregar).toThrow(InvalidProductVariantError);
+    expect(agregar).toThrow("el id no puede estar vacío");
+    expect(productRepository.findById("p-1")?.variants).toHaveLength(2);
+  });
+
   it("rechaza una combinación de ejes repetida", () => {
     const { commands } = crearProductoConEjes();
     const agregar = () =>
@@ -352,10 +432,10 @@ describe("ProductCommands", () => {
       id: "c-color",
       name: "Color",
       options: [
-        new ClassificationOption("o-negro", "Negro"),
-        new ClassificationOption("o-azul", "Azul"),
-        new ClassificationOption("o-blanco", "Blanco"),
-        new ClassificationOption("o-verde", "Verde"),
+        { id: "o-negro", name: "Negro" },
+        { id: "o-azul", name: "Azul" },
+        { id: "o-blanco", name: "Blanco" },
+        { id: "o-verde", name: "Verde" },
       ],
     });
     categories.create({
@@ -702,16 +782,16 @@ describe("ProductCommands", () => {
         id: "c-color",
         name: "Color",
         options: [
-          new ClassificationOption("o-negro", "Negro"),
-          new ClassificationOption("o-blanco", "Blanco"),
+          { id: "o-negro", name: "Negro" },
+          { id: "o-blanco", name: "Blanco" },
         ],
       });
       classifications.create({
         id: "c-memoria",
         name: "Memoria",
         options: [
-          new ClassificationOption("o-128", "128"),
-          new ClassificationOption("o-256", "256"),
+          { id: "o-128", name: "128" },
+          { id: "o-256", name: "256" },
         ],
       });
       classifications.create({ id: "c-marca", name: "Marca" });
@@ -786,6 +866,29 @@ describe("ProductCommands", () => {
       expect(product.variants.map((variant) => variant.id)).toEqual([
         "p-1:o-negro",
         "p-1:o-blanco",
+      ]);
+    });
+
+    it("compone los ids con el que se generó para el producto", () => {
+      const { commands } = crearProductoConGrilla();
+      const producto = commands.create({
+        name: "iPhone 15",
+        categoryId: "cat-cel",
+        sku: "IPH15",
+      });
+      const generado = commands.generateVariants(producto.id, {
+        axes: [
+          { classificationId: "c-color", optionIds: ["o-negro", "o-blanco"] },
+        ],
+      });
+
+      expect(generado.variants.map((variant) => variant.id)).toEqual([
+        `${producto.id}:o-negro`,
+        `${producto.id}:o-blanco`,
+      ]);
+      expect(generado.variants.map((variant) => variant.sku)).toEqual([
+        "IPH15-NEGRO",
+        "IPH15-BLANCO",
       ]);
     });
 
@@ -935,8 +1038,8 @@ describe("ProductCommands", () => {
         id: "c-acabado",
         name: "Acabado",
         options: [
-          new ClassificationOption("o-a", "Negro"),
-          new ClassificationOption("o-b", "NEGRO"),
+          { id: "o-a", name: "Negro" },
+          { id: "o-b", name: "NEGRO" },
         ],
       });
       categories.update("cat-cel", {

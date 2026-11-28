@@ -5,7 +5,6 @@ import ClassificationApplication from "../../../../src/core/application/classifi
 import ProductCommands from "../../../../src/core/application/product/productCommands.js";
 import ProductQueries from "../../../../src/core/application/product/productQueries.js";
 import Category from "../../../../src/core/domain/category/category.js";
-import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
 import Product from "../../../../src/core/domain/product/product.js";
 import ProductClassificationValue from "../../../../src/core/domain/product/productValue.js";
 import ProductVariant from "../../../../src/core/domain/product/productVariant.js";
@@ -104,7 +103,7 @@ describe("ProductQueries", () => {
     classifications.create({
       id: "c1",
       name: "Marca",
-      options: [new ClassificationOption("o1", "Apple")],
+      options: [{ id: "o1", name: "Apple" }],
     });
     classifications.create({ id: "c2", name: "Peso neto" });
     categories.create({

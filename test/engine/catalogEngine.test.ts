@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { CategoryNotFoundError } from "../../src/core/application/category/categoryErrors.js";
-import ClassificationOption from "../../src/core/domain/classification/classificationOption.js";
 import ProductClassificationValue from "../../src/core/domain/product/productValue.js";
 import InMemoryCategoryRepository from "../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryClassificationRepository from "../../src/infrastructure/inMemoryClassificationRepository.js";
@@ -59,7 +58,7 @@ describe("CatalogEngine", () => {
     const marca = motor.classifications.create({
       id: "c1",
       name: "Marca",
-      options: [new ClassificationOption("o1", "La Superiora")],
+      options: [{ id: "o1", name: "La Superiora" }],
     });
     motor.classifications.create({ id: "c2", name: "Corte" });
     motor.categories.create({

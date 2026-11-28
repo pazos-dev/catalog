@@ -5,6 +5,7 @@ import type ProductRepository from "../../domain/product/productRepository.js";
 import ProductClassificationValue from "../../domain/product/productValue.js";
 import ProductVariant from "../../domain/product/productVariant.js";
 import CategoryGuard from "../category/categoryGuard.js";
+import { newId } from "../shared/newId.js";
 import type {
   AddVariantInput,
   CreateProductInput,
@@ -31,8 +32,10 @@ export default class ProductCommands {
     sku,
     values = [],
   }: CreateProductInput): Product {
-    const product = new Product(id, name, categoryId, values, [
-      new ProductVariant(id, sku),
+    // El id se genera una sola vez: la variante base lo reutiliza.
+    const productId = id ?? newId();
+    const product = new Product(productId, name, categoryId, values, [
+      new ProductVariant(productId, sku),
     ]);
     const category = CategoryGuard.existing(
       this._categories,
@@ -72,7 +75,7 @@ export default class ProductCommands {
       this._categories,
       product.categoryId,
     );
-    const variant = new ProductVariant(id, sku, values);
+    const variant = new ProductVariant(id ?? newId(), sku, values);
 
     ProductGuard.validDeclaredValues(
       variant.values,

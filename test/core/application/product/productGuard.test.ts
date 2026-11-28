@@ -5,7 +5,6 @@ import CategoryGuard from "../../../../src/core/application/category/categoryGua
 import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
 import ProductGuard from "../../../../src/core/application/product/productGuard.js";
 import Category from "../../../../src/core/domain/category/category.js";
-import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
 import { InvalidProductValueError } from "../../../../src/core/domain/product/productErrors.js";
 import Product from "../../../../src/core/domain/product/product.js";
 import ProductClassificationValue from "../../../../src/core/domain/product/productValue.js";
@@ -33,7 +32,7 @@ describe("ProductGuard", () => {
     classifications.create({
       id: "c1",
       name: "Marca",
-      options: [new ClassificationOption("o1", "La Superiora")],
+      options: [{ id: "o1", name: "La Superiora" }],
     });
     categories.create({
       id: "cat-1",

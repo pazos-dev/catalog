@@ -2,7 +2,8 @@ import type ProductClassificationValue from "../../../domain/product/productValu
 
 /** Datos de entrada para crear un producto con su variante base. */
 export type CreateProductInput = {
-  readonly id: string;
+  /** Id nuevo; si se omite, lo genera la aplicación y la variante base lo reutiliza. */
+  readonly id?: string;
   readonly name: string;
   readonly categoryId: string;
   /** Sku de la variante base: el producto no puede existir sin una variante. */
@@ -13,7 +14,8 @@ export type CreateProductInput = {
 
 /** Datos de entrada para agregar una variante a un producto existente. */
 export type AddVariantInput = {
-  readonly id: string;
+  /** Id nuevo; si se omite, lo genera la aplicación. */
+  readonly id?: string;
   readonly sku: string;
   /** Valores de los ejes que cubre la variante. */
   readonly values?: readonly ProductClassificationValue[];

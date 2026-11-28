@@ -3,6 +3,7 @@ import type CategoryRepository from "../../domain/category/categoryRepository.js
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
 import ClassificationGuard from "../classification/classificationGuard.js";
+import { newId } from "../shared/newId.js";
 import CategoryGuard from "./categoryGuard.js";
 import type {
   CreateCategoryInput,
@@ -18,7 +19,7 @@ export default class CategoryApplication {
   ) {}
 
   create({ id, name, classificationFieldIds }: CreateCategoryInput): Category {
-    const category = new Category(id, name, classificationFieldIds);
+    const category = new Category(id ?? newId(), name, classificationFieldIds);
 
     this.validClassificationFields(category);
 

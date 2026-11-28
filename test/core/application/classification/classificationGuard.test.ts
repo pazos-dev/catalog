@@ -6,7 +6,6 @@ import {
   UnknownClassificationOptionError,
 } from "../../../../src/core/application/classification/classificationErrors.js";
 import ClassificationGuard from "../../../../src/core/application/classification/classificationGuard.js";
-import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryClassificationRepository from "../../../../src/infrastructure/inMemoryClassificationRepository.js";
 import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
@@ -23,7 +22,7 @@ describe("ClassificationGuard", () => {
     classifications.create({
       id: "c1",
       name: "Marca",
-      options: [new ClassificationOption("o1", "La Superiora")],
+      options: [{ id: "o1", name: "La Superiora" }],
     });
 
     return { classificationRepository };

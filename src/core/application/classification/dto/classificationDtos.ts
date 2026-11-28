@@ -1,10 +1,15 @@
-import type ClassificationOption from "../../../domain/classification/classificationOption.js";
+/** Opción declarada en el límite: sin id, la aplicación lo genera. */
+export type ClassificationOptionInput = {
+  readonly id?: string;
+  readonly name: string;
+};
 
 /** Datos de entrada para crear una clasificación. */
 export type CreateClassificationInput = {
-  readonly id: string;
+  /** Id nuevo; si se omite, lo genera la aplicación. */
+  readonly id?: string;
   readonly name: string;
-  readonly options?: readonly ClassificationOption[];
+  readonly options?: readonly ClassificationOptionInput[];
 };
 
 /** Datos de entrada para actualizar una clasificación existente. */
@@ -12,5 +17,5 @@ export type UpdateClassificationInput = {
   /** Nombre nuevo; si se omite, conserva el actual. */
   readonly name?: string;
   /** Opciones declaradas; si se omiten, conservan las actuales. */
-  readonly options?: readonly ClassificationOption[];
+  readonly options?: readonly ClassificationOptionInput[];
 };

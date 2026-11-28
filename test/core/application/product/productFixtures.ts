@@ -2,7 +2,6 @@ import CategoryApplication from "../../../../src/core/application/category/categ
 import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
 import ProductCommands from "../../../../src/core/application/product/productCommands.js";
 import ProductQueries from "../../../../src/core/application/product/productQueries.js";
-import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
 import Product from "../../../../src/core/domain/product/product.js";
 import ProductClassificationValue from "../../../../src/core/domain/product/productValue.js";
 import ProductVariant from "../../../../src/core/domain/product/productVariant.js";
@@ -38,7 +37,7 @@ export const crearAplicaciones = () => {
   const marca = classifications.create({
     id: "c1",
     name: "Marca",
-    options: [new ClassificationOption("o1", "La Superiora")],
+    options: [{ id: "o1", name: "La Superiora" }],
   });
   const corte = classifications.create({ id: "c2", name: "Corte" });
   categories.create({
@@ -80,9 +79,9 @@ export const crearProductoConEjes = () => {
     id: "c-color",
     name: "Color",
     options: [
-      new ClassificationOption("o-negro", "Negro"),
-      new ClassificationOption("o-azul", "Azul"),
-      new ClassificationOption("o-blanco", "Blanco"),
+      { id: "o-negro", name: "Negro" },
+      { id: "o-azul", name: "Azul" },
+      { id: "o-blanco", name: "Blanco" },
     ],
   });
   classifications.create({ id: "c-marca", name: "Marca" });

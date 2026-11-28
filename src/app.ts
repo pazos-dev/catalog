@@ -1,6 +1,5 @@
 // Llamado de la app: el motor recibe la persistencia que la app elige.
 import CatalogEngine from "./engine/catalogEngine.js";
-import ClassificationOption from "./core/domain/classification/classificationOption.js";
 import ProductClassificationValue from "./core/domain/product/productValue.js";
 import { RepeatedClassificationNameError } from "./core/application/category/categoryErrors.js";
 import { UnknownClassificationOptionError } from "./core/application/classification/classificationErrors.js";
@@ -17,7 +16,7 @@ const motor = new CatalogEngine({
 const marca = motor.classifications.create({
   id: "c1",
   name: "Marca",
-  options: [new ClassificationOption("o1", "La Superiora")],
+  options: [{ id: "o1", name: "La Superiora" }],
 });
 motor.classifications.create({ id: "c2", name: "Corte" });
 motor.categories.create({

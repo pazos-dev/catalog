@@ -9,6 +9,7 @@ import {
 import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
 import ProductCommands from "../../../../src/core/application/product/productCommands.js";
 import Category from "../../../../src/core/domain/category/category.js";
+import { InvalidCategoryError } from "../../../../src/core/domain/category/categoryErrors.js";
 import CategoryRepository from "../../../../src/core/domain/category/categoryRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryClassificationRepository from "../../../../src/infrastructure/inMemoryClassificationRepository.js";
@@ -131,6 +132,42 @@ describe("CategoryApplication", () => {
 
     expect(() => categories.create({ id: "cat-1", name: "  " })).toThrow();
     expect(categories.find("cat-1")).toBeNull();
+  });
+
+  it("genera el id cuando el llamador no lo informa y guarda la categoría con ese id", () => {
+    const { categories } = crearAplicacion();
+    const category = categories.create({ name: "Carnes" });
+
+    expect(category.id).not.toBe("");
+    expect(categories.find(category.id)).toBe(category);
+  });
+
+  it("genera ids distintos en creaciones consecutivas", () => {
+    const { categories } = crearAplicacion();
+
+    const primera = categories.create({ name: "Carnes" });
+    const segunda = categories.create({ name: "Achuras" });
+
+    expect(primera.id).not.toBe(segunda.id);
+  });
+
+  it("respeta el id informado por el llamador", () => {
+    const { categories } = crearAplicacion();
+    const category = categories.create({ id: "cat-1", name: "Carnes" });
+
+    expect(category.id).toBe("cat-1");
+    expect(categories.find("cat-1")).toBe(category);
+  });
+
+  it("rechaza un id vacío en lugar de generarlo", () => {
+    const { categories, categoryRepository } = crearAplicacion();
+    const crear = () => categories.create({ id: "", name: "Carnes" });
+
+    expect(crear).toThrow(InvalidCategoryError);
+    expect(crear).toThrow(
+      expect.objectContaining({ code: "CATEGORY_INVALID" }),
+    );
+    expect(categoryRepository.findAll()).toHaveLength(0);
   });
 
   it("rechaza una clasificación inexistente sin guardar la categoría", () => {

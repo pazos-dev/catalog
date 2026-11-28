@@ -9,7 +9,7 @@ import {
 } from "../../../../src/core/application/classification/classificationErrors.js";
 import ProductCommands from "../../../../src/core/application/product/productCommands.js";
 import Classification from "../../../../src/core/domain/classification/classification.js";
-import ClassificationOption from "../../../../src/core/domain/classification/classificationOption.js";
+import { InvalidClassificationError } from "../../../../src/core/domain/classification/classificationErrors.js";
 import ClassificationRepository from "../../../../src/core/domain/classification/classificationRepository.js";
 import Product from "../../../../src/core/domain/product/product.js";
 import ProductClassificationValue from "../../../../src/core/domain/product/productValue.js";
@@ -107,8 +107,8 @@ const crearCategoriaQueDeclara = () => {
     id: "c1",
     name: "Marca",
     options: [
-      new ClassificationOption("o1", "La Superiora"),
-      new ClassificationOption("o2", "Otra"),
+      { id: "o1", name: "La Superiora" },
+      { id: "o2", name: "Otra" },
     ],
   });
   aplicaciones.categories.create({
@@ -130,6 +130,67 @@ describe("ClassificationApplication", () => {
     const classification = classifications.create({ id: "c1", name: "Marca" });
 
     expect(classifications.find("c1")).toBe(classification);
+  });
+
+  it("genera el id cuando el llamador no lo informa y guarda la clasificación con ese id", () => {
+    const { classifications, classificationRepository } = crearAplicaciones();
+    const classification = classifications.create({ name: "Marca" });
+
+    expect(classification.id).not.toBe("");
+    expect(classifications.find(classification.id)).toBe(classification);
+    expect(classificationRepository.findById(classification.id)).toBe(
+      classification,
+    );
+  });
+
+  it("genera un id para la opción que el llamador no lo informa", () => {
+    const { classifications } = crearAplicaciones();
+    const classification = classifications.create({
+      name: "Marca",
+      options: [{ name: "La Superiora" }],
+    });
+    const [opcion] = classification.options;
+
+    expect(opcion?.id).not.toBe("");
+    expect(classifications.find(classification.id)?.options[0]?.id).toBe(
+      opcion?.id,
+    );
+  });
+
+  it("respeta el id de la opción informado por el llamador", () => {
+    const { classifications } = crearAplicaciones();
+    const classification = classifications.create({
+      id: "c1",
+      name: "Marca",
+      options: [{ id: "o1", name: "La Superiora" }],
+    });
+
+    expect(classification.options.map((option) => option.id)).toEqual(["o1"]);
+  });
+
+  it("rechaza un id de clasificación vacío en lugar de generarlo", () => {
+    const { classifications, classificationRepository } = crearAplicaciones();
+    const crear = () => classifications.create({ id: "", name: "Marca" });
+
+    expect(crear).toThrow(InvalidClassificationError);
+    expect(crear).toThrow(
+      expect.objectContaining({ code: "CLASSIFICATION_INVALID" }),
+    );
+    expect(classificationRepository.findAll()).toHaveLength(0);
+  });
+
+  it("rechaza un id de opción vacío en lugar de generarlo", () => {
+    const { classifications, classificationRepository } = crearAplicaciones();
+    const crear = () =>
+      classifications.create({
+        id: "c1",
+        name: "Marca",
+        options: [{ id: "", name: "La Superiora" }],
+      });
+
+    expect(crear).toThrow(InvalidClassificationError);
+    expect(crear).toThrow("el id de la opción no puede estar vacío");
+    expect(classificationRepository.findById("c1")).toBeNull();
   });
 
   it("requiere una clasificación existente con código estable", () => {
@@ -162,7 +223,7 @@ describe("ClassificationApplication", () => {
     classifications.create({
       id: "c1",
       name: "Marca",
-      options: [new ClassificationOption("o1", "La Superiora")],
+      options: [{ id: "o1", name: "La Superiora" }],
     });
 
     const classification = classifications.update("c1", {
@@ -177,7 +238,7 @@ describe("ClassificationApplication", () => {
     classifications.create({ id: "c1", name: "Marca" });
 
     const classification = classifications.update("c1", {
-      options: [new ClassificationOption("o1", "La Superiora")],
+      options: [{ id: "o1", name: "La Superiora" }],
     });
 
     expect(classification.name).toBe("Marca");
@@ -192,9 +253,9 @@ describe("ClassificationApplication", () => {
 
     const classification = classifications.update("c1", {
       options: [
-        new ClassificationOption("o1", "La Superiora"),
-        new ClassificationOption("o2", "Otra"),
-        new ClassificationOption("o3", "Nueva"),
+        { id: "o1", name: "La Superiora" },
+        { id: "o2", name: "Otra" },
+        { id: "o3", name: "Nueva" },
       ],
     });
 
@@ -206,7 +267,7 @@ describe("ClassificationApplication", () => {
     const { classifications } = crearCategoriaQueDeclara();
 
     const classification = classifications.update("c1", {
-      options: [new ClassificationOption("o1", "La Superiora")],
+      options: [{ id: "o1", name: "La Superiora" }],
     });
 
     expect(classification.options.map((option) => option.id)).toEqual(["o1"]);
@@ -247,7 +308,7 @@ describe("ClassificationApplication", () => {
 
     const quitar = () =>
       classifications.update("c1", {
-        options: [new ClassificationOption("o2", "Otra")],
+        options: [{ id: "o2", name: "Otra" }],
       });
 
     expect(quitar).toThrow(ClassificationInUseError);
@@ -278,7 +339,7 @@ describe("ClassificationApplication", () => {
 
     expect(() =>
       classifications.update("c1", {
-        options: [new ClassificationOption("o1", "La Superiora")],
+        options: [{ id: "o1", name: "La Superiora" }],
       }),
     ).toThrow(expect.objectContaining({ code: "CLASSIFICATION_IN_USE" }));
   });

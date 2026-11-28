@@ -1,9 +1,12 @@
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import Classification from "../../domain/classification/classification.js";
+import ClassificationOption from "../../domain/classification/classificationOption.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
+import { newId } from "../shared/newId.js";
 import ClassificationGuard from "./classificationGuard.js";
 import type {
+  ClassificationOptionInput,
   CreateClassificationInput,
   UpdateClassificationInput,
 } from "./dto/classificationDtos.js";
@@ -16,8 +19,16 @@ export default class ClassificationApplication {
     private readonly _products: ProductRepository,
   ) {}
 
-  create({ id, name, options }: CreateClassificationInput): Classification {
-    const classification = new Classification(id, name, options);
+  create({
+    id,
+    name,
+    options = [],
+  }: CreateClassificationInput): Classification {
+    const classification = new Classification(
+      id ?? newId(),
+      name,
+      this.buildOptions(options),
+    );
     this._classifications.save(classification);
 
     return classification;
@@ -47,7 +58,10 @@ export default class ClassificationApplication {
       classificationId,
     );
     const nextName = name ?? classification.name;
-    const nextOptions = options ?? classification.options;
+    const nextOptions =
+      options === undefined
+        ? classification.options
+        : this.buildOptions(options);
 
     ClassificationGuard.validRenameUnused(
       this._categories.findAll(),
@@ -84,6 +98,15 @@ export default class ClassificationApplication {
     ClassificationGuard.validUnchanged(
       this._classifications.removeIfUnchanged(classification),
       classification.id,
+    );
+  }
+
+  /** Construye las opciones del dominio; sin id, la aplicación genera uno. */
+  private buildOptions(
+    options: readonly ClassificationOptionInput[],
+  ): readonly ClassificationOption[] {
+    return options.map(
+      (option) => new ClassificationOption(option.id ?? newId(), option.name),
     );
   }
 }

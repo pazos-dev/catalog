@@ -8,6 +8,7 @@ export type {
   UpdateCategoryInput,
 } from "./category/dto/categoryDtos.js";
 export type {
+  ClassificationOptionInput,
   CreateClassificationInput,
   UpdateClassificationInput,
 } from "./classification/dto/classificationDtos.js";
