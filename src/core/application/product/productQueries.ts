@@ -4,6 +4,8 @@ import type Classification from "../../domain/classification/classification.js";
 import type ClassificationOption from "../../domain/classification/classificationOption.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import type Product from "../../domain/product/product.js";
+import ProductFilterRules from "../../domain/product/productFilterRules.js";
+import type { ProductValueFilter } from "../../domain/product/productQuery.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
 import type ProductClassificationValue from "../../domain/product/productValue.js";
 import type ProductVariant from "../../domain/product/productVariant.js";
@@ -16,9 +18,12 @@ import type {
   MissingVariantCombination,
   ProductAttribute,
   ProductDescription,
+  ProductPageResult,
   ProductVariantDescription,
+  SearchProductsInput,
 } from "./dto/productDtos.js";
 import ProductGuard from "./productGuard.js";
+import ProductQueryGuard from "./productQueryGuard.js";
 import ProductRules, {
   type GridAxis,
   type GridOption,
@@ -33,6 +38,12 @@ type ProductProjection = {
   readonly category: Category;
   readonly attributes: readonly ProductAttribute[];
   readonly axes: readonly Classification[];
+};
+
+/** Resolución memoizada de la categoría y las clasificaciones de una página. */
+type PageProjection = {
+  readonly category: (categoryId: string) => Category;
+  readonly resolve: ClassificationResolver;
 };
 
 /** Opción declarada por la clasificación; falla si ya no la declara. */
@@ -180,6 +191,35 @@ const productDescription = ({
   })),
 });
 
+/**
+ * Descripción del producto dentro de una página: completa, o con las variantes
+ * que cumplen los filtros de ejes cuando se pidió poda.
+ */
+const pageDescription = (
+  product: Product,
+  category: Category,
+  resolve: ClassificationResolver,
+  axisValues: readonly ProductValueFilter[],
+): ProductDescription => {
+  const projection = projectProduct(product, category, resolve);
+
+  if (axisValues.length === 0) {
+    return productDescription(projection);
+  }
+
+  return {
+    ...productDescription(projection),
+    variants: ProductFilterRules.matchingVariants(
+      projection.product,
+      axisValues,
+    ).map((variant): ProductVariantDescription => ({
+      id: variant.id,
+      sku: variant.sku,
+      attributes: variantAttributes(projection.axes, variant),
+    })),
+  };
+};
+
 /** Aplana el producto a un registro de llaves derivadas del nombre. */
 const flatProduct = ({
   product,
@@ -259,6 +299,32 @@ export default class ProductQueries {
     return this._products.findById(id);
   }
 
+  /**
+   * Devuelve una página de productos descritos y el total del mismo filtro.
+   * Con `pruneVariants` deja solo las variantes que cumplen los filtros de ejes.
+   */
+  search(input: SearchProductsInput = {}): ProductPageResult {
+    const query = ProductQueryGuard.query(input);
+    const page = this._products.search(query);
+    const projection = this.pageProjection();
+    const axisValues =
+      input.pruneVariants === true ? (input.filter?.axisValues ?? []) : [];
+
+    return {
+      items: page.items.map((product) =>
+        pageDescription(
+          product,
+          projection.category(product.categoryId),
+          projection.resolve,
+          axisValues,
+        ),
+      ),
+      total: page.total,
+      offset: query.page.offset,
+      limit: query.page.limit,
+    };
+  }
+
   /** Devuelve el producto con sus clasificaciones y variantes ya resueltas. */
   describe(id: string): ProductDescription {
     return productDescription(this.project(id));
@@ -298,5 +364,41 @@ export default class ProductQueries {
     return projectProduct(product, category, (classificationId) =>
       ClassificationGuard.existing(this._classifications, classificationId),
     );
+  }
+
+  /** Resuelve cada categoría y clasificación una sola vez por página. */
+  private pageProjection(): PageProjection {
+    const categories = new Map<string, Category>();
+    const classifications = new Map<string, Classification>();
+
+    return {
+      category: (categoryId) => {
+        const cached = categories.get(categoryId);
+
+        if (cached !== undefined) {
+          return cached;
+        }
+
+        const category = CategoryGuard.existing(this._categories, categoryId);
+        categories.set(categoryId, category);
+
+        return category;
+      },
+      resolve: (classificationId) => {
+        const cached = classifications.get(classificationId);
+
+        if (cached !== undefined) {
+          return cached;
+        }
+
+        const classification = ClassificationGuard.existing(
+          this._classifications,
+          classificationId,
+        );
+        classifications.set(classificationId, classification);
+
+        return classification;
+      },
+    };
   }
 }

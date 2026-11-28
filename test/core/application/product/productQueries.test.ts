@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import CategoryApplication from "../../../../src/core/application/category/categoryApplication.js";
 import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
 import ProductCommands from "../../../../src/core/application/product/productCommands.js";
+import {
+  ProductQueryFilterError,
+  ProductQueryLimitError,
+} from "../../../../src/core/application/product/productErrors.js";
 import ProductQueries from "../../../../src/core/application/product/productQueries.js";
 import Category from "../../../../src/core/domain/category/category.js";
 import Product from "../../../../src/core/domain/product/product.js";
@@ -459,5 +463,158 @@ describe("ProductQueries", () => {
     expect(() => queries.missingCombinations("p-9")).toThrow(
       expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
     );
+  });
+});
+
+describe("ProductQueries.search", () => {
+  /** Catálogo con dos productos de la misma categoría: iPhone y Funda. */
+  const catalogar = () => {
+    const aplicaciones = crearProductoConEjes();
+
+    aplicaciones.productRepository.save(
+      new Product(
+        "p-2",
+        "Funda",
+        "cat-cel",
+        [ProductClassificationValue.fromText("c-marca", "Genérica")],
+        [
+          new ProductVariant("p-2", "FUNDA-NEGRA", [
+            ProductClassificationValue.fromOption("c-color", "o-negro"),
+          ]),
+        ],
+      ),
+    );
+
+    return aplicaciones;
+  };
+
+  it("devuelve la página con los productos descritos y el total", () => {
+    const pagina = catalogar().queries.search();
+
+    expect(pagina.items.map((item) => item.id)).toEqual(["p-2", "p-1"]);
+    expect(pagina.total).toBe(2);
+    expect(pagina.offset).toBe(0);
+    expect(pagina.limit).toBe(20);
+  });
+
+  it("respeta la ventana pedida y la informa", () => {
+    const pagina = catalogar().queries.search({
+      page: { offset: 1, limit: 1 },
+    });
+
+    expect(pagina.items.map((item) => item.id)).toEqual(["p-1"]);
+    expect(pagina.total).toBe(2);
+    expect(pagina.offset).toBe(1);
+    expect(pagina.limit).toBe(1);
+  });
+
+  it("devuelve la página vacía y el total intacto cuando el offset pasa el total", () => {
+    const pagina = catalogar().queries.search({
+      page: { offset: 50, limit: 10 },
+    });
+
+    expect(pagina.items).toEqual([]);
+    expect(pagina.total).toBe(2);
+  });
+
+  it("filtra por categoría sin fallar cuando no hay coincidencias", () => {
+    const pagina = catalogar().queries.search({
+      filter: { categoryId: "cat-otra" },
+    });
+
+    expect(pagina.items).toEqual([]);
+    expect(pagina.total).toBe(0);
+  });
+
+  it("describe los atributos en el orden que declara la categoría", () => {
+    const pagina = catalogar().queries.search({ filter: { text: "iphone" } });
+
+    expect(
+      pagina.items[0]?.attributes.map((item) => item.classificationId),
+    ).toEqual(["c-color", "c-marca"]);
+    expect(pagina.items[0]?.attributes.map((item) => item.value)).toEqual([
+      null,
+      "Apple",
+    ]);
+  });
+
+  it("deja todas las variantes del producto cuando no se pide poda", () => {
+    const pagina = catalogar().queries.search({
+      filter: {
+        axisValues: [{ classificationId: "c-color", optionIds: ["o-azul"] }],
+      },
+    });
+
+    expect(pagina.items).toHaveLength(1);
+    expect(pagina.items[0]?.variants.map((variant) => variant.sku)).toEqual([
+      "IPH14-NEGRO",
+      "IPH14-AZUL",
+    ]);
+  });
+
+  it("deja solo las variantes que cumplen el eje cuando se pide poda", () => {
+    const pagina = catalogar().queries.search({
+      filter: {
+        axisValues: [{ classificationId: "c-color", optionIds: ["o-azul"] }],
+      },
+      pruneVariants: true,
+    });
+
+    expect(pagina.items.map((item) => item.id)).toEqual(["p-1"]);
+    expect(pagina.items[0]?.variants.map((variant) => variant.sku)).toEqual([
+      "IPH14-AZUL",
+    ]);
+  });
+
+  it("no poda nada cuando se pide poda sin filtro de ejes", () => {
+    const pagina = catalogar().queries.search({ pruneVariants: true });
+
+    const iphone = pagina.items.find((item) => item.id === "p-1");
+
+    expect(iphone?.variants).toHaveLength(2);
+  });
+
+  it("describe igual que describe() cuando no se pide poda", () => {
+    const { queries } = catalogar();
+    const pagina = queries.search({ filter: { text: "iphone" } });
+
+    expect(pagina.items[0]).toEqual(queries.describe("p-1"));
+  });
+
+  it("nunca deja un producto sin variantes al podar", () => {
+    const pagina = catalogar().queries.search({
+      filter: {
+        axisValues: [{ classificationId: "c-color", optionIds: ["o-negro"] }],
+      },
+      pruneVariants: true,
+    });
+
+    expect(pagina.items).toHaveLength(2);
+    expect(pagina.items.every((item) => item.variants.length > 0)).toBe(true);
+  });
+
+  it("no encuentra nada cuando la clasificación filtrada no la lleva ninguna variante", () => {
+    const pagina = catalogar().queries.search({
+      filter: {
+        axisValues: [{ classificationId: "c-marca", optionIds: ["o-rojo"] }],
+      },
+    });
+
+    expect(pagina.items).toEqual([]);
+    expect(pagina.total).toBe(0);
+  });
+
+  it("falla con el error de límite cuando la página pide cero", () => {
+    expect(() => catalogar().queries.search({ page: { limit: 0 } })).toThrow(
+      ProductQueryLimitError,
+    );
+  });
+
+  it("falla con el error de filtro cuando no declara criterio", () => {
+    expect(() =>
+      catalogar().queries.search({
+        filter: { attributes: [{ classificationId: "c-marca" }] },
+      }),
+    ).toThrow(ProductQueryFilterError);
   });
 });
