@@ -1,6 +1,21 @@
+import type Classification from "../../domain/classification/classification.js";
+import type ClassificationOption from "../../domain/classification/classificationOption.js";
 import type Product from "../../domain/product/product.js";
+import { attributeKey } from "../../domain/shared/attributeKey.js";
 
-/** Predicados puros del producto: no mutan ni consultan nada. */
+/** Eje de la grilla ya resuelto: su clasificación y las opciones que puede tomar. */
+export type GridAxis = {
+  readonly classificationId: string;
+  readonly options: readonly ClassificationOption[];
+};
+
+/** Opción elegida de un eje: conserva la clasificación del eje que la declara. */
+export type GridOption = {
+  readonly classificationId: string;
+  readonly option: ClassificationOption;
+};
+
+/** Funciones puras del producto: no mutan ni consultan nada. */
 export default class ProductRules {
   /** Verdadero cuando alguna variante informa un valor para esa clasificación. */
   static isAxis(product: Product, classificationId: string): boolean {
@@ -9,5 +24,56 @@ export default class ProductRules {
         (value) => value.classificationId === classificationId,
       ),
     );
+  }
+
+  /** Opciones declaradas por la clasificación, en el orden pedido; descarta las demás. */
+  static declaredOptions(
+    classification: Classification,
+    optionIds: readonly string[],
+  ): readonly ClassificationOption[] {
+    const declared = new Map(
+      classification.options.map((option) => [option.id, option] as const),
+    );
+
+    return optionIds.flatMap((optionId) => {
+      const option = declared.get(optionId);
+
+      return option === undefined ? [] : [option];
+    });
+  }
+
+  /** Producto cartesiano de los ejes: el primer eje varía más lento. */
+  static gridCombinations(
+    axes: readonly GridAxis[],
+  ): readonly (readonly GridOption[])[] {
+    return axes.reduce<readonly (readonly GridOption[])[]>(
+      (combinations, axis) =>
+        combinations.flatMap((combination) =>
+          axis.options.map((option) => [
+            ...combination,
+            { classificationId: axis.classificationId, option },
+          ]),
+        ),
+      [[]],
+    );
+  }
+
+  /** Sku de la variante: el de la base y la llave de cada opción elegida. */
+  static variantSku(
+    baseSku: string,
+    options: readonly ClassificationOption[],
+  ): string {
+    return [
+      baseSku,
+      ...options.map((option) => attributeKey(option.name).toUpperCase()),
+    ].join("-");
+  }
+
+  /** Id determinista de la variante: el del producto y los ids de sus opciones. */
+  static variantId(
+    productId: string,
+    options: readonly ClassificationOption[],
+  ): string {
+    return `${productId}:${options.map((option) => option.id).join("+")}`;
   }
 }

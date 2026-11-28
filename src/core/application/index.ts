@@ -15,11 +15,13 @@ export type {
   AddVariantInput,
   CreateProductInput,
   FlatProduct,
+  GenerateVariantsInput,
   ProductAttribute,
   ProductDescription,
   ProductVariantDescription,
   UpdateProductInput,
   UpdateVariantInput,
+  VariantAxisInput,
 } from "./product/dto/productDtos.js";
 export {
   CategoryInUseError,
@@ -38,6 +40,9 @@ export {
 } from "./classification/classificationErrors.js";
 export {
   ConcurrentProductModificationError,
+  ProductGridAxisEmptyError,
+  ProductGridEmptyError,
+  ProductGridNotApplicableError,
   ProductNotFoundError,
   ProductVariantNotFoundError,
 } from "./product/productErrors.js";

@@ -2,15 +2,18 @@ import type CategoryRepository from "../../domain/category/categoryRepository.js
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import Product from "../../domain/product/product.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
+import ProductClassificationValue from "../../domain/product/productValue.js";
 import ProductVariant from "../../domain/product/productVariant.js";
 import CategoryGuard from "../category/categoryGuard.js";
 import type {
   AddVariantInput,
   CreateProductInput,
+  GenerateVariantsInput,
   UpdateProductInput,
   UpdateVariantInput,
 } from "./dto/productDtos.js";
 import ProductGuard from "./productGuard.js";
+import ProductRules from "./productRules.js";
 
 /** Comandos del producto: crean y modifican el agregado. */
 export default class ProductCommands {
@@ -83,6 +86,57 @@ export default class ProductCommands {
       product.categoryId,
       product.values,
       [...product.variants, variant],
+    );
+
+    ProductGuard.validUnchanged(
+      this._products.saveIfUnchanged(product, next),
+      product.id,
+    );
+
+    return next;
+  }
+
+  /**
+   * Reemplaza la variante base por la grilla completa de ejes: compone el id y el
+   * sku de cada variante y conserva los valores del producto. Falla si otra
+   * escritura reemplazó el producto leído.
+   */
+  generateVariants(
+    productId: string,
+    { axes }: GenerateVariantsInput,
+  ): Product {
+    const product = ProductGuard.existing(this._products, productId);
+    const category = CategoryGuard.existing(
+      this._categories,
+      product.categoryId,
+    );
+    const base = ProductGuard.gridBase(product);
+    const grids = axes.map((axis) =>
+      ProductGuard.validGridAxis(category, this._classifications, axis),
+    );
+
+    ProductGuard.validGridAxes(product.id, grids);
+
+    const variants = ProductRules.gridCombinations(grids).map((combination) => {
+      const options = combination.map((gridOption) => gridOption.option);
+
+      return new ProductVariant(
+        ProductRules.variantId(product.id, options),
+        ProductRules.variantSku(base.sku, options),
+        combination.map((gridOption) =>
+          ProductClassificationValue.fromOption(
+            gridOption.classificationId,
+            gridOption.option.id,
+          ),
+        ),
+      );
+    });
+    const next = new Product(
+      product.id,
+      product.name,
+      product.categoryId,
+      product.values,
+      variants,
     );
 
     ProductGuard.validUnchanged(

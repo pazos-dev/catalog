@@ -8,11 +8,16 @@ import type ProductClassificationValue from "../../domain/product/productValue.j
 import type ProductVariant from "../../domain/product/productVariant.js";
 import CategoryRules from "../category/categoryRules.js";
 import ClassificationGuard from "../classification/classificationGuard.js";
+import type { VariantAxisInput } from "./dto/productDtos.js";
 import {
   ConcurrentProductModificationError,
+  ProductGridAxisEmptyError,
+  ProductGridEmptyError,
+  ProductGridNotApplicableError,
   ProductNotFoundError,
   ProductVariantNotFoundError,
 } from "./productErrors.js";
+import ProductRules, { type GridAxis } from "./productRules.js";
 
 /** Precondiciones del producto: dependen de lo que los repositorios guardan. */
 export default class ProductGuard {
@@ -83,6 +88,61 @@ export default class ProductGuard {
         );
       }
     }
+  }
+
+  /** Exige que la grilla declare al menos un eje. */
+  static validGridAxes(productId: string, axes: readonly unknown[]): void {
+    if (axes.length === 0) {
+      throw new ProductGridEmptyError(productId);
+    }
+  }
+
+  /**
+   * Devuelve la variante base de la grilla: el producto debe tener una única
+   * variante y esa variante no puede llevar valores.
+   */
+  static gridBase(product: Product): ProductVariant {
+    const [base, ...rest] = product.variants;
+
+    if (base === undefined || rest.length > 0 || base.values.length > 0) {
+      throw new ProductGridNotApplicableError(product.id);
+    }
+
+    return base;
+  }
+
+  /**
+   * Resuelve el eje de la grilla: exige al menos una opción, una clasificación
+   * declarada por la categoría y opciones declaradas por esa clasificación.
+   */
+  static validGridAxis(
+    category: Category,
+    classifications: ClassificationRepository,
+    { classificationId, optionIds }: VariantAxisInput,
+  ): GridAxis {
+    if (optionIds.length === 0) {
+      throw new ProductGridAxisEmptyError(classificationId);
+    }
+
+    const classification = ClassificationGuard.existing(
+      classifications,
+      classificationId,
+    );
+
+    ProductGuard.validDeclaredClassification(category, classificationId);
+
+    for (const optionId of optionIds) {
+      ClassificationGuard.validDeclaredOption(
+        classifications,
+        classification.id,
+        optionId,
+      );
+    }
+
+    return {
+      classificationId,
+      options: ProductRules.declaredOptions(classification, optionIds),
+    };
   }
 
   /** Exige que la escritura haya aplicado sobre el producto leído. */

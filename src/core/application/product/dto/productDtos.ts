@@ -35,6 +35,18 @@ export type UpdateVariantInput = {
   readonly values?: readonly ProductClassificationValue[];
 };
 
+/** Eje de la grilla: la clasificación y las opciones que la variante puede tomar. */
+export type VariantAxisInput = {
+  readonly classificationId: string;
+  readonly optionIds: readonly string[];
+};
+
+/** Datos de entrada para generar la grilla completa de variantes del producto. */
+export type GenerateVariantsInput = {
+  /** Ejes en orden: el primero varía más lento en el producto cartesiano. */
+  readonly axes: readonly VariantAxisInput[];
+};
+
 /** Atributo del producto: la clasificación resuelta y el valor elegido. */
 export type ProductAttribute = {
   readonly classificationId: string;
