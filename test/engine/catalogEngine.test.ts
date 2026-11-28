@@ -103,4 +103,25 @@ describe("CatalogEngine", () => {
       CategoryNotFoundError,
     );
   });
+
+  it("usa la política de sku que recibe en las opciones", () => {
+    const motor = new CatalogEngine({
+      categoryRepository: new InMemoryCategoryRepository(),
+      classificationRepository: new InMemoryClassificationRepository(),
+      productRepository: new InMemoryProductRepository(),
+      skuPolicy: ({ productName }) => `ENGINE-${productName.toUpperCase()}`,
+    });
+
+    motor.categories.create({ id: "cat-1", name: "Carnes" });
+
+    const product = motor.productCommands.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+    });
+
+    expect(product.variants.map((variant) => variant.sku)).toEqual([
+      "ENGINE-ASADO",
+    ]);
+  });
 });

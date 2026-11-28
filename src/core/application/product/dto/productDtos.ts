@@ -6,8 +6,8 @@ export type CreateProductInput = {
   readonly id?: string;
   readonly name: string;
   readonly categoryId: string;
-  /** Sku de la variante base: el producto no puede existir sin una variante. */
-  readonly sku: string;
+  /** Sku de la variante base; si se omite, lo compone la política de sku. */
+  readonly sku?: string;
   /** Valores de las clasificaciones que describen el producto entero. */
   readonly values?: readonly ProductClassificationValue[];
 };

@@ -2,6 +2,7 @@ import CategoryApplication from "../core/application/category/categoryApplicatio
 import ClassificationApplication from "../core/application/classification/classificationApplication.js";
 import ProductCommands from "../core/application/product/productCommands.js";
 import ProductQueries from "../core/application/product/productQueries.js";
+import type { SkuPolicy } from "../core/application/product/skuPolicy.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import type ClassificationRepository from "../core/domain/classification/classificationRepository.js";
 import type ProductRepository from "../core/domain/product/productRepository.js";
@@ -11,6 +12,8 @@ export type CatalogEngineOptions = {
   categoryRepository: CategoryRepository;
   classificationRepository: ClassificationRepository;
   productRepository: ProductRepository;
+  /** Política que compone el sku cuando el llamador no lo informa. */
+  readonly skuPolicy?: SkuPolicy;
 };
 
 /** Fachada del catálogo: arma la aplicación una vez por proceso. */
@@ -35,6 +38,7 @@ export default class CatalogEngine {
       options.categoryRepository,
       options.classificationRepository,
       options.productRepository,
+      options.skuPolicy,
     );
     this.productQueries = new ProductQueries(
       options.categoryRepository,

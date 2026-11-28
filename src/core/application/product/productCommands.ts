@@ -13,8 +13,13 @@ import type {
   UpdateProductInput,
   UpdateVariantInput,
 } from "./dto/productDtos.js";
+import { SkuPolicyExhaustedError } from "./productErrors.js";
 import ProductGuard from "./productGuard.js";
 import ProductRules from "./productRules.js";
+import { defaultSkuPolicy, type SkuPolicy } from "./skuPolicy.js";
+
+/** Intentos que la política puede gastar antes de darse por agotada. */
+const MAX_SKU_ATTEMPTS = 100;
 
 /** Comandos del producto: crean y modifican el agregado. */
 export default class ProductCommands {
@@ -22,6 +27,7 @@ export default class ProductCommands {
     private readonly _categories: CategoryRepository,
     private readonly _classifications: ClassificationRepository,
     private readonly _products: ProductRepository,
+    private readonly _skuPolicy: SkuPolicy = defaultSkuPolicy,
   ) {}
 
   /** Crea el producto junto con su variante base, que lleva el id del producto. */
@@ -34,12 +40,14 @@ export default class ProductCommands {
   }: CreateProductInput): Product {
     // El id se genera una sola vez: la variante base lo reutiliza.
     const productId = id ?? newId();
+    // Un sku explícito manda: la política solo compone cuando falta.
+    const baseSku = sku ?? this.composedSku(name, productId, categoryId);
 
     // El producto todavía no existe: ningún producto es dueño del sku.
-    ProductGuard.validUnusedSku(this._products.findAll(), sku, null);
+    ProductGuard.validUnusedSku(this._products.findAll(), baseSku, null);
 
     const product = new Product(productId, name, categoryId, values, [
-      new ProductVariant(productId, sku),
+      new ProductVariant(productId, baseSku),
     ]);
     const category = CategoryGuard.existing(
       this._categories,
@@ -63,6 +71,30 @@ export default class ProductCommands {
     this._products.save(product);
 
     return product;
+  }
+
+  /** Sku libre que compone la política: sube el intento mientras el catálogo lo tenga. */
+  private composedSku(
+    productName: string,
+    productId: string,
+    categoryId: string,
+  ): string {
+    const products = this._products.findAll();
+
+    for (let attempt = 0; attempt < MAX_SKU_ATTEMPTS; attempt += 1) {
+      const sku = this._skuPolicy({
+        productName,
+        productId,
+        categoryId,
+        attempt,
+      });
+
+      if (ProductRules.skuOwner(products, sku) === null) {
+        return sku;
+      }
+    }
+
+    throw new SkuPolicyExhaustedError(productName, MAX_SKU_ATTEMPTS);
   }
 
   /**

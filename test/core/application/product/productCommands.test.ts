@@ -8,6 +8,7 @@ import {
   UnknownClassificationOptionError,
 } from "../../../../src/core/application/classification/classificationErrors.js";
 import ProductCommands from "../../../../src/core/application/product/productCommands.js";
+import ProductQueries from "../../../../src/core/application/product/productQueries.js";
 import {
   ConcurrentProductModificationError,
   ProductGridAxisEmptyError,
@@ -15,7 +16,9 @@ import {
   ProductNotFoundError,
   ProductVariantNotFoundError,
   SkuInUseError,
+  SkuPolicyExhaustedError,
 } from "../../../../src/core/application/product/productErrors.js";
+import type { SkuPolicy } from "../../../../src/core/application/product/skuPolicy.js";
 import Product from "../../../../src/core/domain/product/product.js";
 import {
   InvalidProductError,
@@ -1276,6 +1279,255 @@ describe("ProductCommands", () => {
           .findById("p-1")
           ?.variants.map((variant) => variant.sku),
       ).toEqual(["IPH14"]);
+    });
+  });
+
+  describe("sku compuesto por la política", () => {
+    /** Aplicación armada con la política que recibe; la categoría declara un eje de dos opciones. */
+    const crearAplicacionesConPolitica = (skuPolicy: SkuPolicy) => {
+      const classificationRepository = new InMemoryClassificationRepository();
+      const categoryRepository = new InMemoryCategoryRepository();
+      const productRepository = new InMemoryProductRepository();
+      const categories = new CategoryApplication(
+        categoryRepository,
+        classificationRepository,
+        productRepository,
+      );
+      const classifications = new ClassificationApplication(
+        classificationRepository,
+        categoryRepository,
+        productRepository,
+      );
+
+      classifications.create({
+        id: "c-color",
+        name: "Color",
+        options: [
+          { id: "o-negro", name: "Negro" },
+          { id: "o-azul", name: "Azul" },
+        ],
+      });
+      categories.create({
+        id: "cat-1",
+        name: "Carnes",
+        classificationFieldIds: ["c-color"],
+      });
+
+      return {
+        commands: new ProductCommands(
+          categoryRepository,
+          classificationRepository,
+          productRepository,
+          skuPolicy,
+        ),
+        queries: new ProductQueries(
+          categoryRepository,
+          classificationRepository,
+          productRepository,
+        ),
+        productRepository,
+      };
+    };
+
+    it("compone el sku de la variante base cuando el llamador no lo informa", () => {
+      const { commands, productRepository } = crearAplicaciones();
+      const product = commands.create({
+        id: "p-1",
+        name: "iPhone 14",
+        categoryId: "cat-1",
+      });
+      const [base] = product.variants;
+
+      expect(base?.id).toBe("p-1");
+      expect(base?.sku).toBe("BRR-IPHONE-14");
+      expect(productRepository.findById("p-1")).toBe(product);
+    });
+
+    it("compone BRR-SKU cuando el nombre no tiene nada alfanumérico", () => {
+      const { commands } = crearAplicaciones();
+      const product = commands.create({
+        id: "p-1",
+        name: "¡!!",
+        categoryId: "cat-1",
+      });
+
+      expect(product.variants.map((variant) => variant.sku)).toEqual([
+        "BRR-SKU",
+      ]);
+    });
+
+    it("suma el número de intento cuando el nombre ya tiene sku", () => {
+      const { commands, productRepository } = crearAplicaciones();
+      const crear = (id: string) =>
+        commands.create({ id, name: "iPhone 14", categoryId: "cat-1" });
+
+      const primera = crear("p-1");
+      const segunda = crear("p-2");
+      const tercera = crear("p-3");
+
+      expect(primera.variants.map((variant) => variant.sku)).toEqual([
+        "BRR-IPHONE-14",
+      ]);
+      expect(segunda.variants.map((variant) => variant.sku)).toEqual([
+        "BRR-IPHONE-14-2",
+      ]);
+      expect(tercera.variants.map((variant) => variant.sku)).toEqual([
+        "BRR-IPHONE-14-3",
+      ]);
+      expect(productRepository.findAll()).toHaveLength(3);
+    });
+
+    it("usa la política inyectada en lugar de la predeterminada", () => {
+      const { commands, queries } = crearAplicacionesConPolitica(
+        () => "000001",
+      );
+      const product = commands.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+      });
+
+      expect(product.variants.map((variant) => variant.sku)).toEqual([
+        "000001",
+      ]);
+      expect(queries.find("p-1")).toBe(product);
+    });
+
+    it("informa el número de intento cuando el sku ya existe", () => {
+      const intentos: number[] = [];
+      const { commands } = crearAplicacionesConPolitica(({ attempt }) => {
+        intentos.push(attempt);
+
+        return attempt === 0 ? "BRR-ASADO" : "BRR-ASADO-2";
+      });
+
+      commands.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+        sku: "BRR-ASADO",
+      });
+      const product = commands.create({
+        id: "p-2",
+        name: "Asado",
+        categoryId: "cat-1",
+      });
+
+      expect(intentos).toEqual([0, 1]);
+      expect(product.variants.map((variant) => variant.sku)).toEqual([
+        "BRR-ASADO-2",
+      ]);
+    });
+
+    it("nunca llama a la política cuando el sku es explícito", () => {
+      const { commands, queries } = crearAplicacionesConPolitica(() => {
+        throw new Error("la política no debe llamarse");
+      });
+      const product = commands.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+        sku: "CAR-ASADO-01",
+      });
+
+      expect(product.variants.map((variant) => variant.sku)).toEqual([
+        "CAR-ASADO-01",
+      ]);
+      expect(queries.find("p-1")).toBe(product);
+    });
+
+    it("rechaza el sku en blanco que devuelve la política sin guardar el producto", () => {
+      const { commands, queries, productRepository } =
+        crearAplicacionesConPolitica(() => "  ");
+      const crear = () =>
+        commands.create({ id: "p-1", name: "Asado", categoryId: "cat-1" });
+
+      expect(crear).toThrow(InvalidProductVariantError);
+      expect(crear).toThrow("el sku no puede estar vacío");
+      expect(queries.find("p-1")).toBeNull();
+      expect(productRepository.findAll()).toHaveLength(0);
+    });
+
+    it("agota los intentos cuando la política repite un sku tomado", () => {
+      let llamadas = 0;
+      const { commands, queries, productRepository } =
+        crearAplicacionesConPolitica(() => {
+          llamadas += 1;
+
+          return "ECO";
+        });
+
+      commands.create({
+        id: "p-1",
+        name: "Eco",
+        categoryId: "cat-1",
+        sku: "ECO",
+      });
+
+      const crear = () =>
+        commands.create({ id: "p-2", name: "Eco 2", categoryId: "cat-1" });
+      let capturado: unknown = null;
+
+      try {
+        crear();
+      } catch (error) {
+        capturado = error;
+      }
+
+      expect(capturado).toBeInstanceOf(SkuPolicyExhaustedError);
+      expect(capturado).toMatchObject({
+        code: "SKU_POLICY_EXHAUSTED",
+        attempts: 100,
+      });
+      expect(llamadas).toBe(100);
+      expect(queries.find("p-2")).toBeNull();
+      expect(productRepository.findAll()).toHaveLength(1);
+    });
+
+    it("compone un sku libre cuando el tomado lo lleva otra variante", () => {
+      const { commands } = crearAplicacionesConPolitica(({ attempt }) =>
+        attempt === 0 ? "BASE-1-AZUL" : "LIBRE",
+      );
+
+      commands.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+        sku: "BASE-1",
+      });
+      commands.generateVariants("p-1", {
+        axes: [
+          { classificationId: "c-color", optionIds: ["o-negro", "o-azul"] },
+        ],
+      });
+
+      const product = commands.create({
+        id: "p-2",
+        name: "Milanesa",
+        categoryId: "cat-1",
+      });
+
+      expect(product.variants.map((variant) => variant.sku)).toEqual(["LIBRE"]);
+    });
+
+    it("permite reemplazar el sku compuesto con updateVariant", () => {
+      const { commands, productRepository } = crearAplicaciones();
+      const product = commands.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+      });
+      const actualizado = commands.updateVariant("p-1", "p-1", {
+        sku: "BRR-ASADO-01",
+      });
+
+      expect(product.variants.map((variant) => variant.sku)).toEqual([
+        "BRR-ASADO",
+      ]);
+      expect(actualizado.variants.map((variant) => variant.sku)).toEqual([
+        "BRR-ASADO-01",
+      ]);
+      expect(productRepository.findById("p-1")).toBe(actualizado);
     });
   });
 });

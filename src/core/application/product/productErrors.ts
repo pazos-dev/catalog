@@ -62,6 +62,20 @@ export class SkuInUseError extends ApplicationError {
   }
 }
 
+/** La política de sku no compuso un sku libre para el producto nuevo. */
+export class SkuPolicyExhaustedError extends ApplicationError {
+  readonly code = "SKU_POLICY_EXHAUSTED";
+
+  constructor(
+    readonly productName: string,
+    readonly attempts: number,
+  ) {
+    super(
+      `La política de sku no compuso un sku libre para ${productName} tras ${attempts} intentos`,
+    );
+  }
+}
+
 /** El producto guardado cambió entre la lectura y la escritura. */
 export class ConcurrentProductModificationError extends ApplicationError {
   readonly code = "PRODUCT_CONCURRENT_MODIFICATION";

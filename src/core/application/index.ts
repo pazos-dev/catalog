@@ -2,6 +2,11 @@ export { default as CategoryApplication } from "./category/categoryApplication.j
 export { default as ClassificationApplication } from "./classification/classificationApplication.js";
 export { default as ProductCommands } from "./product/productCommands.js";
 export { default as ProductQueries } from "./product/productQueries.js";
+export {
+  defaultSkuPolicy,
+  type SkuContext,
+  type SkuPolicy,
+} from "./product/skuPolicy.js";
 export { reservedAttributeKeys } from "./shared/reservedAttributeKeys.js";
 export type {
   CreateCategoryInput,
@@ -47,5 +52,6 @@ export {
   ProductNotFoundError,
   ProductVariantNotFoundError,
   SkuInUseError,
+  SkuPolicyExhaustedError,
 } from "./product/productErrors.js";
 export { default as ApplicationError } from "./shared/applicationError.js";
