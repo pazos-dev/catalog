@@ -2,13 +2,29 @@ import Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
+import { foldText } from "../../domain/shared/foldText.js";
 import ClassificationGuard from "../classification/classificationGuard.js";
 import { newId } from "../shared/newId.js";
 import CategoryGuard from "./categoryGuard.js";
+import CategoryQueryGuard from "./categoryQueryGuard.js";
+import CategoryQueryRules from "./categoryQueryRules.js";
 import type {
+  CategoryList,
   CreateCategoryInput,
+  SearchCategoriesInput,
   UpdateCategoryInput,
 } from "./dto/categoryDtos.js";
+
+/** Arma la lista con la ventana pedida. */
+const listed = <T>(
+  items: readonly T[],
+  window: { readonly offset: number; readonly limit: number },
+) => ({
+  items: items.slice(window.offset, window.offset + window.limit),
+  total: items.length,
+  offset: window.offset,
+  limit: window.limit,
+});
 
 /** Operaciones de la categoría. */
 export default class CategoryApplication {
@@ -35,6 +51,20 @@ export default class CategoryApplication {
   /** Devuelve la categoría o falla si no existe. */
   require(id: string): Category {
     return CategoryGuard.existing(this._categories, id);
+  }
+
+  /** Lista categorías por nombre, con el total del mismo filtro. */
+  search(input: SearchCategoriesInput = {}): CategoryList {
+    const window = CategoryQueryGuard.window(input.page);
+    const needle = foldText(input.text ?? "");
+    const matching = this._categories
+      .findAll()
+      .filter((category) =>
+        CategoryQueryRules.matchesText(category.name, needle),
+      )
+      .sort(CategoryQueryRules.compareByName);
+
+    return listed(matching, window);
   }
 
   /**

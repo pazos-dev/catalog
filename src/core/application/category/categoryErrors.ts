@@ -1,5 +1,19 @@
 import ApplicationError from "../shared/applicationError.js";
 
+/** La ventana pedida para un listado de categorías no es válida. */
+export class CategoryQueryWindowError extends ApplicationError {
+  readonly code = "CATEGORY_QUERY_WINDOW_INVALID";
+
+  constructor(
+    readonly offset: number,
+    readonly limit: number,
+  ) {
+    super(
+      `La ventana del listado no es válida: offset ${offset}, límite ${limit}`,
+    );
+  }
+}
+
 /** La categoría pedida no existe. */
 export class CategoryNotFoundError extends ApplicationError {
   readonly code = "CATEGORY_NOT_FOUND";

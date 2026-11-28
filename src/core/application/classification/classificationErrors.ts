@@ -1,5 +1,19 @@
 import ApplicationError from "../shared/applicationError.js";
 
+/** La ventana pedida para un listado de clasificaciones no es válida. */
+export class ClassificationQueryWindowError extends ApplicationError {
+  readonly code = "CLASSIFICATION_QUERY_WINDOW_INVALID";
+
+  constructor(
+    readonly offset: number,
+    readonly limit: number,
+  ) {
+    super(
+      `La ventana del listado no es válida: offset ${offset}, límite ${limit}`,
+    );
+  }
+}
+
 /** La clasificación pedida no existe. */
 export class ClassificationNotFoundError extends ApplicationError {
   readonly code = "CLASSIFICATION_NOT_FOUND";

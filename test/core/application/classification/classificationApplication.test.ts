@@ -4,6 +4,8 @@ import CategoryApplication from "../../../../src/core/application/category/categ
 import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
 import {
   ClassificationInUseError,
+  ClassificationNotFoundError,
+  ClassificationQueryWindowError,
   ClassificationRenameRefusedError,
   ConcurrentClassificationModificationError,
 } from "../../../../src/core/application/classification/classificationErrors.js";
@@ -396,5 +398,165 @@ describe("ClassificationApplication", () => {
       }),
     );
     expect(classificationRepository.findById("c1")).toBe(actual);
+  });
+});
+
+/** Aplicaciones vacías, para los listados. */
+const crearListado = () => {
+  const classificationRepository = new InMemoryClassificationRepository();
+  const categoryRepository = new InMemoryCategoryRepository();
+  const productRepository = new InMemoryProductRepository();
+  const classifications = new ClassificationApplication(
+    classificationRepository,
+    categoryRepository,
+    productRepository,
+  );
+
+  return { classifications, classificationRepository };
+};
+
+describe("ClassificationApplication.search", () => {
+  const catalogar = () => {
+    const aplicaciones = crearListado();
+
+    for (const [id, name] of [
+      ["c-2", "Color"],
+      ["c-1", "Ámbar"],
+      ["c-3", "Talle"],
+      ["c-4", "Corte"],
+    ] as const) {
+      aplicaciones.classifications.create({ id, name });
+    }
+
+    return aplicaciones;
+  };
+
+  it("ordena por nombre sin distinguir mayúsculas ni acentos", () => {
+    const pagina = catalogar().classifications.search();
+
+    expect(pagina.items.map((item) => item.id)).toEqual([
+      "c-1",
+      "c-2",
+      "c-4",
+      "c-3",
+    ]);
+  });
+
+  it("filtra por el nombre sin distinguir mayúsculas ni acentos", () => {
+    const pagina = catalogar().classifications.search({ text: "AMBAR" });
+
+    expect(pagina.items.map((item) => item.id)).toEqual(["c-1"]);
+    expect(pagina.total).toBe(1);
+  });
+
+  it("lista todo cuando el texto viene en blanco", () => {
+    expect(catalogar().classifications.search({ text: "  " }).total).toBe(4);
+  });
+
+  it("usa la primera página por defecto", () => {
+    const pagina = catalogar().classifications.search();
+
+    expect({ offset: pagina.offset, limit: pagina.limit }).toEqual({
+      offset: 0,
+      limit: 20,
+    });
+  });
+
+  it("pagina y cuenta el total del mismo filtro", () => {
+    const pagina = catalogar().classifications.search({
+      page: { offset: 1, limit: 2 },
+    });
+
+    expect(pagina.items.map((item) => item.id)).toEqual(["c-2", "c-4"]);
+    expect(pagina.total).toBe(4);
+    expect(pagina.offset).toBe(1);
+    expect(pagina.limit).toBe(2);
+  });
+
+  it("devuelve la página vacía y el total intacto cuando el offset pasa el total", () => {
+    const pagina = catalogar().classifications.search({ page: { offset: 9 } });
+
+    expect(pagina.items).toEqual([]);
+    expect(pagina.total).toBe(4);
+  });
+
+  it("falla con el error de ventana cuando el límite no es válido", () => {
+    expect(() =>
+      catalogar().classifications.search({ page: { limit: 0 } }),
+    ).toThrow(ClassificationQueryWindowError);
+  });
+
+  it("falla con el error de ventana cuando el offset es negativo", () => {
+    expect(() =>
+      catalogar().classifications.search({ page: { offset: -1 } }),
+    ).toThrow(ClassificationQueryWindowError);
+  });
+});
+
+describe("ClassificationApplication.options", () => {
+  const catalogar = () => {
+    const aplicaciones = crearListado();
+
+    aplicaciones.classifications.create({ id: "c-vacia", name: "Origen" });
+    aplicaciones.classifications.create({
+      id: "c-talle",
+      name: "Talle",
+      options: [
+        { id: "o-m", name: "M" },
+        { id: "o-s", name: "S" },
+        { id: "o-l", name: "Largo" },
+        { id: "o-xl", name: "Extra largo" },
+      ],
+    });
+
+    return aplicaciones;
+  };
+
+  it("ordena las opciones por nombre", () => {
+    const pagina = catalogar().classifications.options("c-talle");
+
+    expect(pagina.items.map((item) => item.id)).toEqual([
+      "o-xl",
+      "o-l",
+      "o-m",
+      "o-s",
+    ]);
+    expect(pagina.total).toBe(4);
+  });
+
+  it("filtra las opciones por texto del nombre", () => {
+    const pagina = catalogar().classifications.options("c-talle", {
+      text: "lar",
+    });
+
+    expect(pagina.items.map((item) => item.id)).toEqual(["o-xl", "o-l"]);
+  });
+
+  it("pagina las opciones y cuenta el total del filtro", () => {
+    const pagina = catalogar().classifications.options("c-talle", {
+      page: { offset: 2, limit: 2 },
+    });
+
+    expect(pagina.items.map((item) => item.id)).toEqual(["o-m", "o-s"]);
+    expect(pagina.total).toBe(4);
+  });
+
+  it("devuelve la página vacía cuando la clasificación no declara opciones", () => {
+    const pagina = catalogar().classifications.options("c-vacia");
+
+    expect(pagina.items).toEqual([]);
+    expect(pagina.total).toBe(0);
+  });
+
+  it("falla si la clasificación no existe", () => {
+    expect(() => catalogar().classifications.options("c-nada")).toThrow(
+      ClassificationNotFoundError,
+    );
+  });
+
+  it("falla con el error de ventana cuando el límite no es válido", () => {
+    expect(() =>
+      catalogar().classifications.options("c-talle", { page: { limit: 101 } }),
+    ).toThrow(ClassificationQueryWindowError);
   });
 });

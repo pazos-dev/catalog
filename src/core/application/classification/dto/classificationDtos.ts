@@ -1,3 +1,6 @@
+import type Classification from "../../../domain/classification/classification.js";
+import type ClassificationOption from "../../../domain/classification/classificationOption.js";
+
 /** Opción declarada en el límite: sin id, la aplicación lo genera. */
 export type ClassificationOptionInput = {
   readonly id?: string;
@@ -18,4 +21,36 @@ export type UpdateClassificationInput = {
   readonly name?: string;
   /** Opciones declaradas; si se omiten, conservan las actuales. */
   readonly options?: readonly ClassificationOptionInput[];
+};
+
+/** Ventana pedida para una lista; cada extremo tiene su valor por defecto. */
+export type ClassificationPageInput = {
+  readonly offset?: number;
+  readonly limit?: number;
+};
+
+/** Datos de entrada para listar clasificaciones u opciones. */
+export type SearchClassificationsInput = {
+  /** Texto del nombre; se compara sin mayúsculas ni acentos. */
+  readonly text?: string;
+  readonly page?: ClassificationPageInput;
+};
+
+/** Datos de entrada para listar las opciones de una clasificación. */
+export type SearchClassificationOptionsInput = SearchClassificationsInput;
+
+/** Lista de clasificaciones con el total del mismo filtro. */
+export type ClassificationList = {
+  readonly items: readonly Classification[];
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
+};
+
+/** Lista de opciones de una clasificación con el total del mismo filtro. */
+export type ClassificationOptionList = {
+  readonly items: readonly ClassificationOption[];
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
 };

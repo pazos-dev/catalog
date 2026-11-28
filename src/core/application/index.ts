@@ -9,12 +9,20 @@ export {
 } from "./product/skuPolicy.js";
 export { reservedAttributeKeys } from "./shared/reservedAttributeKeys.js";
 export type {
+  CategoryList,
+  CategoryPageInput,
   CreateCategoryInput,
+  SearchCategoriesInput,
   UpdateCategoryInput,
 } from "./category/dto/categoryDtos.js";
 export type {
+  ClassificationList,
   ClassificationOptionInput,
+  ClassificationOptionList,
+  ClassificationPageInput,
   CreateClassificationInput,
+  SearchClassificationOptionsInput,
+  SearchClassificationsInput,
   UpdateClassificationInput,
 } from "./classification/dto/classificationDtos.js";
 export type {
@@ -36,6 +44,7 @@ export type {
 export {
   CategoryInUseError,
   CategoryNotFoundError,
+  CategoryQueryWindowError,
   ConcurrentCategoryModificationError,
   EmptyAttributeKeyError,
   RepeatedClassificationNameError,
@@ -44,6 +53,7 @@ export {
 export {
   ClassificationInUseError,
   ClassificationNotFoundError,
+  ClassificationQueryWindowError,
   ClassificationRenameRefusedError,
   ConcurrentClassificationModificationError,
   UnknownClassificationOptionError,

@@ -52,6 +52,13 @@ const page = engine.productQueries.search({
 `describe`, `flatten`, `flattenVariant` and `missingCombinations` read one
 product by id.
 
+Categories and classifications are listed with `categories.search({ text, page })`
+and `classifications.search({ text, page })`, and the options of one
+classification with `classifications.options(id, { text, page })`. All three
+return `{ items, total, offset, limit }`, order by name ignoring case and
+accents, and share the same window: `limit` 20 by default, never above 100.
+They read what the repositories already return, so they add no port method.
+
 ## Writing
 
 `productCommands` creates a product with its base variant in one call, adds and

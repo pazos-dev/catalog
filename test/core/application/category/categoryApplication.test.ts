@@ -4,6 +4,7 @@ import CategoryApplication from "../../../../src/core/application/category/categ
 import {
   CategoryInUseError,
   CategoryNotFoundError,
+  CategoryQueryWindowError,
   ConcurrentCategoryModificationError,
 } from "../../../../src/core/application/category/categoryErrors.js";
 import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
@@ -405,5 +406,67 @@ describe("CategoryApplication", () => {
       expect.objectContaining({ code: "CATEGORY_CONCURRENT_MODIFICATION" }),
     );
     expect(categoryRepository.findById("cat-1")).toBe(actual);
+  });
+});
+
+describe("CategoryApplication.search", () => {
+  const catalogar = () => {
+    const categoryRepository = new InMemoryCategoryRepository();
+    const classificationRepository = new InMemoryClassificationRepository();
+    const categories = new CategoryApplication(
+      categoryRepository,
+      classificationRepository,
+      new InMemoryProductRepository(),
+    );
+
+    for (const [id, name] of [
+      ["cat-2", "Bebidas"],
+      ["cat-1", "Almacén"],
+      ["cat-3", "Carnes"],
+    ] as const) {
+      categories.create({ id, name });
+    }
+
+    return categories;
+  };
+
+  it("ordena por nombre sin distinguir mayúsculas ni acentos", () => {
+    const pagina = catalogar().search();
+
+    expect(pagina.items.map((item) => item.id)).toEqual([
+      "cat-1",
+      "cat-2",
+      "cat-3",
+    ]);
+  });
+
+  it("filtra por el nombre sin distinguir acentos", () => {
+    const pagina = catalogar().search({ text: "almacen" });
+
+    expect(pagina.items.map((item) => item.id)).toEqual(["cat-1"]);
+  });
+
+  it("usa la primera página por defecto y pagina el resto", () => {
+    const pagina = catalogar().search({ page: { limit: 2 } });
+
+    expect(pagina.items).toHaveLength(2);
+    expect(pagina.total).toBe(3);
+    expect({ offset: pagina.offset, limit: pagina.limit }).toEqual({
+      offset: 0,
+      limit: 2,
+    });
+  });
+
+  it("devuelve la página vacía y el total intacto cuando el offset pasa el total", () => {
+    const pagina = catalogar().search({ page: { offset: 5 } });
+
+    expect(pagina.items).toEqual([]);
+    expect(pagina.total).toBe(3);
+  });
+
+  it("falla con el error de ventana cuando el límite no es válido", () => {
+    expect(() => catalogar().search({ page: { limit: 101 } })).toThrow(
+      CategoryQueryWindowError,
+    );
   });
 });

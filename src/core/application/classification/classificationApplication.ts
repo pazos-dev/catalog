@@ -3,13 +3,31 @@ import Classification from "../../domain/classification/classification.js";
 import ClassificationOption from "../../domain/classification/classificationOption.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
+import { foldText } from "../../domain/shared/foldText.js";
 import { newId } from "../shared/newId.js";
 import ClassificationGuard from "./classificationGuard.js";
+import ClassificationQueryGuard from "./classificationQueryGuard.js";
+import ClassificationQueryRules from "./classificationQueryRules.js";
 import type {
+  ClassificationList,
   ClassificationOptionInput,
+  ClassificationOptionList,
   CreateClassificationInput,
+  SearchClassificationOptionsInput,
+  SearchClassificationsInput,
   UpdateClassificationInput,
 } from "./dto/classificationDtos.js";
+
+/** Arma la lista con la ventana pedida. */
+const listed = <T>(
+  items: readonly T[],
+  window: { readonly offset: number; readonly limit: number },
+) => ({
+  items: items.slice(window.offset, window.offset + window.limit),
+  total: items.length,
+  offset: window.offset,
+  limit: window.limit,
+});
 
 /** Operaciones de la clasificación. */
 export default class ClassificationApplication {
@@ -41,6 +59,40 @@ export default class ClassificationApplication {
   /** Devuelve la clasificación o falla si no existe. */
   require(id: string): Classification {
     return ClassificationGuard.existing(this._classifications, id);
+  }
+
+  /** Lista clasificaciones por nombre, con el total del mismo filtro. */
+  search(input: SearchClassificationsInput = {}): ClassificationList {
+    const window = ClassificationQueryGuard.window(input.page);
+    const needle = foldText(input.text ?? "");
+    const matching = this._classifications
+      .findAll()
+      .filter((classification) =>
+        ClassificationQueryRules.matchesText(classification.name, needle),
+      )
+      .sort(ClassificationQueryRules.compareByName);
+
+    return listed(matching, window);
+  }
+
+  /** Lista las opciones que declara la clasificación, ordenadas por nombre. */
+  options(
+    classificationId: string,
+    input: SearchClassificationOptionsInput = {},
+  ): ClassificationOptionList {
+    const classification = ClassificationGuard.existing(
+      this._classifications,
+      classificationId,
+    );
+    const window = ClassificationQueryGuard.window(input.page);
+    const needle = foldText(input.text ?? "");
+    const matching = classification.options
+      .filter((option) =>
+        ClassificationQueryRules.matchesText(option.name, needle),
+      )
+      .sort(ClassificationQueryRules.compareByName);
+
+    return listed(matching, window);
   }
 
   /**
