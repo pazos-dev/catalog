@@ -1,6 +1,6 @@
 import type Product from "./product.js";
 
-/** Puerto de persistencia de productos. */
+/** Puerto de persistencia de productos. Las lecturas devuelven solo productos vivos. */
 export default abstract class ProductRepository {
   abstract findById(id: string): Product | null;
 
@@ -17,6 +17,7 @@ export default abstract class ProductRepository {
   /**
    * Elimina el producto solo si el almacenado sigue siendo el que se leyó.
    * Devuelve falso cuando otra escritura lo reemplazó y por eso no eliminó nada.
+   * Puede borrar la fila o marcarla: el motor solo deja de encontrarlo.
    */
   abstract removeIfUnchanged(previous: Product): boolean;
 }
