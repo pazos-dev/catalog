@@ -14,6 +14,7 @@ import {
   ProductGridNotApplicableError,
   ProductNotFoundError,
   ProductVariantNotFoundError,
+  SkuInUseError,
 } from "../../../../src/core/application/product/productErrors.js";
 import Product from "../../../../src/core/domain/product/product.js";
 import {
@@ -215,6 +216,62 @@ describe("ProductCommands", () => {
       }),
     ).toThrow("el sku no puede estar vacío");
     expect(queries.find("p-1")).toBeNull();
+  });
+
+  it("rechaza un sku que ya usa otro producto sin guardar el nuevo", () => {
+    const { commands, queries, productRepository } = crearAplicaciones();
+
+    commands.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      sku: "SKU-1",
+    });
+
+    const crear = () =>
+      commands.create({
+        id: "p-2",
+        name: "Milanesa",
+        categoryId: "cat-1",
+        sku: "SKU-1",
+      });
+
+    expect(crear).toThrow(SkuInUseError);
+    expect(crear).toThrow(
+      expect.objectContaining({
+        code: "SKU_IN_USE",
+        sku: "SKU-1",
+        productId: "p-1",
+      }),
+    );
+    expect(crear).toThrow("El sku SKU-1 ya lo usa el producto p-1");
+    expect(queries.find("p-2")).toBeNull();
+    expect(productRepository.findAll()).toHaveLength(1);
+  });
+
+  it("permite que dos productos convivan con skus distintos", () => {
+    const { commands, queries, productRepository } = crearAplicaciones();
+
+    commands.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      sku: "SKU-1",
+    });
+    commands.create({
+      id: "p-2",
+      name: "Milanesa",
+      categoryId: "cat-1",
+      sku: "SKU-2",
+    });
+
+    expect(queries.find("p-1")?.variants.map((variant) => variant.sku)).toEqual(
+      ["SKU-1"],
+    );
+    expect(queries.find("p-2")?.variants.map((variant) => variant.sku)).toEqual(
+      ["SKU-2"],
+    );
+    expect(productRepository.findAll()).toHaveLength(2);
   });
 
   it("agrega una variante que cubre los mismos ejes", () => {
@@ -596,6 +653,70 @@ describe("ProductCommands", () => {
     expect(productRepository.findById("p-1")?.name).toBe("iPhone 14");
   });
 
+  it("rechaza agregar una variante con el sku de otro producto", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+
+    commands.create({
+      id: "p-2",
+      name: "Otro",
+      categoryId: "cat-cel",
+      sku: "OTRO-SKU",
+    });
+
+    const agregar = () =>
+      commands.addVariant("p-1", {
+        id: "v-3",
+        sku: "OTRO-SKU",
+        values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
+      });
+
+    expect(agregar).toThrow(SkuInUseError);
+    expect(agregar).toThrow(
+      expect.objectContaining({ code: "SKU_IN_USE", productId: "p-2" }),
+    );
+    expect(agregar).toThrow("El sku OTRO-SKU ya lo usa el producto p-2");
+    expect(
+      productRepository.findById("p-1")?.variants.map((variant) => variant.sku),
+    ).toEqual(["IPH14-NEGRO", "IPH14-AZUL"]);
+  });
+
+  it("rechaza actualizar una variante con el sku de otro producto", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+
+    commands.create({
+      id: "p-2",
+      name: "Otro",
+      categoryId: "cat-cel",
+      sku: "OTRO-SKU",
+    });
+
+    const actualizar = () =>
+      commands.updateVariant("p-1", "v-2", { sku: "OTRO-SKU" });
+
+    expect(actualizar).toThrow(SkuInUseError);
+    expect(actualizar).toThrow(
+      expect.objectContaining({
+        code: "SKU_IN_USE",
+        sku: "OTRO-SKU",
+        productId: "p-2",
+      }),
+    );
+    expect(
+      productRepository.findById("p-1")?.variants.map((variant) => variant.sku),
+    ).toEqual(["IPH14-NEGRO", "IPH14-AZUL"]);
+  });
+
+  it("conserva el sku propio al actualizar una variante del mismo producto", () => {
+    const { commands, productRepository } = crearProductoConEjes();
+
+    expect(() =>
+      commands.updateVariant("p-1", "p-1", { sku: "IPH14-NEGRO" }),
+    ).not.toThrow();
+    expect(
+      productRepository.findById("p-1")?.variants.map((variant) => variant.sku),
+    ).toEqual(["IPH14-NEGRO", "IPH14-AZUL"]);
+  });
+
   it("reemplaza el sku provisional de la variante por el definitivo", () => {
     const { commands, productRepository } = crearProductoConEjes();
     const product = commands.updateVariant("p-1", "v-2", {
@@ -849,6 +970,39 @@ describe("ProductCommands", () => {
         "p-1:o-blanco+o-256",
       ]);
       expect(productRepository.findById("p-1")).toBe(product);
+    });
+
+    it("rechaza la grilla cuando un sku compuesto ya es de otro producto", () => {
+      const { commands, productRepository } = crearProductoConGrilla();
+
+      commands.create({
+        id: "p-2",
+        name: "Otro",
+        categoryId: "cat-cel",
+        sku: "IPH14-NEGRO",
+      });
+
+      const generar = () =>
+        commands.generateVariants("p-1", {
+          axes: [
+            { classificationId: "c-color", optionIds: ["o-negro", "o-blanco"] },
+          ],
+        });
+
+      expect(generar).toThrow(SkuInUseError);
+      expect(generar).toThrow(
+        expect.objectContaining({
+          code: "SKU_IN_USE",
+          sku: "IPH14-NEGRO",
+          productId: "p-2",
+        }),
+      );
+      expect(generar).toThrow("El sku IPH14-NEGRO ya lo usa el producto p-2");
+      expect(
+        productRepository
+          .findById("p-1")
+          ?.variants.map((variant) => variant.sku),
+      ).toEqual(["IPH14"]);
     });
 
     it("genera una variante por opción cuando hay un solo eje", () => {

@@ -50,6 +50,18 @@ export class ProductGridEmptyError extends ApplicationError {
   }
 }
 
+/** El sku ya lo lleva una variante de otro producto del catálogo. */
+export class SkuInUseError extends ApplicationError {
+  readonly code = "SKU_IN_USE";
+
+  constructor(
+    readonly sku: string,
+    readonly productId: string,
+  ) {
+    super(`El sku ${sku} ya lo usa el producto ${productId}`);
+  }
+}
+
 /** El producto guardado cambió entre la lectura y la escritura. */
 export class ConcurrentProductModificationError extends ApplicationError {
   readonly code = "PRODUCT_CONCURRENT_MODIFICATION";

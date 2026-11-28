@@ -4,6 +4,7 @@ import CategoryApplication from "../../../../src/core/application/category/categ
 import CategoryGuard from "../../../../src/core/application/category/categoryGuard.js";
 import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
 import ProductGuard from "../../../../src/core/application/product/productGuard.js";
+import { SkuInUseError } from "../../../../src/core/application/product/productErrors.js";
 import Category from "../../../../src/core/domain/category/category.js";
 import { InvalidProductValueError } from "../../../../src/core/domain/product/productErrors.js";
 import Product from "../../../../src/core/domain/product/product.js";
@@ -95,6 +96,62 @@ describe("ProductGuard", () => {
         category,
         classificationRepository,
       ),
+    ).not.toThrow();
+  });
+
+  /** Dos productos: p-1 con dos variantes y p-2 con una sola. */
+  const crearProductos = () => [
+    new Product(
+      "p-1",
+      "Asado",
+      "cat-1",
+      [],
+      [
+        new ProductVariant("p-1", "SKU-1", [
+          ProductClassificationValue.fromOption("c1", "o1"),
+        ]),
+        new ProductVariant("v-2", "SKU-2", [
+          ProductClassificationValue.fromOption("c1", "o2"),
+        ]),
+      ],
+    ),
+    new Product(
+      "p-2",
+      "Milanesa",
+      "cat-1",
+      [],
+      [new ProductVariant("p-2", "SKU-3")],
+    ),
+  ];
+
+  it("rechaza un sku que ya usa otro producto", () => {
+    const productos = crearProductos();
+    const validar = () => ProductGuard.validUnusedSku(productos, "SKU-1", null);
+
+    expect(validar).toThrow(SkuInUseError);
+    expect(validar).toThrow(
+      expect.objectContaining({
+        code: "SKU_IN_USE",
+        sku: "SKU-1",
+        productId: "p-1",
+      }),
+    );
+    expect(validar).toThrow("El sku SKU-1 ya lo usa el producto p-1");
+  });
+
+  it("acepta el sku que ya llevan las variantes del propio producto", () => {
+    const productos = crearProductos();
+
+    expect(() =>
+      ProductGuard.validUnusedSku(productos, "SKU-2", "p-1"),
+    ).not.toThrow();
+  });
+
+  it("acepta un sku que ningún producto usa", () => {
+    const productos = crearProductos();
+
+    expect(() =>
+      ProductGuard.validUnusedSku(productos, "SKU-9", null),
     ).not.toThrow();
   });
 

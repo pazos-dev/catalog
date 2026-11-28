@@ -46,5 +46,6 @@ export {
   ProductGridNotApplicableError,
   ProductNotFoundError,
   ProductVariantNotFoundError,
+  SkuInUseError,
 } from "./product/productErrors.js";
 export { default as ApplicationError } from "./shared/applicationError.js";

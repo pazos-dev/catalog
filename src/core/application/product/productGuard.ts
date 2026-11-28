@@ -16,6 +16,7 @@ import {
   ProductGridNotApplicableError,
   ProductNotFoundError,
   ProductVariantNotFoundError,
+  SkuInUseError,
 } from "./productErrors.js";
 import ProductRules, { type GridAxis } from "./productRules.js";
 
@@ -143,6 +144,19 @@ export default class ProductGuard {
       classificationId,
       options: ProductRules.declaredOptions(classification, optionIds),
     };
+  }
+
+  /** Exige que el sku no lo lleve una variante de otro producto del catálogo. */
+  static validUnusedSku(
+    products: readonly Product[],
+    sku: string,
+    productId: string | null,
+  ): void {
+    const owner = ProductRules.skuOwner(products, sku);
+
+    if (owner !== null && owner !== productId) {
+      throw new SkuInUseError(sku, owner);
+    }
   }
 
   /** Exige que la escritura haya aplicado sobre el producto leído. */

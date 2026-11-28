@@ -34,6 +34,10 @@ export default class ProductCommands {
   }: CreateProductInput): Product {
     // El id se genera una sola vez: la variante base lo reutiliza.
     const productId = id ?? newId();
+
+    // El producto todavía no existe: ningún producto es dueño del sku.
+    ProductGuard.validUnusedSku(this._products.findAll(), sku, null);
+
     const product = new Product(productId, name, categoryId, values, [
       new ProductVariant(productId, sku),
     ]);
@@ -82,6 +86,11 @@ export default class ProductCommands {
       category,
       this._classifications,
     );
+    ProductGuard.validUnusedSku(
+      this._products.findAll(),
+      variant.sku,
+      product.id,
+    );
 
     const next = new Product(
       product.id,
@@ -120,6 +129,7 @@ export default class ProductCommands {
 
     ProductGuard.validGridAxes(product.id, grids);
 
+    const products = this._products.findAll();
     const variants = ProductRules.gridCombinations(grids).map((combination) => {
       const options = combination.map((gridOption) => gridOption.option);
 
@@ -134,6 +144,12 @@ export default class ProductCommands {
         ),
       );
     });
+
+    // Cada sku compuesto se compara con el catálogo leído una sola vez.
+    for (const variant of variants) {
+      ProductGuard.validUnusedSku(products, variant.sku, product.id);
+    }
+
     const next = new Product(
       product.id,
       product.name,
@@ -203,6 +219,11 @@ export default class ProductCommands {
       variant.values,
       category,
       this._classifications,
+    );
+    ProductGuard.validUnusedSku(
+      this._products.findAll(),
+      variant.sku,
+      product.id,
     );
 
     const next = new Product(

@@ -17,6 +17,18 @@ export type GridOption = {
 
 /** Funciones puras del producto: no mutan ni consultan nada. */
 export default class ProductRules {
+  /** Verdadero cuando alguna variante del producto lleva ese sku. */
+  static hasSku(product: Product, sku: string): boolean {
+    return product.variants.some((variant) => variant.sku === sku);
+  }
+
+  /** Id del producto que lleva el sku en alguna variante; null si ninguno. */
+  static skuOwner(products: readonly Product[], sku: string): string | null {
+    return (
+      products.find((product) => ProductRules.hasSku(product, sku))?.id ?? null
+    );
+  }
+
   /** Verdadero cuando alguna variante informa un valor para esa clasificación. */
   static isAxis(product: Product, classificationId: string): boolean {
     return product.variants.some((variant) =>
