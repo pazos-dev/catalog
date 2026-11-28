@@ -1,3 +1,4 @@
+import { foldText } from "../shared/foldText.js";
 import type Product from "./product.js";
 import type {
   ProductFilter,
@@ -82,17 +83,15 @@ export default class ProductFilterRules {
 
   /** Verdadero cuando el texto está en el nombre o en el sku de alguna variante. */
   static matchesText(product: Product, text: string): boolean {
-    const needle = ProductFilterRules.fold(text);
+    const needle = foldText(text);
 
     if (needle === "") {
       return true;
     }
 
     return (
-      ProductFilterRules.fold(product.name).includes(needle) ||
-      product.variants.some((variant) =>
-        ProductFilterRules.fold(variant.sku).includes(needle),
-      )
+      foldText(product.name).includes(needle) ||
+      product.variants.some((variant) => foldText(variant.sku).includes(needle))
     );
   }
 
@@ -125,26 +124,13 @@ export default class ProductFilterRules {
       return false;
     }
 
-    const needle = ProductFilterRules.fold(filter.text);
+    const needle = foldText(filter.text);
 
-    return (
-      needle !== "" && ProductFilterRules.fold(value.text).includes(needle)
-    );
+    return needle !== "" && foldText(value.text).includes(needle);
   }
 
   /** Llave de orden: el nombre plegado o el id tal cual. */
   private static sortKey(product: Product, sort: ProductSort): string {
-    return sort.field === "name"
-      ? ProductFilterRules.fold(product.name)
-      : product.id;
-  }
-
-  /** Minúsculas y sin acentos: la forma en que se comparan los textos del catálogo. */
-  private static fold(text: string): string {
-    return text
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .trim();
+    return sort.field === "name" ? foldText(product.name) : product.id;
   }
 }
