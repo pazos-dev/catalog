@@ -84,3 +84,45 @@ export class ConcurrentProductModificationError extends ApplicationError {
     super(`El producto ${productId} cambió antes de guardar los cambios`);
   }
 }
+
+/** La cantidad de productos salteados de la página no es válida. */
+export class ProductQueryOffsetError extends ApplicationError {
+  readonly code = "PRODUCT_QUERY_OFFSET_INVALID";
+
+  constructor(readonly offset: number) {
+    super(`El offset ${offset} de la página no es un entero mayor o igual a 0`);
+  }
+}
+
+/** El tamaño pedido de la página no es válido. */
+export class ProductQueryLimitError extends ApplicationError {
+  readonly code = "PRODUCT_QUERY_LIMIT_INVALID";
+
+  constructor(
+    readonly limit: number,
+    readonly maxLimit: number,
+  ) {
+    super(`El límite ${limit} de la página debe estar entre 1 y ${maxLimit}`);
+  }
+}
+
+/** El orden pedido no corresponde a un campo o sentido conocidos. */
+export class ProductQuerySortError extends ApplicationError {
+  readonly code = "PRODUCT_QUERY_SORT_INVALID";
+
+  constructor(
+    readonly field: string,
+    readonly direction: string,
+  ) {
+    super(`El orden ${field} ${direction} no es válido`);
+  }
+}
+
+/** Un filtro de la consulta no declara clasificación o criterio. */
+export class ProductQueryFilterError extends ApplicationError {
+  readonly code = "PRODUCT_QUERY_FILTER_INVALID";
+
+  constructor(readonly detail: string) {
+    super(`El filtro de la consulta no es válido: ${detail}`);
+  }
+}

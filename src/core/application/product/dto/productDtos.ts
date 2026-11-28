@@ -1,3 +1,7 @@
+import type {
+  ProductFilter,
+  ProductSort,
+} from "../../../domain/product/productQuery.js";
 import type ProductClassificationValue from "../../../domain/product/productValue.js";
 
 /** Datos de entrada para crear un producto con su variante base. */
@@ -96,4 +100,29 @@ export type FlatProduct = {
   /** Nombre de la categoría del producto. */
   readonly category: string;
   readonly [attribute: string]: string | null;
+};
+
+/** Ventana pedida para la página; cada extremo tiene su valor por defecto. */
+export type SearchProductsPage = {
+  readonly offset?: number;
+  readonly limit?: number;
+};
+
+/** Datos de entrada para buscar una página de productos. */
+export type SearchProductsInput = {
+  readonly filter?: ProductFilter;
+  readonly sort?: ProductSort;
+  /** Primera página de 20 por defecto; el límite no pasa de 100. */
+  readonly page?: SearchProductsPage;
+  /** Deja solo las variantes que cumplen los filtros de ejes. */
+  readonly pruneVariants?: boolean;
+};
+
+/** Página de productos ya proyectada, con la ventana que se devolvió. */
+export type ProductPageResult = {
+  readonly items: readonly ProductDescription[];
+  /** Productos que cumplen el filtro, no variantes. */
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
 };
