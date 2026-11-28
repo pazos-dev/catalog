@@ -57,6 +57,12 @@ export type ProductAttribute = {
   readonly value: string | null;
 };
 
+/** Combinación de la grilla que todavía no tiene variante. */
+export type MissingVariantCombination = {
+  /** Un atributo por eje, en el orden en que la categoría los declara. */
+  readonly attributes: readonly ProductAttribute[];
+};
+
 /** Variante del producto con sus ejes ya resueltos. */
 export type ProductVariantDescription = {
   readonly id: string;

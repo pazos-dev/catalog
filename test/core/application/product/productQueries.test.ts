@@ -13,6 +13,58 @@ import InMemoryClassificationRepository from "../../../../src/infrastructure/inM
 import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
 import { crearAplicaciones, crearProductoConEjes } from "./productFixtures.js";
 
+/**
+ * Producto con dos ejes de grilla: las variantes se informan como pares
+ * [color, talle] y la categoría declara las clasificaciones en el orden pedido.
+ */
+const crearProductoDeGrilla = (
+  variantes: readonly (readonly [string, string])[],
+  campos: readonly string[] = ["c-color", "c-talle"],
+) => {
+  const { categories, classifications, productRepository, queries } =
+    crearAplicaciones();
+
+  classifications.create({
+    id: "c-color",
+    name: "Color",
+    options: [
+      { id: "o-negro", name: "Negro" },
+      { id: "o-azul", name: "Azul" },
+      { id: "o-blanco", name: "Blanco" },
+    ],
+  });
+  classifications.create({
+    id: "c-talle",
+    name: "Talle",
+    options: [
+      { id: "o-s", name: "S" },
+      { id: "o-m", name: "M" },
+    ],
+  });
+  categories.create({
+    id: "cat-grilla",
+    name: "Remeras",
+    classificationFieldIds: campos,
+  });
+  productRepository.save(
+    new Product(
+      "p-1",
+      "Remera",
+      "cat-grilla",
+      [],
+      variantes.map(
+        ([colorId, talleId], index) =>
+          new ProductVariant(`v-${index}`, `SKU-${index}`, [
+            ProductClassificationValue.fromOption("c-color", colorId),
+            ProductClassificationValue.fromOption("c-talle", talleId),
+          ]),
+      ),
+    ),
+  );
+
+  return { queries };
+};
+
 describe("ProductQueries", () => {
   it("describe el producto con los atributos por nombre de clasificación", () => {
     const { commands, queries } = crearAplicaciones();
@@ -284,6 +336,128 @@ describe("ProductQueries", () => {
 
     expect(() => queries.describe("p-2")).toThrow(
       expect.objectContaining({ code: "CLASSIFICATION_NOT_FOUND" }),
+    );
+  });
+
+  it("no informa combinaciones faltantes cuando la grilla está completa", () => {
+    const { queries } = crearProductoDeGrilla([
+      ["o-negro", "o-s"],
+      ["o-negro", "o-m"],
+      ["o-azul", "o-s"],
+      ["o-azul", "o-m"],
+    ]);
+
+    expect(queries.missingCombinations("p-1")).toEqual([]);
+  });
+
+  it("informa la combinación que falta con la clasificación y la opción resueltas", () => {
+    const { queries } = crearProductoDeGrilla([
+      ["o-negro", "o-s"],
+      ["o-negro", "o-m"],
+      ["o-azul", "o-s"],
+    ]);
+
+    expect(queries.missingCombinations("p-1")).toEqual([
+      {
+        attributes: [
+          {
+            classificationId: "c-color",
+            classificationName: "Color",
+            value: "Azul",
+          },
+          {
+            classificationId: "c-talle",
+            classificationName: "Talle",
+            value: "M",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("no informa la opción que la clasificación declara y el producto nunca usó", () => {
+    const { queries } = crearProductoDeGrilla([
+      ["o-negro", "o-s"],
+      ["o-azul", "o-s"],
+      ["o-azul", "o-m"],
+    ]);
+
+    expect(queries.missingCombinations("p-1")).toEqual([
+      {
+        attributes: [
+          {
+            classificationId: "c-color",
+            classificationName: "Color",
+            value: "Negro",
+          },
+          {
+            classificationId: "c-talle",
+            classificationName: "Talle",
+            value: "M",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("no informa combinaciones cuando la única variante no lleva valores", () => {
+    const { commands, queries } = crearAplicaciones();
+    commands.create({
+      id: "p-1",
+      name: "Asado",
+      categoryId: "cat-1",
+      sku: "SKU-1",
+    });
+
+    expect(queries.missingCombinations("p-1")).toEqual([]);
+  });
+
+  it("ordena los atributos según las clasificaciones que declara la categoría", () => {
+    const { queries } = crearProductoDeGrilla(
+      [
+        ["o-azul", "o-s"],
+        ["o-negro", "o-m"],
+      ],
+      ["c-talle", "c-color"],
+    );
+
+    expect(queries.missingCombinations("p-1")).toEqual([
+      {
+        attributes: [
+          {
+            classificationId: "c-talle",
+            classificationName: "Talle",
+            value: "S",
+          },
+          {
+            classificationId: "c-color",
+            classificationName: "Color",
+            value: "Negro",
+          },
+        ],
+      },
+      {
+        attributes: [
+          {
+            classificationId: "c-talle",
+            classificationName: "Talle",
+            value: "M",
+          },
+          {
+            classificationId: "c-color",
+            classificationName: "Color",
+            value: "Azul",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("falla con código estable al buscar combinaciones faltantes de un producto inexistente", () => {
+    const { queries } = crearAplicaciones();
+
+    expect(() => queries.missingCombinations("p-9")).toThrow(
+      expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
     );
   });
 });

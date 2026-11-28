@@ -1,6 +1,7 @@
 import type Classification from "../../domain/classification/classification.js";
 import type ClassificationOption from "../../domain/classification/classificationOption.js";
 import type Product from "../../domain/product/product.js";
+import type ProductVariant from "../../domain/product/productVariant.js";
 import { attributeKey } from "../../domain/shared/attributeKey.js";
 
 /** Eje de la grilla ya resuelto: su clasificación y las opciones que puede tomar. */
@@ -34,6 +35,41 @@ export default class ProductRules {
     return product.variants.some((variant) =>
       variant.values.some(
         (value) => value.classificationId === classificationId,
+      ),
+    );
+  }
+
+  /** Opciones que las variantes usan en ese eje, sin repetir y en orden de aparición. */
+  static usedOptionIds(
+    product: Product,
+    classificationId: string,
+  ): readonly string[] {
+    const optionIds = new Set<string>();
+
+    for (const variant of product.variants) {
+      for (const value of variant.values) {
+        if (
+          value.classificationId === classificationId &&
+          value.optionId !== null
+        ) {
+          optionIds.add(value.optionId);
+        }
+      }
+    }
+
+    return [...optionIds];
+  }
+
+  /** Verdadero cuando la variante cubre la combinación: coinciden los ids de cada eje. */
+  static coversCombination(
+    variant: ProductVariant,
+    combination: readonly GridOption[],
+  ): boolean {
+    return combination.every(({ classificationId, option }) =>
+      variant.values.some(
+        (value) =>
+          value.classificationId === classificationId &&
+          value.optionId === option.id,
       ),
     );
   }

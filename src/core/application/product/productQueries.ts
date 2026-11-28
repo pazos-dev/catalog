@@ -1,6 +1,7 @@
 import type Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import type Classification from "../../domain/classification/classification.js";
+import type ClassificationOption from "../../domain/classification/classificationOption.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import type Product from "../../domain/product/product.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
@@ -12,12 +13,16 @@ import ClassificationGuard from "../classification/classificationGuard.js";
 import { UnknownClassificationOptionError } from "../classification/classificationErrors.js";
 import type {
   FlatProduct,
+  MissingVariantCombination,
   ProductAttribute,
   ProductDescription,
   ProductVariantDescription,
 } from "./dto/productDtos.js";
 import ProductGuard from "./productGuard.js";
-import ProductRules from "./productRules.js";
+import ProductRules, {
+  type GridAxis,
+  type GridOption,
+} from "./productRules.js";
 
 /** Resuelve una clasificación por id: la aplicación decide de dónde sale. */
 type ClassificationResolver = (classificationId: string) => Classification;
@@ -28,6 +33,22 @@ type ProductProjection = {
   readonly category: Category;
   readonly attributes: readonly ProductAttribute[];
   readonly axes: readonly Classification[];
+};
+
+/** Opción declarada por la clasificación; falla si ya no la declara. */
+const declaredOption = (
+  classification: Classification,
+  optionId: string,
+): ClassificationOption => {
+  const option = classification.options.find(
+    (candidate) => candidate.id === optionId,
+  );
+
+  if (option === undefined) {
+    throw new UnknownClassificationOptionError(classification.id, optionId);
+  }
+
+  return option;
 };
 
 /**
@@ -48,15 +69,7 @@ const attributeValue = (
     return value.text;
   }
 
-  const option = classification.options.find(
-    (candidate) => candidate.id === optionId,
-  );
-
-  if (option === undefined) {
-    throw new UnknownClassificationOptionError(classification.id, optionId);
-  }
-
-  return option.name;
+  return declaredOption(classification, optionId).name;
 };
 
 /** Atributo de la clasificación con el valor que el producto o la variante lleva. */
@@ -67,6 +80,16 @@ const attribute = (
   classificationId: classification.id,
   classificationName: classification.name,
   value: attributeValue(classification, value),
+});
+
+/** Atributo de la clasificación con el nombre de la opción combinada. */
+const optionAttribute = (
+  classification: Classification,
+  option: ClassificationOption,
+): ProductAttribute => ({
+  classificationId: classification.id,
+  classificationName: classification.name,
+  value: option.name,
 });
 
 /** Atributo de una variante: el eje resuelto con el valor que esa variante lleva. */
@@ -177,6 +200,53 @@ const flatVariant = (
   ...attributeValues([...attributes, ...variantAttributes(axes, variant)]),
 });
 
+/** Ejes con las opciones que las variantes ya usan, en orden de aparición. */
+const usedAxes = (
+  axes: readonly Classification[],
+  product: Product,
+): readonly GridAxis[] =>
+  axes.map((classification) => ({
+    classificationId: classification.id,
+    options: ProductRules.usedOptionIds(product, classification.id).map(
+      (optionId) => declaredOption(classification, optionId),
+    ),
+  }));
+
+/** Atributos de la combinación, en el orden en que la categoría declara los ejes. */
+const combinationAttributes = (
+  axes: readonly Classification[],
+  combination: readonly GridOption[],
+): readonly ProductAttribute[] => {
+  const attributes: ProductAttribute[] = [];
+
+  for (const [index, gridOption] of combination.entries()) {
+    const classification = axes[index];
+
+    // La combinación trae una opción por eje, en el mismo orden.
+    if (classification !== undefined) {
+      attributes.push(optionAttribute(classification, gridOption.option));
+    }
+  }
+
+  return attributes;
+};
+
+/** Huecos de la grilla que el producto ya usa: combinaciones sin variante. */
+const missingGridCombinations = ({
+  product,
+  axes,
+}: ProductProjection): readonly MissingVariantCombination[] =>
+  ProductRules.gridCombinations(usedAxes(axes, product))
+    .filter(
+      (combination) =>
+        !product.variants.some((variant) =>
+          ProductRules.coversCombination(variant, combination),
+        ),
+    )
+    .map((combination) => ({
+      attributes: combinationAttributes(axes, combination),
+    }));
+
 /** Consultas del producto: no modifican el estado del agregado. */
 export default class ProductQueries {
   constructor(
@@ -207,6 +277,14 @@ export default class ProductQueries {
       projection,
       ProductGuard.existingVariant(projection.product, variantId),
     );
+  }
+
+  /**
+   * Combinaciones de la grilla que todavía no tienen variante; solo considera
+   * las opciones que el producto ya usa.
+   */
+  missingCombinations(productId: string): readonly MissingVariantCombination[] {
+    return missingGridCombinations(this.project(productId));
   }
 
   /** Resuelve producto, categoría y clasificaciones una sola vez. */

@@ -22,6 +22,7 @@ export type {
   CreateProductInput,
   FlatProduct,
   GenerateVariantsInput,
+  MissingVariantCombination,
   ProductAttribute,
   ProductDescription,
   ProductVariantDescription,
