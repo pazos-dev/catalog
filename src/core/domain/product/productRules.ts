@@ -1,6 +1,6 @@
 import type ProductVariant from "./productVariant.js";
 
-/** Predicados puros de las variantes: no mutan ni consultan nada. */
+/** Predicados puros del producto: no mutan ni consultan nada. */
 export default class ProductRules {
   /** Combina los ejes de la variante en una llave canónica y ordenada. */
   static axisCombination(variant: ProductVariant): string {

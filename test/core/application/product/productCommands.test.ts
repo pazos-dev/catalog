@@ -26,6 +26,10 @@ import {
   InvalidProductVariantError,
 } from "../../../../src/core/domain/product/productErrors.js";
 import ProductRepository from "../../../../src/core/domain/product/productRepository.js";
+import type {
+  ProductPage,
+  ProductQuery,
+} from "../../../../src/core/domain/product/productQuery.js";
 import ProductClassificationValue from "../../../../src/core/domain/product/productValue.js";
 import ProductVariant from "../../../../src/core/domain/product/productVariant.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
@@ -457,6 +461,10 @@ describe("ProductCommands", () => {
 
     override findAll(): readonly Product[] {
       return this._repository.findAll();
+    }
+
+    override search(query: ProductQuery): ProductPage {
+      return this._repository.search(query);
     }
 
     override save(product: Product): void {

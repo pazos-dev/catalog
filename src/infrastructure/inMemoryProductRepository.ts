@@ -1,5 +1,10 @@
 import type Product from "../core/domain/product/product.js";
+import type {
+  ProductPage,
+  ProductQuery,
+} from "../core/domain/product/productQuery.js";
 import ProductRepository from "../core/domain/product/productRepository.js";
+import ProductFilterRules from "../core/domain/product/productFilterRules.js";
 
 /** Guarda los productos en memoria. */
 export default class InMemoryProductRepository extends ProductRepository {
@@ -11,6 +16,23 @@ export default class InMemoryProductRepository extends ProductRepository {
 
   override findAll(): readonly Product[] {
     return [...this._items.values()];
+  }
+
+  override search(query: ProductQuery): ProductPage {
+    const matching = this.findAll().filter((product) =>
+      ProductFilterRules.matchesFilter(product, query.filter),
+    );
+    const ordered = [...matching].sort((uno, otro) =>
+      ProductFilterRules.compare(uno, otro, query.sort),
+    );
+
+    return {
+      items: ordered.slice(
+        query.page.offset,
+        query.page.offset + query.page.limit,
+      ),
+      total: matching.length,
+    };
   }
 
   override save(product: Product): void {
