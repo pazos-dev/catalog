@@ -252,3 +252,16 @@ describe("InMemoryProductRepository.search por fecha de creación", () => {
     expect(ids(pagina.items)).toEqual(["p-1", "p-3", "p-2"]);
   });
 });
+
+describe("InMemoryProductRepository.countByCategory", () => {
+  it("cuenta los productos de cada categoría", () => {
+    expect(catalogar().countByCategory()).toEqual([
+      { categoryId: "cat-cel", total: 2 },
+      { categoryId: "cat-comp", total: 1 },
+    ]);
+  });
+
+  it("devuelve la lista vacía cuando no hay productos", () => {
+    expect(new InMemoryProductRepository().countByCategory()).toEqual([]);
+  });
+});

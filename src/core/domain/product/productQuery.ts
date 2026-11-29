@@ -42,6 +42,12 @@ export type ProductQuery = {
   readonly page: ProductWindow;
 };
 
+/** Productos de una categoría, para un panel de conteos. */
+export type ProductCategoryCount = {
+  readonly categoryId: string;
+  readonly total: number;
+};
+
 /** Página de productos: el total sale del mismo filtro que los ítems. */
 export type ProductPage = {
   readonly items: readonly Product[];

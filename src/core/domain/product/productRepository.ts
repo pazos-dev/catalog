@@ -1,5 +1,9 @@
 import type Product from "./product.js";
-import type { ProductPage, ProductQuery } from "./productQuery.js";
+import type {
+  ProductCategoryCount,
+  ProductPage,
+  ProductQuery,
+} from "./productQuery.js";
 
 /** Puerto de persistencia de productos. Las lecturas devuelven solo productos vivos. */
 export default abstract class ProductRepository {
@@ -40,6 +44,9 @@ export default abstract class ProductRepository {
     classificationId: string,
     optionIds: readonly string[],
   ): string | null;
+
+  /** Cuántos productos tiene cada categoría, ordenado por id de categoría. */
+  abstract countByCategory(): readonly ProductCategoryCount[];
 
   abstract save(product: Product): void;
 

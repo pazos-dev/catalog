@@ -53,7 +53,9 @@ const page = engine.productQueries.search({
   whole product.
 
 `describe`, `flatten`, `flattenVariant` and `missingCombinations` read one
-product by id.
+product by id. `countByCategory()` reports how many products each category has,
+and `missingVariantCount()` counts the grid combinations still missing across the
+whole catalog, walking it page by page instead of loading it at once.
 
 Categories and classifications are listed with `categories.search({ text, page })`
 and `classifications.search({ text, page })`, and the options of one

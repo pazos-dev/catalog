@@ -6,6 +6,7 @@ import type ClassificationRepository from "../../domain/classification/classific
 import type Product from "../../domain/product/product.js";
 import ProductFilterRules from "../../domain/product/productFilterRules.js";
 import type {
+  ProductCategoryCount,
   ProductQuery,
   ProductValueFilter,
 } from "../../domain/product/productQuery.js";
@@ -293,6 +294,9 @@ const missingGridCombinations = ({
       attributes: combinationAttributes(axes, combination),
     }));
 
+/** Cuántos productos se piden por vuelta al recorrer el catálogo completo. */
+const CATALOG_PAGE_LIMIT = 100;
+
 /** Compone la consulta del puerto con los valores por defecto de la página. */
 const queryOf = (input: SearchProductsInput): ProductQuery => {
   const sort = input.sort ?? ProductQueryRules.defaultSort;
@@ -316,6 +320,44 @@ export default class ProductQueries {
 
   find(id: string): Product | null {
     return this._products.findById(id);
+  }
+
+  /** Cuántos productos tiene cada categoría, ordenado por id de categoría. */
+  countByCategory(): readonly ProductCategoryCount[] {
+    return this._products.countByCategory();
+  }
+
+  /**
+   * Combinaciones de la grilla que faltan en todo el catálogo. Recorre el
+   * catálogo página por página: nunca lo materializa entero.
+   */
+  missingVariantCount(): number {
+    const projection = this.pageProjection();
+    let total = 0;
+    let offset = 0;
+
+    for (;;) {
+      const page = this._products.search({
+        sort: { field: "id", direction: "asc" },
+        page: { offset, limit: CATALOG_PAGE_LIMIT },
+      });
+
+      for (const product of page.items) {
+        total += missingGridCombinations(
+          projectProduct(
+            product,
+            projection.category(product.categoryId),
+            projection.resolve,
+          ),
+        ).length;
+      }
+
+      if (page.items.length < CATALOG_PAGE_LIMIT) {
+        return total;
+      }
+
+      offset += page.items.length;
+    }
   }
 
   /**

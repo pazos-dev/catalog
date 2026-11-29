@@ -1,5 +1,6 @@
 import type Product from "../core/domain/product/product.js";
 import type {
+  ProductCategoryCount,
   ProductPage,
   ProductQuery,
 } from "../core/domain/product/productQuery.js";
@@ -83,6 +84,24 @@ export default class InMemoryProductRepository extends ProductRepository {
     }
 
     return null;
+  }
+
+  override countByCategory(): readonly ProductCategoryCount[] {
+    const counts = new Map<string, number>();
+
+    for (const product of this._items.values()) {
+      counts.set(product.categoryId, (counts.get(product.categoryId) ?? 0) + 1);
+    }
+
+    return [...counts.entries()]
+      .map(([categoryId, total]) => ({ categoryId, total }))
+      .sort((uno, otro) =>
+        uno.categoryId < otro.categoryId
+          ? -1
+          : uno.categoryId > otro.categoryId
+            ? 1
+            : 0,
+      );
   }
 
   override save(product: Product): void {

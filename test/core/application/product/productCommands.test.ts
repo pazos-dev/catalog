@@ -28,6 +28,7 @@ import {
 } from "../../../../src/core/domain/product/productErrors.js";
 import ProductRepository from "../../../../src/core/domain/product/productRepository.js";
 import type {
+  ProductCategoryCount,
   ProductPage,
   ProductQuery,
 } from "../../../../src/core/domain/product/productQuery.js";
@@ -470,6 +471,10 @@ describe("ProductCommands", () => {
 
     override findOwnersOfSkus(skus: readonly string[]): readonly Product[] {
       return this._repository.findOwnersOfSkus(skus);
+    }
+
+    override countByCategory(): readonly ProductCategoryCount[] {
+      return this._repository.countByCategory();
     }
 
     override existsUsingCategory(categoryId: string): boolean {

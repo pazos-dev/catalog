@@ -623,3 +623,41 @@ describe("ProductQueries.search", () => {
     ).toThrow(ProductQueryFilterError);
   });
 });
+
+describe("ProductQueries.countByCategory", () => {
+  it("cuenta los productos por categoría", () => {
+    const { queries } = crearProductoConEjes();
+
+    expect(queries.countByCategory()).toEqual([
+      { categoryId: "cat-cel", total: 1 },
+    ]);
+  });
+});
+
+describe("ProductQueries.missingVariantCount", () => {
+  it("cuenta las combinaciones que faltan en el catálogo", () => {
+    const { queries } = crearProductoDeGrilla([
+      ["o-negro", "o-s"],
+      ["o-azul", "o-m"],
+    ]);
+
+    expect(queries.missingCombinations("p-1")).toHaveLength(2);
+    expect(queries.missingVariantCount()).toBe(2);
+  });
+
+  it("no cuenta nada cuando la grilla está completa", () => {
+    const { queries } = crearProductoDeGrilla([
+      ["o-negro", "o-s"],
+      ["o-negro", "o-m"],
+    ]);
+
+    expect(queries.missingVariantCount()).toBe(0);
+  });
+
+  it("no cuenta nada en un catálogo sin productos", () => {
+    const { queries } = crearAplicaciones();
+
+    expect(queries.missingVariantCount()).toBe(0);
+    expect(queries.countByCategory()).toEqual([]);
+  });
+});
