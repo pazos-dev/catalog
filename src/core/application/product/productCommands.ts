@@ -12,6 +12,7 @@ import type {
   GenerateVariantsInput,
   UpdateProductInput,
   UpdateVariantInput,
+  VariantAxisInput,
 } from "./dto/productDtos.js";
 import ProductGuard from "./productGuard.js";
 import ProductRules from "./productRules.js";
@@ -185,6 +186,93 @@ export default class ProductCommands {
       product.categoryId,
       product.values,
       variants,
+      product.createdAt,
+      new Date().toISOString(),
+    );
+
+    ProductGuard.validUnchanged(
+      this._products.saveIfUnchanged(product, next),
+      product.id,
+    );
+
+    return next;
+  }
+
+  /**
+   * Extiende la grilla de un eje que el producto ya usa: suma las opciones que
+   * falten y crea una variante por cada combinación nueva, con el id y el sku
+   * derivados igual que en `generateVariants`. Repetir la llamada no agrega nada.
+   */
+  expandGrid(
+    productId: string,
+    { classificationId, optionIds }: VariantAxisInput,
+  ): Product {
+    const product = ProductGuard.existing(this._products, productId);
+    const category = CategoryGuard.existing(
+      this._categories,
+      product.categoryId,
+    );
+
+    ProductGuard.validUsedAxis(product, classificationId);
+
+    const classification = ProductGuard.gridClassification(
+      category,
+      this._classifications,
+      { classificationId, optionIds },
+    );
+    const used = new Set(ProductRules.usedOptionIds(product, classificationId));
+    const added = optionIds.filter((optionId) => !used.has(optionId));
+
+    // Sin opciones nuevas no hay nada que escribir: el producto no se toca.
+    if (added.length === 0) {
+      return product;
+    }
+
+    const axes = ProductGuard.usedGridAxes(product, this._classifications, {
+      classificationId,
+      classification,
+      optionIds: added,
+    });
+    const baseSku = ProductRules.gridBaseSku(product);
+    const existing = new Set(product.variants.map((variant) => variant.id));
+
+    const variants = ProductRules.gridCombinations(axes).flatMap(
+      (combination) => {
+        const options = combination.map((gridOption) => gridOption.option);
+        const id = ProductRules.variantId(product.id, options);
+
+        if (existing.has(id)) {
+          return [];
+        }
+
+        return [
+          new ProductVariant(
+            id,
+            ProductRules.variantSku(baseSku, options),
+            combination.map((gridOption) =>
+              ProductClassificationValue.fromOption(
+                gridOption.classificationId,
+                gridOption.option.id,
+              ),
+            ),
+          ),
+        ];
+      },
+    );
+
+    // Todo el lote de skus nuevos se resuelve en una sola lectura.
+    ProductGuard.validUnusedSkus(
+      this._products,
+      variants.map((variant) => variant.sku),
+      product.id,
+    );
+
+    const next = new Product(
+      product.id,
+      product.name,
+      product.categoryId,
+      product.values,
+      [...product.variants, ...variants],
       product.createdAt,
       new Date().toISOString(),
     );

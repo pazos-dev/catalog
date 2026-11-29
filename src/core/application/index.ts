@@ -61,6 +61,7 @@ export {
 export {
   ConcurrentProductModificationError,
   ProductGridAxisEmptyError,
+  ProductGridAxisNotUsedError,
   ProductGridEmptyError,
   ProductGridNotApplicableError,
   ProductNotFoundError,

@@ -50,6 +50,20 @@ export class ProductGridEmptyError extends ApplicationError {
   }
 }
 
+/** El eje no lo usan las variantes: la grilla suma opciones, nunca ejes. */
+export class ProductGridAxisNotUsedError extends ApplicationError {
+  readonly code = "PRODUCT_GRID_AXIS_NOT_USED";
+
+  constructor(
+    readonly productId: string,
+    readonly classificationId: string,
+  ) {
+    super(
+      `La grilla del producto ${productId} no usa el eje ${classificationId}`,
+    );
+  }
+}
+
 /** El sku ya lo lleva una variante de otro producto del catálogo. */
 export class SkuInUseError extends ApplicationError {
   readonly code = "SKU_IN_USE";

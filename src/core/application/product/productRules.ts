@@ -112,4 +112,16 @@ export default class ProductRules {
   ): string {
     return `${productId}:${options.map((option) => option.id).join("+")}`;
   }
+
+  /**
+   * Sku semilla de la grilla: el de sus variantes sin las llaves de los ejes. Las
+   * llaves no llevan guiones, así que contar desde el final es exacto.
+   */
+  static gridBaseSku(product: Product): string {
+    const [reference] = product.variants;
+    const segments = reference?.sku.split("-") ?? [];
+    const axes = reference?.values.length ?? 0;
+
+    return segments.slice(0, segments.length - axes).join("-");
+  }
 }

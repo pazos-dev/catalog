@@ -1,5 +1,6 @@
 import type Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
+import type Classification from "../../domain/classification/classification.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import { InvalidProductValueError } from "../../domain/product/productErrors.js";
 import type Product from "../../domain/product/product.js";
@@ -14,6 +15,7 @@ import type { VariantAxisInput } from "./dto/productDtos.js";
 import {
   ConcurrentProductModificationError,
   ProductGridAxisEmptyError,
+  ProductGridAxisNotUsedError,
   ProductGridEmptyError,
   ProductGridNotApplicableError,
   ProductNotFoundError,
@@ -121,8 +123,29 @@ export default class ProductGuard {
   static validGridAxis(
     category: Category,
     classifications: ClassificationRepository,
-    { classificationId, optionIds }: VariantAxisInput,
+    axis: VariantAxisInput,
   ): GridAxis {
+    const classification = ProductGuard.gridClassification(
+      category,
+      classifications,
+      axis,
+    );
+
+    return {
+      classificationId: classification.id,
+      options: ProductRules.declaredOptions(classification, axis.optionIds),
+    };
+  }
+
+  /**
+   * Resuelve la clasificación de un eje: la categoría tiene que declararla y las
+   * opciones pedidas tienen que existir. La clasificación se lee una sola vez.
+   */
+  static gridClassification(
+    category: Category,
+    classifications: ClassificationRepository,
+    { classificationId, optionIds }: VariantAxisInput,
+  ): Classification {
     if (optionIds.length === 0) {
       throw new ProductGridAxisEmptyError(classificationId);
     }
@@ -139,10 +162,50 @@ export default class ProductGuard {
       ClassificationGuard.validOption(classification, optionId);
     }
 
-    return {
-      classificationId,
-      options: ProductRules.declaredOptions(classification, optionIds),
-    };
+    return classification;
+  }
+
+  /**
+   * Ejes que el producto ya usa, en el orden de sus variantes, con las opciones
+   * usadas más las que se agreguen al eje extendido. La clasificación de ese eje
+   * llega resuelta para no leerla dos veces; las demás se leen una sola vez.
+   */
+  static usedGridAxes(
+    product: Product,
+    classifications: ClassificationRepository,
+    expanded: {
+      readonly classificationId: string;
+      readonly classification: Classification;
+      readonly optionIds: readonly string[];
+    },
+  ): readonly GridAxis[] {
+    const [reference] = product.variants;
+    const axes = (reference?.values ?? []).map((value) => {
+      const isExpanded = value.classificationId === expanded.classificationId;
+      const classification = isExpanded
+        ? expanded.classification
+        : ClassificationGuard.existing(classifications, value.classificationId);
+      const optionIds = [
+        ...ProductRules.usedOptionIds(product, value.classificationId),
+        ...(isExpanded ? expanded.optionIds : []),
+      ];
+
+      return {
+        classificationId: classification.id,
+        options: ProductRules.declaredOptions(classification, optionIds),
+      };
+    });
+
+    ProductGuard.validGridAxes(product.id, axes);
+
+    return axes;
+  }
+
+  /** Exige que el producto use el eje: la grilla suma opciones, nunca ejes. */
+  static validUsedAxis(product: Product, classificationId: string): void {
+    if (!ProductRules.isAxis(product, classificationId)) {
+      throw new ProductGridAxisNotUsedError(product.id, classificationId);
+    }
   }
 
   /**

@@ -13,6 +13,7 @@ import ProductQueries from "../../../../src/core/application/product/productQuer
 import {
   ConcurrentProductModificationError,
   ProductGridAxisEmptyError,
+  ProductGridAxisNotUsedError,
   ProductGridNotApplicableError,
   ProductNotFoundError,
   ProductVariantNotFoundError,
@@ -1959,5 +1960,244 @@ describe("ProductCommands y la fecha de creación", () => {
     expect(Date.parse(actualizado.updatedAt)).toBeGreaterThan(
       Date.parse("2024-01-15T10:00:00.000Z"),
     );
+  });
+});
+
+/**
+ * Grilla de dos ejes ya generada: color (dos de sus tres opciones) por memoria
+ * (dos de sus tres opciones). La marca queda como valor del producto.
+ */
+const crearGrilla = (
+  productRepository: InMemoryProductRepository = new InMemoryProductRepository(),
+  classificationRepository: InMemoryClassificationRepository = new InMemoryClassificationRepository(),
+) => {
+  const categoryRepository = new InMemoryCategoryRepository();
+  const classifications = new ClassificationApplication(
+    classificationRepository,
+    categoryRepository,
+    productRepository,
+  );
+  const categories = new CategoryApplication(
+    categoryRepository,
+    classificationRepository,
+    productRepository,
+  );
+
+  classifications.create({
+    id: "c-color",
+    name: "Color",
+    options: [
+      { id: "o-negro", name: "Negro" },
+      { id: "o-blanco", name: "Blanco" },
+      { id: "o-verde", name: "Verde" },
+    ],
+  });
+  classifications.create({
+    id: "c-memoria",
+    name: "Memoria",
+    options: [
+      { id: "o-128", name: "128" },
+      { id: "o-256", name: "256" },
+      { id: "o-512", name: "512" },
+    ],
+  });
+  classifications.create({ id: "c-marca", name: "Marca" });
+  categories.create({
+    id: "cat-cel",
+    name: "Celulares",
+    classificationFieldIds: ["c-color", "c-memoria", "c-marca"],
+  });
+
+  const commands = new ProductCommands(
+    categoryRepository,
+    classificationRepository,
+    productRepository,
+  );
+
+  commands.create({
+    id: "p-1",
+    name: "iPhone 14",
+    categoryId: "cat-cel",
+    sku: "IPH14",
+    values: [ProductClassificationValue.fromText("c-marca", "Apple")],
+  });
+
+  commands.generateVariants("p-1", {
+    axes: [
+      { classificationId: "c-color", optionIds: ["o-negro", "o-blanco"] },
+      { classificationId: "c-memoria", optionIds: ["o-128", "o-256"] },
+    ],
+  });
+
+  return { commands, productRepository, classificationRepository };
+};
+
+describe("ProductCommands.expandGrid", () => {
+  it("agrega sólo las combinaciones que faltan cuando el eje suma una opción", () => {
+    const { commands, productRepository } = crearGrilla();
+
+    const product = commands.expandGrid("p-1", {
+      classificationId: "c-color",
+      optionIds: ["o-verde"],
+    });
+
+    expect(product.variants.map((variant) => variant.sku)).toEqual([
+      "IPH14-NEGRO-128",
+      "IPH14-NEGRO-256",
+      "IPH14-BLANCO-128",
+      "IPH14-BLANCO-256",
+      "IPH14-VERDE-128",
+      "IPH14-VERDE-256",
+    ]);
+    expect(product.variants.map((variant) => variant.id)).toEqual([
+      "p-1:o-negro+o-128",
+      "p-1:o-negro+o-256",
+      "p-1:o-blanco+o-128",
+      "p-1:o-blanco+o-256",
+      "p-1:o-verde+o-128",
+      "p-1:o-verde+o-256",
+    ]);
+    expect(productRepository.findById("p-1")).toBe(product);
+  });
+
+  it("agrega las combinaciones nuevas de memoria y conserva los demás ejes", () => {
+    const { commands } = crearGrilla();
+
+    const product = commands.expandGrid("p-1", {
+      classificationId: "c-memoria",
+      optionIds: ["o-512"],
+    });
+    const agregada = product.variants.find(
+      (variant) => variant.sku === "IPH14-BLANCO-512",
+    );
+
+    expect(product.variants).toHaveLength(6);
+    expect(
+      agregada?.values.map((value) => [value.classificationId, value.optionId]),
+    ).toEqual([
+      ["c-color", "o-blanco"],
+      ["c-memoria", "o-512"],
+    ]);
+    expect(product.variants.map((variant) => variant.sku).slice(0, 4)).toEqual([
+      "IPH14-NEGRO-128",
+      "IPH14-NEGRO-256",
+      "IPH14-BLANCO-128",
+      "IPH14-BLANCO-256",
+    ]);
+  });
+
+  it("no toca el producto cuando las opciones ya están en la grilla", () => {
+    const { commands, productRepository } = crearGrilla();
+    const original = productRepository.findById("p-1");
+
+    const product = commands.expandGrid("p-1", {
+      classificationId: "c-color",
+      optionIds: ["o-negro", "o-blanco"],
+    });
+
+    expect(product).toBe(original);
+    expect(productRepository.findById("p-1")).toBe(original);
+  });
+
+  it("rechaza un eje que el producto no usa", () => {
+    const { commands, productRepository } = crearGrilla();
+    const original = productRepository.findById("p-1");
+
+    const expandir = () =>
+      commands.expandGrid("p-1", {
+        classificationId: "c-marca",
+        optionIds: ["o-apple"],
+      });
+
+    expect(expandir).toThrow(ProductGridAxisNotUsedError);
+    expect(expandir).toThrow(
+      expect.objectContaining({
+        code: "PRODUCT_GRID_AXIS_NOT_USED",
+        productId: "p-1",
+        classificationId: "c-marca",
+      }),
+    );
+    expect(productRepository.findById("p-1")).toBe(original);
+  });
+
+  it("falla con código PRODUCT_NOT_FOUND cuando el producto no existe", () => {
+    const { commands } = crearGrilla();
+    const expandir = () =>
+      commands.expandGrid("p-9", {
+        classificationId: "c-color",
+        optionIds: ["o-verde"],
+      });
+
+    expect(expandir).toThrow(ProductNotFoundError);
+    expect(expandir).toThrow(
+      expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
+    );
+  });
+
+  it("rechaza una opción que la clasificación no declara", () => {
+    const { commands } = crearGrilla();
+
+    expect(() =>
+      commands.expandGrid("p-1", {
+        classificationId: "c-color",
+        optionIds: ["o-rosa"],
+      }),
+    ).toThrow(UnknownClassificationOptionError);
+  });
+});
+
+describe("ProductCommands.expandGrid lee una sola vez", () => {
+  /** Cuenta las lecturas de skus que pide cada operación. */
+  class RepositorioQueCuenta extends InMemoryProductRepository {
+    lecturas = 0;
+
+    override findOwnersOfSkus(skus: readonly string[]): readonly Product[] {
+      this.lecturas += 1;
+
+      return super.findOwnersOfSkus(skus);
+    }
+  }
+
+  /** Cuenta las lecturas de clasificaciones que pide cada operación. */
+  class ClasificacionesQueCuentan extends InMemoryClassificationRepository {
+    lecturas = 0;
+
+    override findById(id: string): Classification | null {
+      this.lecturas += 1;
+
+      return super.findById(id);
+    }
+  }
+
+  it("resuelve los skus nuevos en una sola lectura", () => {
+    const productRepository = new RepositorioQueCuenta();
+    const { commands } = crearGrilla(
+      productRepository,
+      new ClasificacionesQueCuentan(),
+    );
+    const antes = productRepository.lecturas;
+
+    commands.expandGrid("p-1", {
+      classificationId: "c-color",
+      optionIds: ["o-verde"],
+    });
+
+    expect(productRepository.lecturas - antes).toBe(1);
+  });
+
+  it("resuelve cada clasificación de la grilla una sola vez", () => {
+    const classificationRepository = new ClasificacionesQueCuentan();
+    const { commands } = crearGrilla(
+      new InMemoryProductRepository(),
+      classificationRepository,
+    );
+    const antes = classificationRepository.lecturas;
+
+    commands.expandGrid("p-1", {
+      classificationId: "c-color",
+      optionIds: ["o-verde"],
+    });
+
+    expect(classificationRepository.lecturas - antes).toBe(2);
   });
 });

@@ -55,7 +55,9 @@ const page = engine.productQueries.search({
 `describe`, `flatten`, `flattenVariant` and `missingCombinations` read one
 product by id. `countByCategory()` reports how many products each category has,
 and `missingVariantCount()` counts the grid combinations still missing across the
-whole catalog, walking it page by page instead of loading it at once.
+whole catalog, walking it page by page instead of loading it at once. A hole is
+measured against the options the product already uses: an option that no variant
+carries is not a hole until some variant carries another option of that axis.
 
 Categories and classifications are listed with `categories.search({ text, page })`
 and `classifications.search({ text, page })`, and the options of one
@@ -71,6 +73,22 @@ updates variants, updates and removes products. Every write re-runs the
 invariants and writes with `saveIfUnchanged` / `removeIfUnchanged`, so a
 concurrent write fails with `PRODUCT_CONCURRENT_MODIFICATION` instead of losing
 data. `categories` and `classifications` expose their own commands and reads.
+
+`generateVariants` replaces the base variant with the cartesian grid of the axes.
+`expandGrid` extends one axis the product already uses — adding a new option to a
+classification, for example — and creates only the combinations that are still
+missing, deriving each id and sku exactly as `generateVariants` does:
+
+```ts
+engine.productCommands.expandGrid(productId, {
+  classificationId: "c-color",
+  optionIds: ["o-verde"],
+});
+```
+
+The grid grows by option, never by axis: `PRODUCT_GRID_AXIS_NOT_USED` refuses an
+axis that no variant covers, because every variant of a product must cover the
+same axes.
 
 ## Scripts
 
