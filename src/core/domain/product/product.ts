@@ -15,9 +15,12 @@ export default class Product {
     readonly variants: readonly ProductVariant[],
     /** Instante de creación en ISO-8601; una actualización conserva el original. */
     readonly createdAt: string = new Date().toISOString(),
+    /** Instante de la última escritura en ISO-8601. */
+    readonly updatedAt: string = createdAt,
   ) {
     ProductGuard.validId(id);
     ProductGuard.validCreatedAt(createdAt);
+    ProductGuard.validUpdatedAt(updatedAt);
     ProductGuard.validName(name);
     ProductGuard.validCategoryId(categoryId);
     ProductGuard.validVariants(variants);

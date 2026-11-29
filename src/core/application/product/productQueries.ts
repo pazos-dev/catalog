@@ -146,6 +146,7 @@ const flatFields = (product: Product, category: Category) => ({
   name: product.name,
   category: category.name,
   createdAt: product.createdAt,
+  updatedAt: product.updatedAt,
 });
 
 /** Resuelve atributos y ejes del producto en el orden que la categoría declara. */
@@ -196,6 +197,7 @@ const productDescription = ({
     attributes: variantAttributes(axes, variant),
   })),
   createdAt: product.createdAt,
+  updatedAt: product.updatedAt,
 });
 
 /**

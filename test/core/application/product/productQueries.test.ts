@@ -85,6 +85,7 @@ describe("ProductQueries", () => {
       name: "Asado",
       categoryId: "cat-1",
       createdAt: expect.any(String),
+      updatedAt: expect.any(String),
       attributes: [
         {
           classificationId: "c1",
@@ -181,6 +182,7 @@ describe("ProductQueries", () => {
       name: "display Iphon13",
       category: "pantalla",
       createdAt: expect.any(String),
+      updatedAt: expect.any(String),
       marca: "Apple",
       pesoNeto: null,
     });
@@ -209,6 +211,7 @@ describe("ProductQueries", () => {
       name: "display Iphon13",
       category: "pantalla",
       createdAt: expect.any(String),
+      updatedAt: expect.any(String),
       tamano: "6.1 pulgadas",
     });
   });
@@ -265,6 +268,7 @@ describe("ProductQueries", () => {
       name: "iPhone 14",
       categoryId: "cat-cel",
       createdAt: expect.any(String),
+      updatedAt: expect.any(String),
       attributes: [
         {
           classificationId: "c-color",
@@ -312,6 +316,7 @@ describe("ProductQueries", () => {
       name: "iPhone 14",
       category: "Celulares",
       createdAt: expect.any(String),
+      updatedAt: expect.any(String),
       sku: "IPH14-AZUL",
       marca: "Apple",
       color: "Azul",

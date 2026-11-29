@@ -93,6 +93,7 @@ export default class ProductCommands {
       product.values,
       [...product.variants, variant],
       product.createdAt,
+      new Date().toISOString(),
     );
 
     ProductGuard.validUnchanged(
@@ -185,6 +186,7 @@ export default class ProductCommands {
       product.values,
       variants,
       product.createdAt,
+      new Date().toISOString(),
     );
 
     ProductGuard.validUnchanged(
@@ -217,6 +219,7 @@ export default class ProductCommands {
       nextValues,
       product.variants,
       product.createdAt,
+      new Date().toISOString(),
     );
 
     ProductGuard.validUnchanged(
@@ -261,6 +264,7 @@ export default class ProductCommands {
         candidate === current ? variant : candidate,
       ),
       product.createdAt,
+      new Date().toISOString(),
     );
 
     ProductGuard.validUnchanged(
@@ -282,6 +286,7 @@ export default class ProductCommands {
       product.values,
       product.variants.filter((candidate) => candidate !== variant),
       product.createdAt,
+      new Date().toISOString(),
     );
 
     ProductGuard.validUnchanged(

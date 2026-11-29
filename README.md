@@ -43,11 +43,11 @@ const page = engine.productQueries.search({
 - `attributes` filters the values that describe the product and `axisValues`
   filters axis values: a product enters when some variant matches every axis
   filter;
-- order is `name`, `id` or `createdAt`, always tie-broken by `id` so pages stay
-  stable;
+- order is `name`, `id`, `createdAt` or `updatedAt`, always tie-broken by `id` so
+  pages stay stable;
   `limit` is 20 by default and never above 100;
-- every product carries its `createdAt` instant in ISO-8601; an update keeps the
-  original one;
+- every product carries `createdAt` and `updatedAt` in ISO-8601; an update keeps
+  the creation instant and moves the modification one;
 - `pruneVariants` keeps only the variants that match the axis filters, and keeps
   them all when there are no axis filters. `describe(id)` always returns the
   whole product.

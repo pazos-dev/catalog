@@ -135,6 +135,10 @@ export default class ProductFilterRules {
       return foldText(product.name);
     }
 
-    return sort.field === "createdAt" ? product.createdAt : product.id;
+    if (sort.field === "createdAt") {
+      return product.createdAt;
+    }
+
+    return sort.field === "updatedAt" ? product.updatedAt : product.id;
   }
 }

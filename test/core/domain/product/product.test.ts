@@ -293,3 +293,33 @@ describe("Product.createdAt", () => {
     ).toThrow(InvalidProductError);
   });
 });
+
+describe("Product.updatedAt", () => {
+  it("arranca igual a la fecha de creación", () => {
+    const product = new Product(
+      "p-1",
+      "Asado",
+      "cat-1",
+      [],
+      base(),
+      "2024-01-15T10:00:00.000Z",
+    );
+
+    expect(product.updatedAt).toBe("2024-01-15T10:00:00.000Z");
+  });
+
+  it("rechaza una fecha de modificación que no es un instante", () => {
+    expect(
+      () =>
+        new Product(
+          "p-1",
+          "Asado",
+          "cat-1",
+          [],
+          base(),
+          "2024-01-15T10:00:00.000Z",
+          "ayer",
+        ),
+    ).toThrow(InvalidProductError);
+  });
+});

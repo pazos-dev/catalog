@@ -90,6 +90,8 @@ export type ProductDescription = {
   readonly variants: readonly ProductVariantDescription[];
   /** Instante de creación en ISO-8601. */
   readonly createdAt: string;
+  /** Instante de la última escritura en ISO-8601. */
+  readonly updatedAt: string;
 };
 
 /**
@@ -103,6 +105,8 @@ export type FlatProduct = {
   readonly category: string;
   /** Instante de creación en ISO-8601. */
   readonly createdAt: string;
+  /** Instante de la última escritura en ISO-8601. */
+  readonly updatedAt: string;
   readonly [attribute: string]: string | null;
 };
 

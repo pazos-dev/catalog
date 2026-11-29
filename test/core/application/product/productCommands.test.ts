@@ -1937,4 +1937,27 @@ describe("ProductCommands y la fecha de creación", () => {
     expect(actualizado.createdAt).toBe(creado.createdAt);
     expect(actualizado.name).toBe("Asado de tira");
   });
+
+  it("la escritura mueve la fecha de modificación", () => {
+    const { commands, productRepository } = crearAplicaciones();
+
+    productRepository.save(
+      new Product(
+        "p-viejo",
+        "Asado",
+        "cat-1",
+        [],
+        [new ProductVariant("p-viejo", "CAR-VIEJO")],
+        "2024-01-15T10:00:00.000Z",
+        "2024-01-15T10:00:00.000Z",
+      ),
+    );
+
+    const actualizado = commands.update("p-viejo", { name: "Asado de tira" });
+
+    expect(actualizado.createdAt).toBe("2024-01-15T10:00:00.000Z");
+    expect(Date.parse(actualizado.updatedAt)).toBeGreaterThan(
+      Date.parse("2024-01-15T10:00:00.000Z"),
+    );
+  });
 });

@@ -265,3 +265,38 @@ describe("InMemoryProductRepository.countByCategory", () => {
     expect(new InMemoryProductRepository().countByCategory()).toEqual([]);
   });
 });
+
+describe("InMemoryProductRepository.search por fecha de modificación", () => {
+  it("ordena por la última escritura, no por la creación", () => {
+    const repository = new InMemoryProductRepository();
+
+    repository.save(
+      new Product(
+        "p-1",
+        "Primero",
+        "cat-1",
+        [],
+        [new ProductVariant("p-1", "SKU-1")],
+        "2024-01-01T10:00:00.000Z",
+        "2024-03-01T10:00:00.000Z",
+      ),
+    );
+    repository.save(
+      new Product(
+        "p-2",
+        "Segundo",
+        "cat-1",
+        [],
+        [new ProductVariant("p-2", "SKU-2")],
+        "2024-02-01T10:00:00.000Z",
+        "2024-02-15T10:00:00.000Z",
+      ),
+    );
+
+    const pagina = repository.search(
+      consulta({ sort: { field: "updatedAt", direction: "asc" } }),
+    );
+
+    expect(ids(pagina.items)).toEqual(["p-2", "p-1"]);
+  });
+});

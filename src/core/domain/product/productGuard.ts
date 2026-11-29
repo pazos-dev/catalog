@@ -29,6 +29,14 @@ export default class ProductGuard {
     }
   }
 
+  static validUpdatedAt(updatedAt: string): void {
+    if (!ProductRules.validInstant(updatedAt)) {
+      throw new InvalidProductError(
+        `la fecha de modificación ${updatedAt} no es un instante válido`,
+      );
+    }
+  }
+
   static validCategoryId(categoryId: string): void {
     if (categoryId.trim() === "") {
       throw new InvalidProductError("la categoría no puede estar vacía");
