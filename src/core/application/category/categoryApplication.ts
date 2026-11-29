@@ -2,7 +2,6 @@ import Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
-import { foldText } from "../../domain/shared/foldText.js";
 import ClassificationGuard from "../classification/classificationGuard.js";
 import { newId } from "../shared/newId.js";
 import CategoryGuard from "./categoryGuard.js";
@@ -10,10 +9,17 @@ import CategoryQueryGuard from "./categoryQueryGuard.js";
 import CategoryQueryRules from "./categoryQueryRules.js";
 import type {
   CategoryList,
+  CategoryPageInput,
   CreateCategoryInput,
   SearchCategoriesInput,
   UpdateCategoryInput,
 } from "./dto/categoryDtos.js";
+
+/** Compone la ventana pedida con los valores por defecto. */
+const windowOf = (input: CategoryPageInput | undefined) => ({
+  offset: input?.offset ?? CategoryQueryRules.defaultOffset,
+  limit: input?.limit ?? CategoryQueryRules.defaultLimit,
+});
 
 /** Arma la lista con la ventana pedida. */
 const listed = <T>(
@@ -55,12 +61,13 @@ export default class CategoryApplication {
 
   /** Lista categorías por nombre, con el total del mismo filtro. */
   search(input: SearchCategoriesInput = {}): CategoryList {
-    const window = CategoryQueryGuard.window(input.page);
-    const needle = foldText(input.text ?? "");
+    const window = windowOf(input.page);
+    CategoryQueryGuard.validWindow(window);
+
     const matching = this._categories
       .findAll()
       .filter((category) =>
-        CategoryQueryRules.matchesText(category.name, needle),
+        CategoryQueryRules.matchesText(category.name, input.text ?? ""),
       )
       .sort(CategoryQueryRules.compareByName);
 

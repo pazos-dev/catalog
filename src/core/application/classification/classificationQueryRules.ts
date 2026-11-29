@@ -23,9 +23,11 @@ export default class ClassificationQueryRules {
     );
   }
 
-  /** Verdadero cuando el nombre contiene el texto ya plegado; vacío deja pasar todo. */
-  static matchesText(name: string, folded: string): boolean {
-    return folded === "" || foldText(name).includes(folded);
+  /** Verdadero cuando el nombre contiene el texto; vacío deja pasar todo. */
+  static matchesText(name: string, text: string): boolean {
+    const needle = foldText(text);
+
+    return needle === "" || foldText(name).includes(needle);
   }
 
   /** Orden por nombre plegado con desempate por id. */

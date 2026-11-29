@@ -1,8 +1,7 @@
-import type { CategoryPageInput } from "./dto/categoryDtos.js";
 import { CategoryQueryWindowError } from "./categoryErrors.js";
 import CategoryQueryRules from "./categoryQueryRules.js";
 
-/** Ventana de la lista ya resuelta con sus valores por defecto. */
+/** Ventana de una lista ya resuelta: cuántos elementos se salta y cuántos pide. */
 export type CategoryWindow = {
   readonly offset: number;
   readonly limit: number;
@@ -10,18 +9,13 @@ export type CategoryWindow = {
 
 /** Precondiciones de los listados de categorías. */
 export default class CategoryQueryGuard {
-  /** Resuelve la ventana pedida o falla si no es válida. */
-  static window(input: CategoryPageInput | undefined): CategoryWindow {
-    const offset = input?.offset ?? CategoryQueryRules.defaultOffset;
-    const limit = input?.limit ?? CategoryQueryRules.defaultLimit;
-
+  /** Exige una ventana válida para armar la lista. */
+  static validWindow(window: CategoryWindow): void {
     if (
-      !CategoryQueryRules.validOffset(offset) ||
-      !CategoryQueryRules.validLimit(limit)
+      !CategoryQueryRules.validOffset(window.offset) ||
+      !CategoryQueryRules.validLimit(window.limit)
     ) {
-      throw new CategoryQueryWindowError(offset, limit);
+      throw new CategoryQueryWindowError(window.offset, window.limit);
     }
-
-    return { offset, limit };
   }
 }

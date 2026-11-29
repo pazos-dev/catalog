@@ -1,8 +1,7 @@
-import type { ClassificationPageInput } from "./dto/classificationDtos.js";
 import { ClassificationQueryWindowError } from "./classificationErrors.js";
 import ClassificationQueryRules from "./classificationQueryRules.js";
 
-/** Ventana de la lista ya resuelta con sus valores por defecto. */
+/** Ventana de una lista ya resuelta: cuántos elementos se salta y cuántos pide. */
 export type ClassificationWindow = {
   readonly offset: number;
   readonly limit: number;
@@ -10,20 +9,13 @@ export type ClassificationWindow = {
 
 /** Precondiciones de los listados de clasificaciones. */
 export default class ClassificationQueryGuard {
-  /** Resuelve la ventana pedida o falla si no es válida. */
-  static window(
-    input: ClassificationPageInput | undefined,
-  ): ClassificationWindow {
-    const offset = input?.offset ?? ClassificationQueryRules.defaultOffset;
-    const limit = input?.limit ?? ClassificationQueryRules.defaultLimit;
-
+  /** Exige una ventana válida para armar la lista. */
+  static validWindow(window: ClassificationWindow): void {
     if (
-      !ClassificationQueryRules.validOffset(offset) ||
-      !ClassificationQueryRules.validLimit(limit)
+      !ClassificationQueryRules.validOffset(window.offset) ||
+      !ClassificationQueryRules.validLimit(window.limit)
     ) {
-      throw new ClassificationQueryWindowError(offset, limit);
+      throw new ClassificationQueryWindowError(window.offset, window.limit);
     }
-
-    return { offset, limit };
   }
 }

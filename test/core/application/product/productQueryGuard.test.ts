@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import type { SearchProductsInput } from "../../../../src/core/application/product/dto/productDtos.js";
 import {
   ProductQueryFilterError,
   ProductQueryLimitError,
@@ -8,125 +7,143 @@ import {
   ProductQuerySortError,
 } from "../../../../src/core/application/product/productErrors.js";
 import ProductQueryGuard from "../../../../src/core/application/product/productQueryGuard.js";
-import type { ProductSort } from "../../../../src/core/domain/product/productQuery.js";
+import type {
+  ProductFilter,
+  ProductQuery,
+  ProductSort,
+} from "../../../../src/core/domain/product/productQuery.js";
 
-describe("ProductQueryGuard.query", () => {
-  it("compone la primera página con el orden por defecto", () => {
-    const consulta = ProductQueryGuard.query({});
+/** Consulta completa; la composición con valores por defecto es de la aplicación. */
+const consulta = (
+  page: { offset: number; limit: number },
+  extra: { filter?: ProductFilter; sort?: ProductSort } = {},
+): ProductQuery => ({
+  sort: extra.sort ?? { field: "name", direction: "asc" },
+  page,
+  ...(extra.filter === undefined ? {} : { filter: extra.filter }),
+});
 
-    expect(consulta.page).toEqual({ offset: 0, limit: 20 });
-    expect(consulta.sort).toEqual({ field: "name", direction: "asc" });
-    expect(consulta.filter).toBeUndefined();
-  });
-
-  it("respeta el offset y el límite pedidos", () => {
-    const consulta = ProductQueryGuard.query({
-      page: { offset: 40, limit: 10 },
-    });
-
-    expect(consulta.page).toEqual({ offset: 40, limit: 10 });
-  });
-
-  it("conserva el filtro y el orden recibidos", () => {
-    const filter = {
-      categoryId: "cat-cel",
-      attributes: [{ classificationId: "c-marca", optionIds: ["o-apple"] }],
-    };
-
-    const consulta = ProductQueryGuard.query({
-      filter,
-      sort: { field: "id", direction: "desc" },
-    });
-
-    expect(consulta.filter).toEqual(filter);
-    expect(consulta.sort).toEqual({ field: "id", direction: "desc" });
+describe("ProductQueryGuard.validQuery", () => {
+  it("acepta la primera página con el orden por defecto", () => {
+    expect(() =>
+      ProductQueryGuard.validQuery(consulta({ offset: 0, limit: 20 })),
+    ).not.toThrow;
   });
 
   it("acepta el límite máximo", () => {
     expect(() =>
-      ProductQueryGuard.query({ page: { limit: 100 } }),
+      ProductQueryGuard.validQuery(consulta({ offset: 0, limit: 100 })),
+    ).not.toThrow();
+  });
+
+  it("acepta un filtro declarado con opciones", () => {
+    expect(() =>
+      ProductQueryGuard.validQuery(
+        consulta(
+          { offset: 0, limit: 20 },
+          {
+            filter: {
+              categoryId: "cat-cel",
+              attributes: [
+                { classificationId: "c-marca", optionIds: ["o-apple"] },
+              ],
+              axisValues: [{ classificationId: "c-color", text: "negro" }],
+            },
+          },
+        ),
+      ),
+    ).not.toThrow();
+  });
+
+  it("acepta un texto de búsqueda en blanco como ausencia de restricción", () => {
+    expect(() =>
+      ProductQueryGuard.validQuery(
+        consulta({ offset: 0, limit: 20 }, { filter: { text: "   " } }),
+      ),
     ).not.toThrow();
   });
 
   it("rechaza un offset negativo", () => {
-    expect(() => ProductQueryGuard.query({ page: { offset: -1 } })).toThrow(
-      ProductQueryOffsetError,
-    );
+    expect(() =>
+      ProductQueryGuard.validQuery(consulta({ offset: -1, limit: 20 })),
+    ).toThrow(ProductQueryOffsetError);
   });
 
   it("rechaza un offset no entero", () => {
-    expect(() => ProductQueryGuard.query({ page: { offset: 1.5 } })).toThrow(
-      ProductQueryOffsetError,
-    );
+    expect(() =>
+      ProductQueryGuard.validQuery(consulta({ offset: 1.5, limit: 20 })),
+    ).toThrow(ProductQueryOffsetError);
   });
 
   it("rechaza un límite cero", () => {
-    expect(() => ProductQueryGuard.query({ page: { limit: 0 } })).toThrow(
-      ProductQueryLimitError,
-    );
+    expect(() =>
+      ProductQueryGuard.validQuery(consulta({ offset: 0, limit: 0 })),
+    ).toThrow(ProductQueryLimitError);
   });
 
   it("rechaza un límite mayor al tope de la página", () => {
-    expect(() => ProductQueryGuard.query({ page: { limit: 101 } })).toThrow(
-      "El límite 101 de la página debe estar entre 1 y 100",
-    );
+    expect(() =>
+      ProductQueryGuard.validQuery(consulta({ offset: 0, limit: 101 })),
+    ).toThrow("El límite 101 de la página debe estar entre 1 y 100");
   });
 
   it("rechaza un campo de orden desconocido", () => {
-    const sort = { field: "sku", direction: "asc" } as unknown as ProductSort;
-
-    expect(() => ProductQueryGuard.query({ sort })).toThrow(
-      ProductQuerySortError,
-    );
+    expect(() =>
+      ProductQueryGuard.validQuery(
+        consulta(
+          { offset: 0, limit: 20 },
+          {
+            sort: { field: "sku", direction: "asc" } as unknown as ProductSort,
+          },
+        ),
+      ),
+    ).toThrow(ProductQuerySortError);
   });
 
   it("rechaza una dirección de orden desconocida", () => {
-    const sort = { field: "name", direction: "up" } as unknown as ProductSort;
-
-    expect(() => ProductQueryGuard.query({ sort })).toThrow(
-      ProductQuerySortError,
-    );
+    expect(() =>
+      ProductQueryGuard.validQuery(
+        consulta(
+          { offset: 0, limit: 20 },
+          {
+            sort: { field: "name", direction: "up" } as unknown as ProductSort,
+          },
+        ),
+      ),
+    ).toThrow(ProductQuerySortError);
   });
 
   it("rechaza un filtro de atributo sin opciones ni texto", () => {
     expect(() =>
-      ProductQueryGuard.query({
-        filter: { attributes: [{ classificationId: "c-marca" }] },
-      }),
+      ProductQueryGuard.validQuery(
+        consulta(
+          { offset: 0, limit: 20 },
+          { filter: { attributes: [{ classificationId: "c-marca" }] } },
+        ),
+      ),
     ).toThrow(ProductQueryFilterError);
   });
 
   it("rechaza un filtro con la clasificación vacía", () => {
     expect(() =>
-      ProductQueryGuard.query({
-        filter: {
-          axisValues: [{ classificationId: "  ", optionIds: ["o-x"] }],
-        },
-      }),
+      ProductQueryGuard.validQuery(
+        consulta(
+          { offset: 0, limit: 20 },
+          {
+            filter: {
+              axisValues: [{ classificationId: "  ", optionIds: ["o-x"] }],
+            },
+          },
+        ),
+      ),
     ).toThrow(ProductQueryFilterError);
   });
 
   it("rechaza un filtro con la categoría vacía", () => {
     expect(() =>
-      ProductQueryGuard.query({ filter: { categoryId: " " } }),
+      ProductQueryGuard.validQuery(
+        consulta({ offset: 0, limit: 20 }, { filter: { categoryId: " " } }),
+      ),
     ).toThrow(ProductQueryFilterError);
-  });
-
-  it("acepta un filtro de texto libre sin opciones", () => {
-    expect(() =>
-      ProductQueryGuard.query({
-        filter: {
-          attributes: [{ classificationId: "c-modelo", text: "Réflex" }],
-        },
-      }),
-    ).not.toThrow();
-  });
-
-  it("acepta un texto de búsqueda en blanco como ausencia de restricción", () => {
-    const consulta = ProductQueryGuard.query({
-      filter: { text: "   " },
-    } as SearchProductsInput);
-
-    expect(consulta.filter?.text).toBe("   ");
   });
 });

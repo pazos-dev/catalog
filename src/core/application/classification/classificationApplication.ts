@@ -3,7 +3,6 @@ import Classification from "../../domain/classification/classification.js";
 import ClassificationOption from "../../domain/classification/classificationOption.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
-import { foldText } from "../../domain/shared/foldText.js";
 import { newId } from "../shared/newId.js";
 import ClassificationGuard from "./classificationGuard.js";
 import ClassificationQueryGuard from "./classificationQueryGuard.js";
@@ -12,11 +11,18 @@ import type {
   ClassificationList,
   ClassificationOptionInput,
   ClassificationOptionList,
+  ClassificationPageInput,
   CreateClassificationInput,
   SearchClassificationOptionsInput,
   SearchClassificationsInput,
   UpdateClassificationInput,
 } from "./dto/classificationDtos.js";
+
+/** Compone la ventana pedida con los valores por defecto. */
+const windowOf = (input: ClassificationPageInput | undefined) => ({
+  offset: input?.offset ?? ClassificationQueryRules.defaultOffset,
+  limit: input?.limit ?? ClassificationQueryRules.defaultLimit,
+});
 
 /** Arma la lista con la ventana pedida. */
 const listed = <T>(
@@ -63,12 +69,16 @@ export default class ClassificationApplication {
 
   /** Lista clasificaciones por nombre, con el total del mismo filtro. */
   search(input: SearchClassificationsInput = {}): ClassificationList {
-    const window = ClassificationQueryGuard.window(input.page);
-    const needle = foldText(input.text ?? "");
+    const window = windowOf(input.page);
+    ClassificationQueryGuard.validWindow(window);
+
     const matching = this._classifications
       .findAll()
       .filter((classification) =>
-        ClassificationQueryRules.matchesText(classification.name, needle),
+        ClassificationQueryRules.matchesText(
+          classification.name,
+          input.text ?? "",
+        ),
       )
       .sort(ClassificationQueryRules.compareByName);
 
@@ -84,11 +94,12 @@ export default class ClassificationApplication {
       this._classifications,
       classificationId,
     );
-    const window = ClassificationQueryGuard.window(input.page);
-    const needle = foldText(input.text ?? "");
+    const window = windowOf(input.page);
+    ClassificationQueryGuard.validWindow(window);
+
     const matching = classification.options
       .filter((option) =>
-        ClassificationQueryRules.matchesText(option.name, needle),
+        ClassificationQueryRules.matchesText(option.name, input.text ?? ""),
       )
       .sort(ClassificationQueryRules.compareByName);
 

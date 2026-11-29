@@ -5,7 +5,10 @@ import type ClassificationOption from "../../domain/classification/classificatio
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import type Product from "../../domain/product/product.js";
 import ProductFilterRules from "../../domain/product/productFilterRules.js";
-import type { ProductValueFilter } from "../../domain/product/productQuery.js";
+import type {
+  ProductQuery,
+  ProductValueFilter,
+} from "../../domain/product/productQuery.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
 import type ProductClassificationValue from "../../domain/product/productValue.js";
 import type ProductVariant from "../../domain/product/productVariant.js";
@@ -24,6 +27,7 @@ import type {
 } from "./dto/productDtos.js";
 import ProductGuard from "./productGuard.js";
 import ProductQueryGuard from "./productQueryGuard.js";
+import ProductQueryRules from "./productQueryRules.js";
 import ProductRules, {
   type GridAxis,
   type GridOption,
@@ -287,6 +291,19 @@ const missingGridCombinations = ({
       attributes: combinationAttributes(axes, combination),
     }));
 
+/** Compone la consulta del puerto con los valores por defecto de la página. */
+const queryOf = (input: SearchProductsInput): ProductQuery => {
+  const sort = input.sort ?? ProductQueryRules.defaultSort;
+  const page = {
+    offset: input.page?.offset ?? ProductQueryRules.defaultOffset,
+    limit: input.page?.limit ?? ProductQueryRules.defaultLimit,
+  };
+
+  return input.filter === undefined
+    ? { sort, page }
+    : { filter: input.filter, sort, page };
+};
+
 /** Consultas del producto: no modifican el estado del agregado. */
 export default class ProductQueries {
   constructor(
@@ -304,7 +321,8 @@ export default class ProductQueries {
    * Con `pruneVariants` deja solo las variantes que cumplen los filtros de ejes.
    */
   search(input: SearchProductsInput = {}): ProductPageResult {
-    const query = ProductQueryGuard.query(input);
+    const query = queryOf(input);
+    ProductQueryGuard.validQuery(query);
     const page = this._products.search(query);
     const projection = this.pageProjection();
     const axisValues =

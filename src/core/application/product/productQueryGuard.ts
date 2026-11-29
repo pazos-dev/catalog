@@ -3,7 +3,6 @@ import type {
   ProductQuery,
   ProductValueFilter,
 } from "../../domain/product/productQuery.js";
-import type { SearchProductsInput } from "./dto/productDtos.js";
 import {
   ProductQueryFilterError,
   ProductQueryLimitError,
@@ -14,35 +13,29 @@ import ProductQueryRules from "./productQueryRules.js";
 
 /** Precondiciones de la consulta: la ventana, el orden y los filtros. */
 export default class ProductQueryGuard {
-  /** Compone la consulta del puerto, aplicando los valores por defecto. */
-  static query(input: SearchProductsInput): ProductQuery {
-    const offset = input.page?.offset ?? ProductQueryRules.defaultOffset;
-    const limit = input.page?.limit ?? ProductQueryRules.defaultLimit;
-
-    if (!ProductQueryRules.validOffset(offset)) {
-      throw new ProductQueryOffsetError(offset);
+  /** Exige una consulta válida para el puerto. */
+  static validQuery(query: ProductQuery): void {
+    if (!ProductQueryRules.validOffset(query.page.offset)) {
+      throw new ProductQueryOffsetError(query.page.offset);
     }
 
-    if (!ProductQueryRules.validLimit(limit)) {
-      throw new ProductQueryLimitError(limit, ProductQueryRules.maxLimit);
+    if (!ProductQueryRules.validLimit(query.page.limit)) {
+      throw new ProductQueryLimitError(
+        query.page.limit,
+        ProductQueryRules.maxLimit,
+      );
     }
-
-    const sort = input.sort ?? ProductQueryRules.defaultSort;
 
     if (
-      !ProductQueryRules.validSortField(sort.field) ||
-      !ProductQueryRules.validSortDirection(sort.direction)
+      !ProductQueryRules.validSortField(query.sort.field) ||
+      !ProductQueryRules.validSortDirection(query.sort.direction)
     ) {
-      throw new ProductQuerySortError(sort.field, sort.direction);
+      throw new ProductQuerySortError(query.sort.field, query.sort.direction);
     }
 
-    if (input.filter !== undefined) {
-      ProductQueryGuard.validFilter(input.filter);
+    if (query.filter !== undefined) {
+      ProductQueryGuard.validFilter(query.filter);
     }
-
-    return input.filter === undefined
-      ? { sort, page: { offset, limit } }
-      : { filter: input.filter, sort, page: { offset, limit } };
   }
 
   /** Exige que todos los filtros declarados tengan clasificación y criterio. */
