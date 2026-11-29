@@ -124,9 +124,21 @@ describe("ProductGuard", () => {
     ),
   ];
 
+  /** Los productos de prueba, publicados en el repositorio que resuelve el sku. */
+  const crearCatalogo = () => {
+    const productRepository = new InMemoryProductRepository();
+
+    for (const product of crearProductos()) {
+      productRepository.save(product);
+    }
+
+    return productRepository;
+  };
+
   it("rechaza un sku que ya usa otro producto", () => {
-    const productos = crearProductos();
-    const validar = () => ProductGuard.validUnusedSku(productos, "SKU-1", null);
+    const productos = crearCatalogo();
+    const validar = () =>
+      ProductGuard.validUnusedSkus(productos, ["SKU-1"], null);
 
     expect(validar).toThrow(SkuInUseError);
     expect(validar).toThrow(
@@ -140,18 +152,18 @@ describe("ProductGuard", () => {
   });
 
   it("acepta el sku que ya llevan las variantes del propio producto", () => {
-    const productos = crearProductos();
+    const productos = crearCatalogo();
 
     expect(() =>
-      ProductGuard.validUnusedSku(productos, "SKU-2", "p-1"),
+      ProductGuard.validUnusedSkus(productos, ["SKU-2"], "p-1"),
     ).not.toThrow();
   });
 
   it("acepta un sku que ningún producto usa", () => {
-    const productos = crearProductos();
+    const productos = crearCatalogo();
 
     expect(() =>
-      ProductGuard.validUnusedSku(productos, "SKU-9", null),
+      ProductGuard.validUnusedSkus(productos, ["SKU-9"], null),
     ).not.toThrow();
   });
 

@@ -1,4 +1,5 @@
 import type Category from "../../domain/category/category.js";
+import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import { InvalidProductValueError } from "../../domain/product/productErrors.js";
 import type Product from "../../domain/product/product.js";
@@ -6,6 +7,7 @@ import ProductInvariantGuard from "../../domain/product/productGuard.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
 import type ProductClassificationValue from "../../domain/product/productValue.js";
 import type ProductVariant from "../../domain/product/productVariant.js";
+import CategoryGuard from "../category/categoryGuard.js";
 import CategoryRules from "../category/categoryRules.js";
 import ClassificationGuard from "../classification/classificationGuard.js";
 import type { VariantAxisInput } from "./dto/productDtos.js";
@@ -132,12 +134,9 @@ export default class ProductGuard {
 
     ProductGuard.validDeclaredClassification(category, classificationId);
 
+    // La clasificación ya está leída: las opciones se validan en memoria.
     for (const optionId of optionIds) {
-      ClassificationGuard.validDeclaredOption(
-        classifications,
-        classification.id,
-        optionId,
-      );
+      ClassificationGuard.validOption(classification, optionId);
     }
 
     return {
@@ -146,17 +145,51 @@ export default class ProductGuard {
     };
   }
 
-  /** Exige que el sku no lo lleve una variante de otro producto del catálogo. */
-  static validUnusedSku(
-    products: readonly Product[],
-    sku: string,
+  /**
+   * Exige que ninguno de esos skus lo lleve una variante de otro producto.
+   * Una sola lectura para todo el lote.
+   */
+  static validUnusedSkus(
+    products: ProductRepository,
+    skus: readonly string[],
     productId: string | null,
   ): void {
-    const owner = ProductRules.skuOwner(products, sku);
+    const taken = new Map<string, string>();
 
-    if (owner !== null && owner !== productId) {
-      throw new SkuInUseError(sku, owner);
+    for (const product of products.findOwnersOfSkus(skus)) {
+      if (product.id === productId) {
+        continue;
+      }
+
+      for (const variant of product.variants) {
+        taken.set(variant.sku, product.id);
+      }
     }
+
+    for (const sku of skus) {
+      const owner = taken.get(sku);
+
+      if (owner !== undefined) {
+        throw new SkuInUseError(sku, owner);
+      }
+    }
+  }
+
+  /**
+   * Precondiciones del alta en una sola llamada: la categoría existe y los
+   * valores que describe el producto están declarados por ella.
+   */
+  static validNewProduct(
+    categories: CategoryRepository,
+    classifications: ClassificationRepository,
+    draft: {
+      readonly categoryId: string;
+      readonly values: readonly ProductClassificationValue[];
+    },
+  ): void {
+    const category = CategoryGuard.existing(categories, draft.categoryId);
+
+    ProductGuard.validDeclaredValues(draft.values, category, classifications);
   }
 
   /** Exige que la escritura haya aplicado sobre el producto leído. */

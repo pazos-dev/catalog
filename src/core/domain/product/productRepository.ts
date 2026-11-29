@@ -8,6 +8,14 @@ export default abstract class ProductRepository {
   abstract findAll(): readonly Product[];
 
   /**
+   * Devuelve los productos que llevan alguno de esos skus en alguna variante.
+   * Todo el lote en una sola lectura: un adaptador real lo traduce a una
+   * consulta por índice y el motor nunca materializa el catálogo para validar
+   * un sku.
+   */
+  abstract findOwnersOfSkus(skus: readonly string[]): readonly Product[];
+
+  /**
    * Devuelve la página pedida y el total de los productos que cumplen el mismo
    * filtro. El orden desempata siempre por id, así la página no se descoloca.
    *

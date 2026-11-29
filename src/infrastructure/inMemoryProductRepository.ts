@@ -4,6 +4,7 @@ import type {
   ProductQuery,
 } from "../core/domain/product/productQuery.js";
 import ProductRepository from "../core/domain/product/productRepository.js";
+import type ProductClassificationValue from "../core/domain/product/productValue.js";
 import ProductFilterRules from "../core/domain/product/productFilterRules.js";
 
 /** Guarda los productos en memoria. */
@@ -16,6 +17,19 @@ export default class InMemoryProductRepository extends ProductRepository {
 
   override findAll(): readonly Product[] {
     return [...this._items.values()];
+  }
+
+  override findOwnersOfSkus(skus: readonly string[]): readonly Product[] {
+    const wanted = new Set(skus);
+    const owners = new Map<string, Product>();
+
+    for (const product of this._items.values()) {
+      if (product.variants.some((variant) => wanted.has(variant.sku))) {
+        owners.set(product.id, product);
+      }
+    }
+
+    return [...owners.values()];
   }
 
   override search(query: ProductQuery): ProductPage {

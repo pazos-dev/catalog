@@ -1,3 +1,9 @@
+import type Product from "../../domain/product/product.js";
+import { SkuInUseError, SkuPolicyExhaustedError } from "./productErrors.js";
+
+/** Intentos que la política puede proponer antes de darse por vencida. */
+export const MAX_SKU_ATTEMPTS = 100;
+
 /** Datos que la política recibe: decide sin ver el catálogo. */
 export type SkuContext = {
   readonly productName: string;

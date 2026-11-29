@@ -13,13 +13,14 @@ import type {
   UpdateProductInput,
   UpdateVariantInput,
 } from "./dto/productDtos.js";
-import { SkuPolicyExhaustedError } from "./productErrors.js";
 import ProductGuard from "./productGuard.js";
 import ProductRules from "./productRules.js";
-import { defaultSkuPolicy, type SkuPolicy } from "./skuPolicy.js";
-
-/** Intentos que la política puede gastar antes de darse por agotada. */
-const MAX_SKU_ATTEMPTS = 100;
+import { SkuPolicyExhaustedError } from "./productErrors.js";
+import {
+  defaultSkuPolicy,
+  MAX_SKU_ATTEMPTS,
+  type SkuPolicy,
+} from "./skuPolicy.js";
 
 /** Comandos del producto: crean y modifican el agregado. */
 export default class ProductCommands {
@@ -41,60 +42,25 @@ export default class ProductCommands {
     // El id se genera una sola vez: la variante base lo reutiliza.
     const productId = id ?? newId();
     // Un sku explícito manda: la política solo compone cuando falta.
-    const baseSku = sku ?? this.composedSku(name, productId, categoryId);
+    const baseSku = this.resolveSku({
+      explicit: sku,
+      name,
+      productId,
+      categoryId,
+    });
 
-    // El producto todavía no existe: ningún producto es dueño del sku.
-    ProductGuard.validUnusedSku(this._products.findAll(), baseSku, null);
+    ProductGuard.validNewProduct(this._categories, this._classifications, {
+      categoryId,
+      values,
+    });
 
     const product = new Product(productId, name, categoryId, values, [
       new ProductVariant(productId, baseSku),
     ]);
-    const category = CategoryGuard.existing(
-      this._categories,
-      product.categoryId,
-    );
-
-    ProductGuard.validDeclaredValues(
-      product.values,
-      category,
-      this._classifications,
-    );
-
-    for (const variant of product.variants) {
-      ProductGuard.validDeclaredValues(
-        variant.values,
-        category,
-        this._classifications,
-      );
-    }
 
     this._products.save(product);
 
     return product;
-  }
-
-  /** Sku libre que compone la política: sube el intento mientras el catálogo lo tenga. */
-  private composedSku(
-    productName: string,
-    productId: string,
-    categoryId: string,
-  ): string {
-    const products = this._products.findAll();
-
-    for (let attempt = 0; attempt < MAX_SKU_ATTEMPTS; attempt += 1) {
-      const sku = this._skuPolicy({
-        productName,
-        productId,
-        categoryId,
-        attempt,
-      });
-
-      if (ProductRules.skuOwner(products, sku) === null) {
-        return sku;
-      }
-    }
-
-    throw new SkuPolicyExhaustedError(productName, MAX_SKU_ATTEMPTS);
   }
 
   /**
@@ -118,11 +84,7 @@ export default class ProductCommands {
       category,
       this._classifications,
     );
-    ProductGuard.validUnusedSku(
-      this._products.findAll(),
-      variant.sku,
-      product.id,
-    );
+    ProductGuard.validUnusedSkus(this._products, [variant.sku], product.id);
 
     const next = new Product(
       product.id,
@@ -138,6 +100,38 @@ export default class ProductCommands {
     );
 
     return next;
+  }
+
+  /**
+   * Sku del producto nuevo: el explícito, o el primero libre que compone la
+   * política. Una lectura por candidato, y el primero suele estar libre.
+   */
+  private resolveSku(input: {
+    readonly explicit: string | undefined;
+    readonly name: string;
+    readonly productId: string;
+    readonly categoryId: string;
+  }): string {
+    if (input.explicit !== undefined) {
+      ProductGuard.validUnusedSkus(this._products, [input.explicit], null);
+
+      return input.explicit;
+    }
+
+    for (let attempt = 0; attempt < MAX_SKU_ATTEMPTS; attempt += 1) {
+      const sku = this._skuPolicy({
+        productName: input.name,
+        productId: input.productId,
+        categoryId: input.categoryId,
+        attempt,
+      });
+
+      if (this._products.findOwnersOfSkus([sku]).length === 0) {
+        return sku;
+      }
+    }
+
+    throw new SkuPolicyExhaustedError(input.name, MAX_SKU_ATTEMPTS);
   }
 
   /**
@@ -161,7 +155,6 @@ export default class ProductCommands {
 
     ProductGuard.validGridAxes(product.id, grids);
 
-    const products = this._products.findAll();
     const variants = ProductRules.gridCombinations(grids).map((combination) => {
       const options = combination.map((gridOption) => gridOption.option);
 
@@ -177,10 +170,12 @@ export default class ProductCommands {
       );
     });
 
-    // Cada sku compuesto se compara con el catálogo leído una sola vez.
-    for (const variant of variants) {
-      ProductGuard.validUnusedSku(products, variant.sku, product.id);
-    }
+    // Todo el lote de skus compuestos se resuelve en una sola lectura.
+    ProductGuard.validUnusedSkus(
+      this._products,
+      variants.map((variant) => variant.sku),
+      product.id,
+    );
 
     const next = new Product(
       product.id,
@@ -252,11 +247,7 @@ export default class ProductCommands {
       category,
       this._classifications,
     );
-    ProductGuard.validUnusedSku(
-      this._products.findAll(),
-      variant.sku,
-      product.id,
-    );
+    ProductGuard.validUnusedSkus(this._products, [variant.sku], product.id);
 
     const next = new Product(
       product.id,

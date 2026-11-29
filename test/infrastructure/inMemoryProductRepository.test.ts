@@ -176,3 +176,36 @@ describe("InMemoryProductRepository.search", () => {
     expect(segunda.items).toHaveLength(3);
   });
 });
+
+describe("InMemoryProductRepository.findOwnersOfSkus", () => {
+  it("devuelve el producto dueño del sku de una variante", () => {
+    expect(ids(catalogar().findOwnersOfSkus(["IPH14-AZUL"]))).toEqual(["p-1"]);
+  });
+
+  it("devuelve el producto aunque el sku no sea de la variante base", () => {
+    expect(ids(catalogar().findOwnersOfSkus(["FUNDA-NEGRA"]))).toEqual(["p-3"]);
+  });
+
+  it("no repite el producto cuando el lote trae dos skus suyos", () => {
+    expect(
+      ids(catalogar().findOwnersOfSkus(["IPH14-NEGRO", "IPH14-AZUL"])),
+    ).toEqual(["p-1"]);
+  });
+
+  it("devuelve la lista vacía cuando nadie lleva esos skus", () => {
+    expect(catalogar().findOwnersOfSkus(["NO-EXISTE"])).toEqual([]);
+  });
+
+  it("deja de encontrar el sku cuando el producto se elimina", () => {
+    const repository = catalogar();
+    const previo = repository.findById("p-3");
+
+    if (previo === null) {
+      throw new Error("el catálogo de prueba debe tener p-3");
+    }
+
+    repository.removeIfUnchanged(previo);
+
+    expect(repository.findOwnersOfSkus(["FUNDA-NEGRA"])).toEqual([]);
+  });
+});

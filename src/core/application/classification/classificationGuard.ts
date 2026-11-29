@@ -29,6 +29,13 @@ export default class ClassificationGuard {
   }
 
   /** Exige que la clasificación guardada declare la opción pedida. */
+  /** Exige que la clasificación ya leída declare la opción, sin volver al repositorio. */
+  static validOption(classification: Classification, optionId: string): void {
+    if (!ClassificationRules.declaresOption(classification, optionId)) {
+      throw new UnknownClassificationOptionError(classification.id, optionId);
+    }
+  }
+
   static validDeclaredOption(
     classifications: ClassificationRepository,
     classificationId: string,

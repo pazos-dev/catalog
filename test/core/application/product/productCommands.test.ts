@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import CategoryApplication from "../../../../src/core/application/category/categoryApplication.js";
 import { CategoryNotFoundError } from "../../../../src/core/application/category/categoryErrors.js";
 import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
+import Classification from "../../../../src/core/domain/classification/classification.js";
 import {
   ClassificationNotFoundError,
   UnknownClassificationOptionError,
@@ -465,6 +466,10 @@ describe("ProductCommands", () => {
 
     override search(query: ProductQuery): ProductPage {
       return this._repository.search(query);
+    }
+
+    override findOwnersOfSkus(skus: readonly string[]): readonly Product[] {
+      return this._repository.findOwnersOfSkus(skus);
     }
 
     override save(product: Product): void {
@@ -1537,5 +1542,370 @@ describe("ProductCommands", () => {
       ]);
       expect(productRepository.findById("p-1")).toBe(actualizado);
     });
+  });
+});
+
+describe("ProductCommands sin leer el catálogo entero", () => {
+  /** Repositorio que estalla si una validación vuelve a pedir todos los productos. */
+  class RepositorioSinCatalogo extends InMemoryProductRepository {
+    override findAll(): readonly Product[] {
+      throw new Error("la validación no debe recorrer el catálogo entero");
+    }
+  }
+
+  const crearAplicacionesSinCatalogo = () => {
+    const classificationRepository = new InMemoryClassificationRepository();
+    const categoryRepository = new InMemoryCategoryRepository();
+    const productRepository = new RepositorioSinCatalogo();
+    const classifications = new ClassificationApplication(
+      classificationRepository,
+      categoryRepository,
+      productRepository,
+    );
+    const categories = new CategoryApplication(
+      categoryRepository,
+      classificationRepository,
+      productRepository,
+    );
+    const commands = new ProductCommands(
+      categoryRepository,
+      classificationRepository,
+      productRepository,
+    );
+
+    classifications.create({
+      id: "c-color",
+      name: "Color",
+      options: [
+        { id: "o-negro", name: "Negro" },
+        { id: "o-azul", name: "Azul" },
+      ],
+    });
+    categories.create({
+      id: "cat-cel",
+      name: "Celulares",
+      classificationFieldIds: ["c-color"],
+    });
+
+    return { commands, productRepository };
+  };
+
+  it("crea un producto con sku explícito", () => {
+    const { commands } = crearAplicacionesSinCatalogo();
+
+    const product = commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+      sku: "IPH-1",
+    });
+
+    expect(product.variants.map((variant) => variant.sku)).toEqual(["IPH-1"]);
+  });
+
+  it("crea un producto con el sku que compone la política", () => {
+    const { commands } = crearAplicacionesSinCatalogo();
+
+    const product = commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+    });
+
+    expect(product.variants[0]?.sku).not.toBe("");
+  });
+
+  it("sigue rechazando un sku que ya lleva otro producto", () => {
+    const { commands } = crearAplicacionesSinCatalogo();
+
+    commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+      sku: "IPH-1",
+    });
+
+    expect(() =>
+      commands.create({
+        id: "p-2",
+        name: "iPhone 15",
+        categoryId: "cat-cel",
+        sku: "IPH-1",
+      }),
+    ).toThrow(SkuInUseError);
+  });
+
+  it("agrega una variante", () => {
+    const { commands, productRepository } = crearAplicacionesSinCatalogo();
+
+    productRepository.save(
+      new Product(
+        "p-1",
+        "iPhone 14",
+        "cat-cel",
+        [],
+        [
+          new ProductVariant("p-1", "IPH-1", [
+            ProductClassificationValue.fromOption("c-color", "o-negro"),
+          ]),
+        ],
+      ),
+    );
+
+    const product = commands.addVariant("p-1", {
+      id: "v-2",
+      sku: "IPH-1-AZUL",
+      values: [ProductClassificationValue.fromOption("c-color", "o-azul")],
+    });
+
+    expect(product.variants.map((variant) => variant.sku)).toEqual([
+      "IPH-1",
+      "IPH-1-AZUL",
+    ]);
+  });
+
+  it("actualiza el sku de una variante", () => {
+    const { commands } = crearAplicacionesSinCatalogo();
+
+    commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+      sku: "BRR-IPH",
+    });
+
+    const product = commands.updateVariant("p-1", "p-1", {
+      sku: "IPH-1",
+    });
+
+    expect(product.variants[0]?.sku).toBe("IPH-1");
+  });
+
+  it("genera la grilla de variantes", () => {
+    const { commands } = crearAplicacionesSinCatalogo();
+
+    commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+      sku: "IPH-1",
+    });
+
+    const product = commands.generateVariants("p-1", {
+      axes: [{ classificationId: "c-color", optionIds: ["o-negro", "o-azul"] }],
+    });
+
+    expect(product.variants.map((variant) => variant.sku)).toEqual([
+      "IPH-1-NEGRO",
+      "IPH-1-AZUL",
+    ]);
+  });
+});
+
+describe("ProductCommands lee los skus una sola vez por escritura", () => {
+  /** Cuenta las lecturas de skus que pide cada operación. */
+  class RepositorioQueCuenta extends InMemoryProductRepository {
+    lecturas = 0;
+
+    override findOwnersOfSkus(skus: readonly string[]): readonly Product[] {
+      this.lecturas += 1;
+
+      return super.findOwnersOfSkus(skus);
+    }
+  }
+
+  const crearAplicacionesQueCuentan = () => {
+    const classificationRepository = new InMemoryClassificationRepository();
+    const categoryRepository = new InMemoryCategoryRepository();
+    const productRepository = new RepositorioQueCuenta();
+    const classifications = new ClassificationApplication(
+      classificationRepository,
+      categoryRepository,
+      productRepository,
+    );
+    const categories = new CategoryApplication(
+      categoryRepository,
+      classificationRepository,
+      productRepository,
+    );
+    const commands = new ProductCommands(
+      categoryRepository,
+      classificationRepository,
+      productRepository,
+    );
+
+    classifications.create({
+      id: "c-color",
+      name: "Color",
+      options: [
+        { id: "o-negro", name: "Negro" },
+        { id: "o-azul", name: "Azul" },
+      ],
+    });
+    categories.create({
+      id: "cat-cel",
+      name: "Celulares",
+      classificationFieldIds: ["c-color"],
+    });
+
+    return { commands, productRepository };
+  };
+
+  it("una lectura al crear con sku explícito", () => {
+    const { commands, productRepository } = crearAplicacionesQueCuentan();
+
+    commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+      sku: "IPH-1",
+    });
+
+    expect(productRepository.lecturas).toBe(1);
+  });
+
+  it("una lectura al crear con el sku que compone la política", () => {
+    const { commands, productRepository } = crearAplicacionesQueCuentan();
+
+    commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+    });
+
+    expect(productRepository.lecturas).toBe(1);
+  });
+
+  it("una lectura al agregar una variante", () => {
+    const { commands, productRepository } = crearAplicacionesQueCuentan();
+
+    productRepository.save(
+      new Product(
+        "p-1",
+        "iPhone 14",
+        "cat-cel",
+        [],
+        [
+          new ProductVariant("p-1", "IPH-1", [
+            ProductClassificationValue.fromOption("c-color", "o-negro"),
+          ]),
+        ],
+      ),
+    );
+    const antes = productRepository.lecturas;
+
+    commands.addVariant("p-1", {
+      id: "v-2",
+      sku: "IPH-1-AZUL",
+      values: [ProductClassificationValue.fromOption("c-color", "o-azul")],
+    });
+
+    expect(productRepository.lecturas - antes).toBe(1);
+  });
+
+  it("una lectura para toda la grilla de variantes", () => {
+    const { commands, productRepository } = crearAplicacionesQueCuentan();
+
+    commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+      sku: "IPH-1",
+    });
+    const antes = productRepository.lecturas;
+
+    commands.generateVariants("p-1", {
+      axes: [{ classificationId: "c-color", optionIds: ["o-negro", "o-azul"] }],
+    });
+
+    expect(productRepository.lecturas - antes).toBe(1);
+  });
+});
+
+describe("ProductCommands lee cada clasificación una sola vez en la grilla", () => {
+  /** Cuenta las lecturas de clasificaciones que pide cada operación. */
+  class RepositorioQueCuentaClasificaciones extends InMemoryClassificationRepository {
+    lecturas = 0;
+
+    override findById(id: string): Classification | null {
+      this.lecturas += 1;
+
+      return super.findById(id);
+    }
+  }
+
+  const crearAplicaciones = () => {
+    const classificationRepository = new RepositorioQueCuentaClasificaciones();
+    const categoryRepository = new InMemoryCategoryRepository();
+    const productRepository = new InMemoryProductRepository();
+    const classifications = new ClassificationApplication(
+      classificationRepository,
+      categoryRepository,
+      productRepository,
+    );
+    const categories = new CategoryApplication(
+      categoryRepository,
+      classificationRepository,
+      productRepository,
+    );
+    const commands = new ProductCommands(
+      categoryRepository,
+      classificationRepository,
+      productRepository,
+    );
+
+    for (const [id, name, options] of [
+      [
+        "c-color",
+        "Color",
+        [
+          { id: "o-negro", name: "Negro" },
+          { id: "o-azul", name: "Azul" },
+          { id: "o-gris", name: "Gris" },
+        ],
+      ],
+      [
+        "c-talle",
+        "Talle",
+        [
+          { id: "o-s", name: "S" },
+          { id: "o-m", name: "M" },
+          { id: "o-l", name: "L" },
+        ],
+      ],
+    ] as const) {
+      classifications.create({ id, name, options: [...options] });
+    }
+    categories.create({
+      id: "cat-cel",
+      name: "Celulares",
+      classificationFieldIds: ["c-color", "c-talle"],
+    });
+    commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+      sku: "IPH-1",
+    });
+
+    return { commands, classificationRepository };
+  };
+
+  it("lee las dos clasificaciones una vez para una grilla de nueve variantes", () => {
+    const { commands, classificationRepository } = crearAplicaciones();
+    const antes = classificationRepository.lecturas;
+
+    const product = commands.generateVariants("p-1", {
+      axes: [
+        {
+          classificationId: "c-color",
+          optionIds: ["o-negro", "o-azul", "o-gris"],
+        },
+        { classificationId: "c-talle", optionIds: ["o-s", "o-m", "o-l"] },
+      ],
+    });
+
+    expect(product.variants).toHaveLength(9);
+    expect(classificationRepository.lecturas - antes).toBe(2);
   });
 });
