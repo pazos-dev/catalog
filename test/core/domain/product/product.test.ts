@@ -266,3 +266,30 @@ describe("ProductGuard.validUnrepeatedClassification", () => {
     ).toThrow("la clasificación c1 está repetida");
   });
 });
+
+describe("Product.createdAt", () => {
+  it("usa la hora actual cuando el llamador no informa la fecha", () => {
+    const product = new Product("p-1", "Asado", "cat-1", [], base());
+
+    expect(Number.isNaN(Date.parse(product.createdAt))).toBe(false);
+  });
+
+  it("conserva la fecha informada", () => {
+    const product = new Product(
+      "p-1",
+      "Asado",
+      "cat-1",
+      [],
+      base(),
+      "2024-01-15T10:00:00.000Z",
+    );
+
+    expect(product.createdAt).toBe("2024-01-15T10:00:00.000Z");
+  });
+
+  it("rechaza una fecha de creación que no es un instante", () => {
+    expect(
+      () => new Product("p-1", "Asado", "cat-1", [], base(), "ayer"),
+    ).toThrow(InvalidProductError);
+  });
+});

@@ -92,6 +92,7 @@ export default class ProductCommands {
       product.categoryId,
       product.values,
       [...product.variants, variant],
+      product.createdAt,
     );
 
     ProductGuard.validUnchanged(
@@ -183,6 +184,7 @@ export default class ProductCommands {
       product.categoryId,
       product.values,
       variants,
+      product.createdAt,
     );
 
     ProductGuard.validUnchanged(
@@ -214,6 +216,7 @@ export default class ProductCommands {
       product.categoryId,
       nextValues,
       product.variants,
+      product.createdAt,
     );
 
     ProductGuard.validUnchanged(
@@ -257,6 +260,7 @@ export default class ProductCommands {
       product.variants.map((candidate) =>
         candidate === current ? variant : candidate,
       ),
+      product.createdAt,
     );
 
     ProductGuard.validUnchanged(
@@ -277,6 +281,7 @@ export default class ProductCommands {
       product.categoryId,
       product.values,
       product.variants.filter((candidate) => candidate !== variant),
+      product.createdAt,
     );
 
     ProductGuard.validUnchanged(

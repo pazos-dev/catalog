@@ -21,6 +21,14 @@ export default class ProductGuard {
     }
   }
 
+  static validCreatedAt(createdAt: string): void {
+    if (!ProductRules.validInstant(createdAt)) {
+      throw new InvalidProductError(
+        `la fecha de creación ${createdAt} no es un instante válido`,
+      );
+    }
+  }
+
   static validCategoryId(categoryId: string): void {
     if (categoryId.trim() === "") {
       throw new InvalidProductError("la categoría no puede estar vacía");

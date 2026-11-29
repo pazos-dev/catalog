@@ -131,6 +131,10 @@ export default class ProductFilterRules {
 
   /** Llave de orden: el nombre plegado o el id tal cual. */
   private static sortKey(product: Product, sort: ProductSort): string {
-    return sort.field === "name" ? foldText(product.name) : product.id;
+    if (sort.field === "name") {
+      return foldText(product.name);
+    }
+
+    return sort.field === "createdAt" ? product.createdAt : product.id;
   }
 }

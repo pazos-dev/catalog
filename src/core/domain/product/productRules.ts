@@ -21,6 +21,11 @@ export default class ProductRules {
       .join(",");
   }
 
+  /** Verdadero cuando el texto es un instante ISO-8601 que el motor puede ordenar. */
+  static validInstant(instant: string): boolean {
+    return instant.trim() !== "" && !Number.isNaN(Date.parse(instant));
+  }
+
   /** Verdadero cuando ambas variantes cubren exactamente los mismos ejes. */
   static coversSameAxes(uno: ProductVariant, otro: ProductVariant): boolean {
     return ProductRules.axisCoverage(uno) === ProductRules.axisCoverage(otro);

@@ -1920,3 +1920,20 @@ describe("ProductCommands lee cada clasificación una sola vez en la grilla", ()
     expect(classificationRepository.lecturas - antes).toBe(2);
   });
 });
+
+describe("ProductCommands y la fecha de creación", () => {
+  it("la actualización conserva la fecha del producto", () => {
+    const { commands } = crearAplicaciones();
+    const creado = commands.create({
+      id: "p-nuevo",
+      name: "Asado",
+      categoryId: "cat-1",
+      sku: "CAR-ASADO",
+    });
+
+    const actualizado = commands.update("p-nuevo", { name: "Asado de tira" });
+
+    expect(actualizado.createdAt).toBe(creado.createdAt);
+    expect(actualizado.name).toBe("Asado de tira");
+  });
+});

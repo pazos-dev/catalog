@@ -209,3 +209,46 @@ describe("InMemoryProductRepository.findOwnersOfSkus", () => {
     expect(repository.findOwnersOfSkus(["FUNDA-NEGRA"])).toEqual([]);
   });
 });
+
+describe("InMemoryProductRepository.search por fecha de creación", () => {
+  /** Tres productos con fechas conocidas, guardados fuera de orden. */
+  const catalogarConFechas = () => {
+    const repository = new InMemoryProductRepository();
+    const fechas = [
+      "2024-03-01T10:00:00.000Z",
+      "2024-01-15T10:00:00.000Z",
+      "2024-02-01T10:00:00.000Z",
+    ];
+
+    ["p-1", "p-2", "p-3"].forEach((id, indice) => {
+      repository.save(
+        new Product(
+          id,
+          `Producto ${id}`,
+          "cat-1",
+          [],
+          [new ProductVariant(id, `SKU-${id}`)],
+          fechas[indice],
+        ),
+      );
+    });
+
+    return repository;
+  };
+
+  it("ordena por fecha ascendente", () => {
+    const pagina = catalogarConFechas().search(
+      consulta({ sort: { field: "createdAt", direction: "asc" } }),
+    );
+
+    expect(ids(pagina.items)).toEqual(["p-2", "p-3", "p-1"]);
+  });
+
+  it("ordena por fecha descendente", () => {
+    const pagina = catalogarConFechas().search(
+      consulta({ sort: { field: "createdAt", direction: "desc" } }),
+    );
+
+    expect(ids(pagina.items)).toEqual(["p-1", "p-3", "p-2"]);
+  });
+});

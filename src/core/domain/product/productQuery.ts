@@ -10,7 +10,7 @@ export type ProductValueFilter = {
 };
 
 /** Campo por el que se ordena la página. */
-export type ProductSortField = "name" | "id";
+export type ProductSortField = "name" | "id" | "createdAt";
 
 /** Orden de la página; el nombre se compara sin mayúsculas ni acentos. */
 export type ProductSort = {

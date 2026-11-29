@@ -88,6 +88,8 @@ export type ProductDescription = {
   readonly attributes: readonly ProductAttribute[];
   /** Una entrada por variante, en el orden en que se guardaron. */
   readonly variants: readonly ProductVariantDescription[];
+  /** Instante de creación en ISO-8601. */
+  readonly createdAt: string;
 };
 
 /**
@@ -99,6 +101,8 @@ export type FlatProduct = {
   readonly name: string;
   /** Nombre de la categoría del producto. */
   readonly category: string;
+  /** Instante de creación en ISO-8601. */
+  readonly createdAt: string;
   readonly [attribute: string]: string | null;
 };
 
