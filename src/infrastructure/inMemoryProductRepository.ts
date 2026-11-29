@@ -16,7 +16,8 @@ export default class InMemoryProductRepository extends ProductRepository {
     return this._items.get(id) ?? null;
   }
 
-  override findAll(): readonly Product[] {
+  /** Copia de los productos guardados: atajo de este adaptador, no del puerto. */
+  findAll(): readonly Product[] {
     return [...this._items.values()];
   }
 

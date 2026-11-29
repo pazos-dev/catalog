@@ -9,8 +9,6 @@ import type {
 export default abstract class ProductRepository {
   abstract findById(id: string): Product | null;
 
-  abstract findAll(): readonly Product[];
-
   /**
    * Devuelve los productos que llevan alguno de esos skus en alguna variante.
    * Todo el lote en una sola lectura: un adaptador real lo traduce a una

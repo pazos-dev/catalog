@@ -461,10 +461,6 @@ describe("ProductCommands", () => {
         : this._repository.findById(id);
     }
 
-    override findAll(): readonly Product[] {
-      return this._repository.findAll();
-    }
-
     override search(query: ProductQuery): ProductPage {
       return this._repository.search(query);
     }
