@@ -2,6 +2,7 @@ import type Category from "../../domain/category/category.js";
 import type Classification from "../../domain/classification/classification.js";
 import type ClassificationOption from "../../domain/classification/classificationOption.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
+import type ProductRepository from "../../domain/product/productRepository.js";
 import type Product from "../../domain/product/product.js";
 import {
   ClassificationInUseError,
@@ -77,13 +78,20 @@ export default class ClassificationGuard {
 
   /** Exige que el cambio conserve las opciones que algún producto usa. */
   static validRetainedOptions(
-    products: readonly Product[],
+    products: ProductRepository,
     classification: Classification,
     options: readonly ClassificationOption[],
   ): void {
-    if (
-      ClassificationRules.removesUsedOption(products, classification, options)
-    ) {
+    const retained = new Set(options.map((option) => option.id));
+    const removed = classification.options
+      .filter((option) => !retained.has(option.id))
+      .map((option) => option.id);
+
+    if (removed.length === 0) {
+      return;
+    }
+
+    if (products.firstUsedOption(classification.id, removed) !== null) {
       throw new ClassificationInUseError(
         classification.id,
         "un producto usa una opción que se quita",

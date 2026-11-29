@@ -560,3 +560,68 @@ describe("ClassificationApplication.options", () => {
     ).toThrow(ClassificationQueryWindowError);
   });
 });
+
+describe("ClassificationApplication.update sin recorrer el catálogo", () => {
+  /** Repositorio que estalla si la actualización vuelve a pedir todos los productos. */
+  class RepositorioSinCatalogo extends InMemoryProductRepository {
+    override findAll(): readonly Product[] {
+      throw new Error("la actualización no debe recorrer el catálogo entero");
+    }
+  }
+
+  const crearAplicacion = () => {
+    const classificationRepository = new InMemoryClassificationRepository();
+    const categoryRepository = new InMemoryCategoryRepository();
+    const productRepository = new RepositorioSinCatalogo();
+    const classifications = new ClassificationApplication(
+      classificationRepository,
+      categoryRepository,
+      productRepository,
+    );
+
+    classifications.create({
+      id: "c-color",
+      name: "Color",
+      options: [
+        { id: "o-negro", name: "Negro" },
+        { id: "o-azul", name: "Azul" },
+      ],
+    });
+
+    return { classifications, productRepository };
+  };
+
+  it("quita la opción que ningún producto usa", () => {
+    const { classifications } = crearAplicacion();
+
+    const actualizada = classifications.update("c-color", {
+      options: [{ id: "o-negro", name: "Negro" }],
+    });
+
+    expect(actualizada.options.map((option) => option.id)).toEqual(["o-negro"]);
+  });
+
+  it("sigue rechazando quitar una opción que un producto usa", () => {
+    const { classifications, productRepository } = crearAplicacion();
+
+    productRepository.save(
+      new Product(
+        "p-1",
+        "iPhone 14",
+        "cat-cel",
+        [],
+        [
+          new ProductVariant("p-1", "IPH-1", [
+            ProductClassificationValue.fromOption("c-color", "o-azul"),
+          ]),
+        ],
+      ),
+    );
+
+    expect(() =>
+      classifications.update("c-color", {
+        options: [{ id: "o-negro", name: "Negro" }],
+      }),
+    ).toThrow(ClassificationInUseError);
+  });
+});

@@ -1,4 +1,5 @@
 import type Category from "../../domain/category/category.js";
+import type ProductRepository from "../../domain/product/productRepository.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import type Classification from "../../domain/classification/classification.js";
 import type Product from "../../domain/product/product.js";
@@ -27,11 +28,8 @@ export default class CategoryGuard {
   }
 
   /** Exige que ningún producto pertenezca a la categoría. */
-  static validRemovable(
-    products: readonly Product[],
-    category: Category,
-  ): void {
-    if (CategoryRules.hasProducts(products, category.id)) {
+  static validRemovable(products: ProductRepository, category: Category): void {
+    if (products.existsUsingCategory(category.id)) {
       throw new CategoryInUseError(category.id);
     }
   }

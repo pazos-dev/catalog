@@ -12,6 +12,8 @@ import ProductCommands from "../../../../src/core/application/product/productCom
 import Category from "../../../../src/core/domain/category/category.js";
 import { InvalidCategoryError } from "../../../../src/core/domain/category/categoryErrors.js";
 import CategoryRepository from "../../../../src/core/domain/category/categoryRepository.js";
+import Product from "../../../../src/core/domain/product/product.js";
+import ProductVariant from "../../../../src/core/domain/product/productVariant.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryClassificationRepository from "../../../../src/infrastructure/inMemoryClassificationRepository.js";
 import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
@@ -468,5 +470,53 @@ describe("CategoryApplication.search", () => {
     expect(() => catalogar().search({ page: { limit: 101 } })).toThrow(
       CategoryQueryWindowError,
     );
+  });
+});
+
+describe("CategoryApplication.remove sin recorrer el catálogo", () => {
+  /** Repositorio que estalla si el borrado vuelve a pedir todos los productos. */
+  class RepositorioSinCatalogo extends InMemoryProductRepository {
+    override findAll(): readonly Product[] {
+      throw new Error("el borrado no debe recorrer el catálogo entero");
+    }
+  }
+
+  const crearAplicacion = () => {
+    const categoryRepository = new InMemoryCategoryRepository();
+    const classificationRepository = new InMemoryClassificationRepository();
+    const productRepository = new RepositorioSinCatalogo();
+    const categories = new CategoryApplication(
+      categoryRepository,
+      classificationRepository,
+      productRepository,
+    );
+
+    categories.create({ id: "cat-1", name: "Carnes" });
+
+    return { categories, productRepository };
+  };
+
+  it("elimina la categoría que ningún producto usa", () => {
+    const { categories } = crearAplicacion();
+
+    expect(() => categories.remove("cat-1")).not.toThrow();
+    expect(categories.find("cat-1")).toBeNull();
+  });
+
+  it("sigue rechazando la categoría que un producto usa", () => {
+    const { categories, productRepository } = crearAplicacion();
+
+    productRepository.save(
+      new Product(
+        "p-1",
+        "Asado",
+        "cat-1",
+        [],
+        [new ProductVariant("p-1", "CAR-ASADO")],
+      ),
+    );
+
+    expect(() => categories.remove("cat-1")).toThrow(CategoryInUseError);
+    expect(categories.find("cat-1")).not.toBeNull();
   });
 });

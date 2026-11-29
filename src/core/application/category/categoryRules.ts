@@ -29,10 +29,4 @@ export default class CategoryRules {
   }
 
   /** Verdadero cuando algún producto pertenece a la categoría. */
-  static hasProducts(
-    products: readonly Product[],
-    categoryId: string,
-  ): boolean {
-    return products.some((product) => product.categoryId === categoryId);
-  }
 }

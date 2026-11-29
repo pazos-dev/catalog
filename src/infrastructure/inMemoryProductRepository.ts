@@ -49,6 +49,42 @@ export default class InMemoryProductRepository extends ProductRepository {
     };
   }
 
+  override existsUsingCategory(categoryId: string): boolean {
+    for (const product of this._items.values()) {
+      if (product.categoryId === categoryId) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  override firstUsedOption(
+    classificationId: string,
+    optionIds: readonly string[],
+  ): string | null {
+    const wanted = new Set(optionIds);
+    const uses = (values: readonly ProductClassificationValue[]) =>
+      values.find(
+        (value) =>
+          value.classificationId === classificationId &&
+          value.optionId !== null &&
+          wanted.has(value.optionId),
+      );
+
+    for (const product of this._items.values()) {
+      const used =
+        uses(product.values) ??
+        product.variants.map((variant) => uses(variant.values)).find(Boolean);
+
+      if (used?.optionId != null) {
+        return used.optionId;
+      }
+    }
+
+    return null;
+  }
+
   override save(product: Product): void {
     this._items.set(product.id, product);
   }

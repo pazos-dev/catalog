@@ -472,6 +472,17 @@ describe("ProductCommands", () => {
       return this._repository.findOwnersOfSkus(skus);
     }
 
+    override existsUsingCategory(categoryId: string): boolean {
+      return this._repository.existsUsingCategory(categoryId);
+    }
+
+    override firstUsedOption(
+      classificationId: string,
+      optionIds: readonly string[],
+    ): string | null {
+      return this._repository.firstUsedOption(classificationId, optionIds);
+    }
+
     override save(product: Product): void {
       this._repository.save(product);
     }

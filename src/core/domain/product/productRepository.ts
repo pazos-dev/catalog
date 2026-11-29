@@ -28,6 +28,19 @@ export default abstract class ProductRepository {
    */
   abstract search(query: ProductQuery): ProductPage;
 
+  /** Verdadero cuando algún producto pertenece a esa categoría. */
+  abstract existsUsingCategory(categoryId: string): boolean;
+
+  /**
+   * Id de la primera de esas opciones que algún producto usa, como valor que lo
+   * describe o como eje de una variante; null si ninguna. Una sola respuesta
+   * para todo el lote: el motor no recorre el catálogo.
+   */
+  abstract firstUsedOption(
+    classificationId: string,
+    optionIds: readonly string[],
+  ): string | null;
+
   abstract save(product: Product): void;
 
   /**

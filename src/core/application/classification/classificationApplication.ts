@@ -132,7 +132,7 @@ export default class ClassificationApplication {
       nextName,
     );
     ClassificationGuard.validRetainedOptions(
-      this._products.findAll(),
+      this._products,
       classification,
       nextOptions,
     );

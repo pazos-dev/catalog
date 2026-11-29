@@ -43,23 +43,4 @@ export default class ClassificationRules {
   }
 
   /** Verdadero cuando el cambio quita una opción que algún producto usa. */
-  static removesUsedOption(
-    products: readonly Product[],
-    classification: Classification,
-    options: readonly ClassificationOption[],
-  ): boolean {
-    const kept = new Set(options.map((option) => option.id));
-
-    return classification.options
-      .filter((option) => !kept.has(option.id))
-      .some((option) =>
-        products.some((product) =>
-          valuesOf(product).some(
-            (value) =>
-              value.classificationId === classification.id &&
-              value.optionId === option.id,
-          ),
-        ),
-      );
-  }
 }

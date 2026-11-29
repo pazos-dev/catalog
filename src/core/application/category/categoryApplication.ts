@@ -104,7 +104,7 @@ export default class CategoryApplication {
   remove(categoryId: string): void {
     const category = CategoryGuard.existing(this._categories, categoryId);
 
-    CategoryGuard.validRemovable(this._products.findAll(), category);
+    CategoryGuard.validRemovable(this._products, category);
     CategoryGuard.validUnchanged(
       this._categories.removeIfUnchanged(category),
       category.id,
