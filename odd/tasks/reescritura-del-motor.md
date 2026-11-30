@@ -40,12 +40,29 @@ S6. **Sin acoplamiento a persistencia.** Un puerto por agregado
 (`AttributeRepository`, `CategoryRepository`); la implementación en memoria vive fuera del dominio,
 en `src/infrastructure/`, y es la que habilita `catalog/in-memory`.
 
+S7. **`Product` deduce sus atributos de la categoría.** Corrección del dueño: "la categoria tiene
+los id de ateibutosnque debe tener. si producto le pasas los atributosnque va a tener not iene
+sentido el deduco que atributos debe tener con los de category". Contrato:
+
+- `Product` recibe `id`, `name`, la `Category` y los **valores** `{ attributeId, value }`. No recibe
+  la lista de atributos: el motor la deduce de `category.attributeIds`.
+- `attributes` expone exactamente un valor por cada atributo que declara la categoría, **en el orden
+  en que la categoría los declara**, sin importar el orden en que llegaron los valores.
+- `categoryId` se deriva de `category.id`.
+- Rechaza: un valor para un atributo que la categoría no declara; un atributo declarado sin valor;
+  un atributo repetido en la entrada; id, nombre, id de atributo o valor en blanco.
+- Sin mutadores, igual que `Category`: para cambiarlo se construye otro.
+- El producto fotografía los atributos de la categoría al construirse: si la categoría suma un
+  atributo después, el producto ya guardado no lo tiene. Consecuencia registrada, no resuelta acá.
+- Sin variantes, sin `sku`, sin repositorio todavía.
+
 ## Tasks
 
 | ID  | Specs | Qué entrega                                                                    | Commit      |
 | --- | ----- | ------------------------------------------------------------------------------ | ----------- |
 | T1  | S1-S2 | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria | `5e14754`   |
 | T2  | S5-S6 | Nombres coherentes (`attributeIds`), README real, `odd/` al día                | este commit |
+| T3  | S7    | `Product` que deduce sus atributos de la categoría                             | reabierta   |
 
 ## Log
 
@@ -69,3 +86,10 @@ L6. "puedes comitear hasta ahora. y a category le fatan los get tambien". Commit
 
 L7. "arregla lod e los nombres incoeresntes el readmee y los odd y comitealo". Este documento
 reemplaza los dos `odd/tasks/*.md` que describían el motor borrado.
+
+L8. "ahora vamos hacer producto primero nivel basico id categoria ateibutos nombre". Se entregó
+`Product` con `id`, `name`, `categoryId` y `attributes`, sin variantes ni puerto.
+
+L9. Corrección: "atiende la categoria tiene los id de ateibutosnque debe tener. si producto le
+pasas los atributosnque va a tener not iene sentido el deduco que atributos debe tener con los de
+category". El producto deja de recibir la lista de atributos: la deduce de la categoría.
