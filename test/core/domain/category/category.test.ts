@@ -5,15 +5,15 @@ import { InvalidCategoryError } from "../../../../src/core/domain/category/categ
 
 describe("Category", () => {
   it("expone los datos recibidos", () => {
-    const category = new Category("cat-1", "Carnes", ["c1", "c2"]);
+    const category = new Category("cat-1", "Carnes", ["a1", "a2"]);
 
     expect(category.id).toBe("cat-1");
     expect(category.name).toBe("Carnes");
-    expect(category.classificationIds).toEqual(["c1", "c2"]);
+    expect(category.attributeIds).toEqual(["a1", "a2"]);
   });
 
-  it("arranca sin clasificaciones", () => {
-    expect(new Category("cat-1", "Carnes").classificationIds).toEqual([]);
+  it("arranca sin atributos", () => {
+    expect(new Category("cat-1", "Carnes").attributeIds).toEqual([]);
   });
 
   it("rechaza un id en blanco", () => {
@@ -30,47 +30,50 @@ describe("Category", () => {
     );
   });
 
-  it("rechaza un id de clasificación en blanco", () => {
-    expect(() => new Category("cat-1", "Carnes", ["c1", " "])).toThrow(
+  it("rechaza un id de atributo en blanco", () => {
+    expect(() => new Category("cat-1", "Carnes", ["a1", " "])).toThrow(
       InvalidCategoryError,
+    );
+    expect(() => new Category("cat-1", "Carnes", ["a1", " "])).toThrow(
+      "los ids de atributo no pueden estar vacíos",
     );
   });
 
-  it("no comparte el arreglo de clasificaciones con quien lo construye", () => {
-    const classificationIds = ["c1"];
+  it("no comparte el arreglo de atributos con quien lo construye", () => {
+    const attributeIds = ["a1"];
 
-    const category = new Category("cat-1", "Carnes", classificationIds);
-    classificationIds.push("c2");
+    const category = new Category("cat-1", "Carnes", attributeIds);
+    attributeIds.push("a2");
 
-    expect(category.classificationIds).toEqual(["c1"]);
+    expect(category.attributeIds).toEqual(["a1"]);
   });
 
-  it("no deja mutar las clasificaciones que declara", () => {
-    const category = new Category("cat-1", "Carnes", ["c1"]);
+  it("no deja mutar los atributos que declara", () => {
+    const category = new Category("cat-1", "Carnes", ["a1"]);
 
     expect(() => {
-      (category.classificationIds as string[]).push("c2");
+      (category.attributeIds as string[]).push("a2");
     }).toThrow(TypeError);
-    expect(category.declaresClassification("c2")).toBe(false);
+    expect(category.declaresAttribute("a2")).toBe(false);
   });
 
-  it("no deja cambiar el id, el nombre ni las clasificaciones", () => {
-    const category = new Category("cat-1", "Carnes", ["c1"]);
+  it("no deja cambiar el id, el nombre ni los atributos", () => {
+    const category = new Category("cat-1", "Carnes", ["a1"]);
 
     expect(Reflect.set(category, "id", "cat-9")).toBe(false);
     expect(Reflect.set(category, "name", "Bebidas")).toBe(false);
-    expect(Reflect.set(category, "classificationIds", ["c9"])).toBe(false);
+    expect(Reflect.set(category, "attributeIds", ["a9"])).toBe(false);
 
     expect(category.id).toBe("cat-1");
     expect(category.name).toBe("Carnes");
-    expect(category.classificationIds).toEqual(["c1"]);
+    expect(category.attributeIds).toEqual(["a1"]);
   });
 
-  it("indica si declara una clasificación", () => {
-    const category = new Category("cat-1", "Carnes", ["c1"]);
+  it("indica si declara un atributo", () => {
+    const category = new Category("cat-1", "Carnes", ["a1"]);
 
-    expect(category.declaresClassification("c1")).toBe(true);
-    expect(category.declaresClassification("c9")).toBe(false);
+    expect(category.declaresAttribute("a1")).toBe(true);
+    expect(category.declaresAttribute("a9")).toBe(false);
   });
 
   it("publica un código de error estable", () => {

@@ -14,11 +14,11 @@ export default class CategoryGuard {
     }
   }
 
-  static validClassificationIds(classificationIds: readonly string[]): void {
-    for (const classificationId of classificationIds) {
-      if (classificationId.trim() === "") {
+  static validAttributeIds(attributeIds: readonly string[]): void {
+    for (const attributeId of attributeIds) {
+      if (attributeId.trim() === "") {
         throw new InvalidCategoryError(
-          "los ids de clasificación no pueden estar vacíos",
+          "los ids de atributo no pueden estar vacíos",
         );
       }
     }
