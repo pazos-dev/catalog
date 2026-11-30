@@ -13,27 +13,34 @@ const motor = new CatalogEngine({
   productRepository: new InMemoryProductRepository(),
 });
 
+// La marca describe el producto; el corte declara que crea una variante por opción.
 const marca = motor.classifications.create({
   id: "c1",
   name: "Marca",
   options: [{ id: "o1", name: "La Superiora" }],
 });
-motor.classifications.create({ id: "c2", name: "Corte" });
+const corte = motor.classifications.create({
+  id: "c2",
+  name: "Corte",
+  options: [
+    { id: "o2", name: "Punta de espalda" },
+    { id: "o3", name: "Tira" },
+  ],
+  varies: true,
+});
 motor.categories.create({
   id: "cat-1",
   name: "Carnes",
-  classificationFieldIds: [marca.id, "c2"],
+  classificationFieldIds: [marca.id, corte.id],
 });
 
+// El alta devuelve el producto con sus variantes ya materializadas.
 const asado = motor.productCommands.create({
   id: "p-1",
   name: "Asado",
   categoryId: "cat-1",
   sku: "CAR-ASADO-01",
-  values: [
-    ProductClassificationValue.fromOption("c1", "o1"),
-    ProductClassificationValue.fromText("c2", "Punta de espalda"),
-  ],
+  values: [ProductClassificationValue.fromOption("c1", "o1")],
 });
 
 const descripcion = motor.productQueries.describe(asado.id);
@@ -42,9 +49,7 @@ console.log(`Producto: ${asado.name} | Categoría: ${asado.categoryId}`);
 console.log("Registro plano:", motor.productQueries.flatten(asado.id));
 console.log(
   "Variantes:",
-  descripcion.variants.map(
-    (variante) => `${variante.sku} (${variante.attributes.length} ejes)`,
-  ),
+  asado.variants.map((variante) => `${variante.id} → ${variante.sku}`),
 );
 console.log(
   `Atributos: ${descripcion.attributes
@@ -53,6 +58,27 @@ console.log(
         `${atributo.classificationName}=${atributo.value ?? "sin informar"}`,
     )
     .join(", ")}`,
+);
+
+// Una clasificación que gana una opción no cambia los productos ya creados.
+motor.classifications.update("c2", {
+  options: [
+    { id: "o2", name: "Punta de espalda" },
+    { id: "o3", name: "Tira" },
+    { id: "o4", name: "Lomo" },
+  ],
+});
+console.log(
+  "Antes de refrescar:",
+  motor.productQueries.describe(asado.id).variants.map((v) => v.sku),
+);
+
+// El refresco agrega sólo las combinaciones que faltan: nunca borra una variante.
+const refrescado = motor.productCommands.refreshVariants(asado.id);
+
+console.log(
+  "Después de refrescar:",
+  refrescado.variants.map((variante) => variante.sku),
 );
 
 try {

@@ -12,9 +12,6 @@ import ProductCommands from "../../../../src/core/application/product/productCom
 import ProductQueries from "../../../../src/core/application/product/productQueries.js";
 import {
   ConcurrentProductModificationError,
-  ProductGridAxisEmptyError,
-  ProductGridAxisNotUsedError,
-  ProductGridNotApplicableError,
   ProductNotFoundError,
   ProductVariantNotFoundError,
   SkuInUseError,
@@ -38,7 +35,11 @@ import ProductVariant from "../../../../src/core/domain/product/productVariant.j
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryClassificationRepository from "../../../../src/infrastructure/inMemoryClassificationRepository.js";
 import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
-import { crearAplicaciones, crearProductoConEjes } from "./productFixtures.js";
+import {
+  crearAplicaciones,
+  crearAplicacionesConVariantes,
+  crearProductoConEjes,
+} from "./productFixtures.js";
 
 /** Valores de clasificación como tuplas comparables. */
 const describirValores = (values: readonly ProductClassificationValue[]) =>
@@ -284,169 +285,6 @@ describe("ProductCommands", () => {
     expect(productRepository.findAll()).toHaveLength(2);
   });
 
-  it("agrega una variante que cubre los mismos ejes", () => {
-    const { commands, productRepository } = crearProductoConEjes();
-    const product = commands.addVariant("p-1", {
-      id: "v-3",
-      sku: "IPH14-BLANCO",
-      values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
-    });
-
-    expect(product.variants.map((variant) => variant.id)).toEqual([
-      "p-1",
-      "v-2",
-      "v-3",
-    ]);
-    expect(product.variants.map((variant) => variant.sku)).toEqual([
-      "IPH14-NEGRO",
-      "IPH14-AZUL",
-      "IPH14-BLANCO",
-    ]);
-    expect(productRepository.findById("p-1")).toBe(product);
-  });
-
-  it("rechaza una variante que no cubre los ejes de las demás", () => {
-    const { commands } = crearProductoConEjes();
-
-    expect(() =>
-      commands.addVariant("p-1", { id: "v-3", sku: "IPH14-BLANCO" }),
-    ).toThrow("todas las variantes deben cubrir los mismos ejes");
-  });
-
-  it("genera el id de la variante cuando el llamador no lo informa", () => {
-    const { commands, productRepository } = crearProductoConEjes();
-    const product = commands.addVariant("p-1", {
-      sku: "IPH14-BLANCO",
-      values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
-    });
-    const nueva = product.variants[2];
-
-    expect(nueva?.id).not.toBe("");
-    expect(nueva?.id).not.toBe("p-1");
-    expect(productRepository.findById("p-1")).toBe(product);
-  });
-
-  it("sigue exigiendo los mismos ejes cuando la variante no trae id", () => {
-    const { commands } = crearProductoConEjes();
-
-    expect(() => commands.addVariant("p-1", { sku: "IPH14-BLANCO" })).toThrow(
-      "todas las variantes deben cubrir los mismos ejes",
-    );
-  });
-
-  it("rechaza un id de variante vacío en lugar de generarlo", () => {
-    const { commands, productRepository } = crearProductoConEjes();
-    const agregar = () =>
-      commands.addVariant("p-1", {
-        id: "",
-        sku: "IPH14-BLANCO",
-        values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
-      });
-
-    expect(agregar).toThrow(InvalidProductVariantError);
-    expect(agregar).toThrow("el id no puede estar vacío");
-    expect(productRepository.findById("p-1")?.variants).toHaveLength(2);
-  });
-
-  it("rechaza una combinación de ejes repetida", () => {
-    const { commands } = crearProductoConEjes();
-    const agregar = () =>
-      commands.addVariant("p-1", {
-        id: "v-3",
-        sku: "IPH14-AZUL-2",
-        values: [ProductClassificationValue.fromOption("c-color", "o-azul")],
-      });
-
-    expect(agregar).toThrow(InvalidProductVariantError);
-    expect(agregar).toThrow(
-      "la combinación de ejes de la variante v-3 está repetida",
-    );
-  });
-
-  it("rechaza un sku repetido al agregar una variante", () => {
-    const { commands } = crearProductoConEjes();
-
-    expect(() =>
-      commands.addVariant("p-1", {
-        id: "v-3",
-        sku: "IPH14-AZUL",
-        values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
-      }),
-    ).toThrow("el sku IPH14-AZUL está repetido");
-  });
-
-  it("rechaza un id de variante repetido", () => {
-    const { commands } = crearProductoConEjes();
-
-    expect(() =>
-      commands.addVariant("p-1", {
-        id: "v-2",
-        sku: "IPH14-BLANCO",
-        values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
-      }),
-    ).toThrow("la variante v-2 está repetida");
-  });
-
-  it("rechaza una clasificación que la categoría no declara en la variante", () => {
-    const { commands } = crearProductoConEjes();
-    const agregar = () =>
-      commands.addVariant("p-1", {
-        id: "v-3",
-        sku: "IPH14-BLANCO",
-        values: [ProductClassificationValue.fromText("c-9", "algo")],
-      });
-
-    expect(agregar).toThrow(InvalidProductValueError);
-    expect(agregar).toThrow("la categoría no declara la clasificación c-9");
-  });
-
-  it("rechaza una opción que la clasificación no declara en la variante", () => {
-    const { commands } = crearProductoConEjes();
-
-    expect(() =>
-      commands.addVariant("p-1", {
-        id: "v-3",
-        sku: "IPH14-BLANCO",
-        values: [ProductClassificationValue.fromOption("c-color", "o-9")],
-      }),
-    ).toThrow(UnknownClassificationOptionError);
-  });
-
-  it("falla con código PRODUCT_NOT_FOUND al agregar una variante a un producto inexistente", () => {
-    const { commands } = crearProductoConEjes();
-    const agregar = () =>
-      commands.addVariant("p-9", {
-        id: "v-3",
-        sku: "IPH14-BLANCO",
-        values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
-      });
-
-    expect(agregar).toThrow(ProductNotFoundError);
-    expect(agregar).toThrow(
-      expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
-    );
-  });
-
-  it("deja intacto el producto guardado cuando la variante nueva es inválida", () => {
-    const { commands, productRepository } = crearProductoConEjes();
-
-    expect(() =>
-      commands.addVariant("p-1", {
-        id: "v-3",
-        sku: "IPH14-AZUL",
-        values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
-      }),
-    ).toThrow(InvalidProductVariantError);
-
-    const stored = productRepository.findById("p-1");
-
-    expect(stored?.variants).toHaveLength(2);
-    expect(stored?.variants.map((variant) => variant.sku)).toEqual([
-      "IPH14-NEGRO",
-      "IPH14-AZUL",
-    ]);
-  });
-
   /** Repositorio con una lectura atrasada: otra escritura ya reemplazó el producto. */
   class RepositorioConLecturaVieja extends ProductRepository {
     constructor(
@@ -568,43 +406,6 @@ describe("ProductCommands", () => {
     return { commands, productRepository, actual };
   };
 
-  it("rechaza agregar una variante cuando el producto guardado cambió", () => {
-    const { commands } = crearProductoConLecturaVieja();
-    const agregar = () =>
-      commands.addVariant("p-1", {
-        id: "v-3",
-        sku: "IPH14-BLANCO",
-        values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
-      });
-
-    expect(agregar).toThrow(ConcurrentProductModificationError);
-    expect(agregar).toThrow(
-      expect.objectContaining({ code: "PRODUCT_CONCURRENT_MODIFICATION" }),
-    );
-  });
-
-  it("no sobrescribe el producto que otra escritura guardó", () => {
-    const { commands, productRepository, actual } =
-      crearProductoConLecturaVieja();
-
-    expect(() =>
-      commands.addVariant("p-1", {
-        id: "v-3",
-        sku: "IPH14-BLANCO",
-        values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
-      }),
-    ).toThrow(ConcurrentProductModificationError);
-
-    const stored = productRepository.findById("p-1");
-
-    expect(stored).toBe(actual);
-    expect(stored?.variants.map((variant) => variant.sku)).toEqual([
-      "IPH14-NEGRO",
-      "IPH14-AZUL",
-      "IPH14-VERDE",
-    ]);
-  });
-
   it("actualiza el nombre y conserva los valores del producto", () => {
     const { commands, productRepository } = crearProductoConEjes();
     const product = commands.update("p-1", { name: "iPhone 15" });
@@ -680,33 +481,6 @@ describe("ProductCommands", () => {
     );
     expect(productRepository.findById("p-1")).toBe(actual);
     expect(productRepository.findById("p-1")?.name).toBe("iPhone 14");
-  });
-
-  it("rechaza agregar una variante con el sku de otro producto", () => {
-    const { commands, productRepository } = crearProductoConEjes();
-
-    commands.create({
-      id: "p-2",
-      name: "Otro",
-      categoryId: "cat-cel",
-      sku: "OTRO-SKU",
-    });
-
-    const agregar = () =>
-      commands.addVariant("p-1", {
-        id: "v-3",
-        sku: "OTRO-SKU",
-        values: [ProductClassificationValue.fromOption("c-color", "o-blanco")],
-      });
-
-    expect(agregar).toThrow(SkuInUseError);
-    expect(agregar).toThrow(
-      expect.objectContaining({ code: "SKU_IN_USE", productId: "p-2" }),
-    );
-    expect(agregar).toThrow("El sku OTRO-SKU ya lo usa el producto p-2");
-    expect(
-      productRepository.findById("p-1")?.variants.map((variant) => variant.sku),
-    ).toEqual(["IPH14-NEGRO", "IPH14-AZUL"]);
   });
 
   it("rechaza actualizar una variante con el sku de otro producto", () => {
@@ -908,55 +682,10 @@ describe("ProductCommands", () => {
     expect(productRepository.findById("p-1")).toBe(actual);
   });
 
-  describe("generateVariants", () => {
-    /**
-     * Producto de una sola variante con dos ejes de opciones; la marca queda como
-     * valor descriptivo del producto. La cuota existe pero la categoría no la declara.
-     */
-    const crearProductoConGrilla = () => {
-      const classificationRepository = new InMemoryClassificationRepository();
-      const categoryRepository = new InMemoryCategoryRepository();
-      const productRepository = new InMemoryProductRepository();
-      const classifications = new ClassificationApplication(
-        classificationRepository,
-        categoryRepository,
-        productRepository,
-      );
-      const categories = new CategoryApplication(
-        categoryRepository,
-        classificationRepository,
-        productRepository,
-      );
+  describe("create con clasificaciones que varían", () => {
+    it("materializa el cartesiano de las clasificaciones que varían", () => {
+      const { commands, productRepository } = crearAplicacionesConVariantes();
 
-      classifications.create({
-        id: "c-color",
-        name: "Color",
-        options: [
-          { id: "o-negro", name: "Negro" },
-          { id: "o-blanco", name: "Blanco" },
-        ],
-      });
-      classifications.create({
-        id: "c-memoria",
-        name: "Memoria",
-        options: [
-          { id: "o-128", name: "128" },
-          { id: "o-256", name: "256" },
-        ],
-      });
-      classifications.create({ id: "c-marca", name: "Marca" });
-      classifications.create({ id: "c-cuota", name: "Cuota" });
-      categories.create({
-        id: "cat-cel",
-        name: "Celulares",
-        classificationFieldIds: ["c-color", "c-memoria", "c-marca"],
-      });
-
-      const commands = new ProductCommands(
-        categoryRepository,
-        classificationRepository,
-        productRepository,
-      );
       const product = commands.create({
         id: "p-1",
         name: "iPhone 14",
@@ -965,81 +694,54 @@ describe("ProductCommands", () => {
         values: [ProductClassificationValue.fromText("c-marca", "Apple")],
       });
 
-      return {
-        commands,
-        classifications,
-        categories,
-        product,
-        categoryRepository,
-        classificationRepository,
-        productRepository,
-      };
-    };
-
-    it("genera el producto cartesiano de dos ejes", () => {
-      const { commands, productRepository } = crearProductoConGrilla();
-      const product = commands.generateVariants("p-1", {
-        axes: [
-          { classificationId: "c-color", optionIds: ["o-negro", "o-blanco"] },
-          { classificationId: "c-memoria", optionIds: ["o-128", "o-256"] },
-        ],
-      });
-
-      expect(product.variants).toHaveLength(4);
-      expect(product.variants.map((variant) => variant.sku)).toEqual([
-        "IPH14-NEGRO-128",
-        "IPH14-NEGRO-256",
-        "IPH14-BLANCO-128",
-        "IPH14-BLANCO-256",
-      ]);
       expect(product.variants.map((variant) => variant.id)).toEqual([
         "p-1:o-negro+o-128",
         "p-1:o-negro+o-256",
         "p-1:o-blanco+o-128",
         "p-1:o-blanco+o-256",
       ]);
+      expect(product.variants.map((variant) => variant.sku)).toEqual([
+        "IPH14-NEGRO-128",
+        "IPH14-NEGRO-256",
+        "IPH14-BLANCO-128",
+        "IPH14-BLANCO-256",
+      ]);
+      expect(
+        product.variants.map((variant) => describirValores(variant.values)),
+      ).toEqual([
+        [
+          ["c-color", "o-negro", null],
+          ["c-memoria", "o-128", null],
+        ],
+        [
+          ["c-color", "o-negro", null],
+          ["c-memoria", "o-256", null],
+        ],
+        [
+          ["c-color", "o-blanco", null],
+          ["c-memoria", "o-128", null],
+        ],
+        [
+          ["c-color", "o-blanco", null],
+          ["c-memoria", "o-256", null],
+        ],
+      ]);
+      expect(describirValores(product.values)).toEqual([
+        ["c-marca", null, "Apple"],
+      ]);
       expect(productRepository.findById("p-1")).toBe(product);
     });
 
-    it("rechaza la grilla cuando un sku compuesto ya es de otro producto", () => {
-      const { commands, productRepository } = crearProductoConGrilla();
-
-      commands.create({
-        id: "p-2",
-        name: "Otro",
-        categoryId: "cat-cel",
-        sku: "IPH14-NEGRO",
+    it("crea una variante por opción cuando una sola clasificación varía", () => {
+      const { commands } = crearAplicacionesConVariantes({
+        classificationFieldIds: ["c-color", "c-marca"],
       });
 
-      const generar = () =>
-        commands.generateVariants("p-1", {
-          axes: [
-            { classificationId: "c-color", optionIds: ["o-negro", "o-blanco"] },
-          ],
-        });
-
-      expect(generar).toThrow(SkuInUseError);
-      expect(generar).toThrow(
-        expect.objectContaining({
-          code: "SKU_IN_USE",
-          sku: "IPH14-NEGRO",
-          productId: "p-2",
-        }),
-      );
-      expect(generar).toThrow("El sku IPH14-NEGRO ya lo usa el producto p-2");
-      expect(
-        productRepository
-          .findById("p-1")
-          ?.variants.map((variant) => variant.sku),
-      ).toEqual(["IPH14"]);
-    });
-
-    it("genera una variante por opción cuando hay un solo eje", () => {
-      const { commands } = crearProductoConGrilla();
-      const product = commands.generateVariants("p-1", {
-        axes: [
-          { classificationId: "c-color", optionIds: ["o-negro", "o-blanco"] },
-        ],
+      const product = commands.create({
+        id: "p-1",
+        name: "iPhone 14",
+        categoryId: "cat-cel",
+        sku: "IPH14",
       });
 
       expect(product.variants.map((variant) => variant.sku)).toEqual([
@@ -1052,171 +754,149 @@ describe("ProductCommands", () => {
       ]);
     });
 
-    it("compone los ids con el que se generó para el producto", () => {
-      const { commands } = crearProductoConGrilla();
-      const producto = commands.create({
-        name: "iPhone 15",
-        categoryId: "cat-cel",
-        sku: "IPH15",
-      });
-      const generado = commands.generateVariants(producto.id, {
-        axes: [
-          { classificationId: "c-color", optionIds: ["o-negro", "o-blanco"] },
-        ],
+    it("respeta el orden en que la categoría declara las clasificaciones", () => {
+      const { commands } = crearAplicacionesConVariantes({
+        classificationFieldIds: ["c-memoria", "c-color", "c-marca"],
       });
 
-      expect(generado.variants.map((variant) => variant.id)).toEqual([
-        `${producto.id}:o-negro`,
-        `${producto.id}:o-blanco`,
+      const product = commands.create({
+        id: "p-1",
+        name: "iPhone 14",
+        categoryId: "cat-cel",
+        sku: "IPH14",
+      });
+
+      expect(product.variants.map((variant) => variant.id)).toEqual([
+        "p-1:o-128+o-negro",
+        "p-1:o-128+o-blanco",
+        "p-1:o-256+o-negro",
+        "p-1:o-256+o-blanco",
       ]);
-      expect(generado.variants.map((variant) => variant.sku)).toEqual([
-        "IPH15-NEGRO",
-        "IPH15-BLANCO",
+      expect(product.variants.map((variant) => variant.sku)).toEqual([
+        "IPH14-128-NEGRO",
+        "IPH14-128-BLANCO",
+        "IPH14-256-NEGRO",
+        "IPH14-256-BLANCO",
       ]);
     });
 
-    it("compone el sku con el de la variante base y la llave de cada opción", () => {
-      const { commands } = crearProductoConGrilla();
+    it("no crea variantes con una clasificación que no declara variar", () => {
+      const { commands, classifications, categories } =
+        crearAplicacionesConVariantes({ classificationFieldIds: [] });
+      classifications.create({
+        id: "c-talle",
+        name: "Talle",
+        options: [
+          { id: "o-s", name: "S" },
+          { id: "o-m", name: "M" },
+        ],
+      });
+      categories.update("cat-cel", { classificationFieldIds: ["c-talle"] });
 
-      commands.create({
-        id: "p-2",
-        name: "iPhone 14 Pro",
+      const product = commands.create({
+        id: "p-1",
+        name: "iPhone 14",
         categoryId: "cat-cel",
-        sku: "IPH14PRO",
+        sku: "IPH14",
       });
 
-      const product = commands.generateVariants("p-2", {
-        axes: [
-          { classificationId: "c-color", optionIds: ["o-negro"] },
-          { classificationId: "c-memoria", optionIds: ["o-128"] },
-        ],
+      expect(product.variants).toHaveLength(1);
+      expect(product.variants[0]?.id).toBe("p-1");
+      expect(product.variants[0]?.sku).toBe("IPH14");
+      expect(product.variants[0]?.values).toEqual([]);
+    });
+
+    it("genera el id del producto una vez y lo usa en cada variante", () => {
+      const { commands } = crearAplicacionesConVariantes({
+        classificationFieldIds: ["c-color"],
+      });
+
+      const product = commands.create({
+        name: "iPhone 14",
+        categoryId: "cat-cel",
+      });
+
+      expect(product.variants.map((variant) => variant.id)).toEqual([
+        `${product.id}:o-negro`,
+        `${product.id}:o-blanco`,
+      ]);
+      expect(product.variants.map((variant) => variant.sku)).toEqual([
+        "BRR-IPHONE-14-NEGRO",
+        "BRR-IPHONE-14-BLANCO",
+      ]);
+    });
+
+    it("compone cada sku desde el semilla que compone la política", () => {
+      const { commands } = crearAplicacionesConVariantes({
+        classificationFieldIds: ["c-color"],
+        skuPolicy: () => "SEM",
+      });
+
+      const product = commands.create({
+        id: "p-1",
+        name: "iPhone 14",
+        categoryId: "cat-cel",
       });
 
       expect(product.variants.map((variant) => variant.sku)).toEqual([
-        "IPH14PRO-NEGRO-128",
-      ]);
-      expect(product.variants.map((variant) => variant.id)).toEqual([
-        "p-2:o-negro+o-128",
+        "SEM-NEGRO",
+        "SEM-BLANCO",
       ]);
     });
 
-    it("conserva los valores del producto y deja solo ejes en las variantes", () => {
-      const { commands } = crearProductoConGrilla();
-      const product = commands.generateVariants("p-1", {
-        axes: [
-          { classificationId: "c-color", optionIds: ["o-negro", "o-blanco"] },
-          { classificationId: "c-memoria", optionIds: ["o-128"] },
-        ],
+    it("rechaza el alta cuando un sku compuesto ya lo usa otro producto", () => {
+      const { commands, categories, productRepository } =
+        crearAplicacionesConVariantes();
+      categories.create({ id: "cat-simple", name: "Simples" });
+      commands.create({
+        id: "p-2",
+        name: "Otro",
+        categoryId: "cat-simple",
+        sku: "IPH14-NEGRO-128",
       });
 
-      expect(describirValores(product.values)).toEqual([
-        ["c-marca", null, "Apple"],
-      ]);
-      expect(
-        product.variants.map((variant) => describirValores(variant.values)),
-      ).toEqual([
-        [
-          ["c-color", "o-negro", null],
-          ["c-memoria", "o-128", null],
-        ],
-        [
-          ["c-color", "o-blanco", null],
-          ["c-memoria", "o-128", null],
-        ],
-      ]);
-    });
-
-    it("rechaza un eje cuya clasificación la categoría no declara", () => {
-      const { commands, productRepository } = crearProductoConGrilla();
-      const generar = () =>
-        commands.generateVariants("p-1", {
-          axes: [{ classificationId: "c-cuota", optionIds: ["o-1"] }],
+      const crear = () =>
+        commands.create({
+          id: "p-1",
+          name: "iPhone 14",
+          categoryId: "cat-cel",
+          sku: "IPH14",
         });
 
-      expect(generar).toThrow(InvalidProductValueError);
-      expect(generar).toThrow(
-        "la categoría no declara la clasificación c-cuota",
+      expect(crear).toThrow(SkuInUseError);
+      expect(crear).toThrow(
+        expect.objectContaining({
+          code: "SKU_IN_USE",
+          sku: "IPH14-NEGRO-128",
+          productId: "p-2",
+        }),
       );
-      expect(productRepository.findById("p-1")?.variants).toHaveLength(1);
+      expect(productRepository.findById("p-1")).toBeNull();
+      expect(productRepository.findAll()).toHaveLength(1);
     });
 
-    it("rechaza un eje con una clasificación inexistente", () => {
-      const { commands } = crearProductoConGrilla();
-      const generar = () =>
-        commands.generateVariants("p-1", {
-          axes: [{ classificationId: "c-9", optionIds: ["o-1"] }],
+    it("rechaza describir con un valor una clasificación que varía", () => {
+      const { commands, productRepository } = crearAplicacionesConVariantes();
+
+      const crear = () =>
+        commands.create({
+          id: "p-1",
+          name: "iPhone 14",
+          categoryId: "cat-cel",
+          sku: "IPH14",
+          values: [ProductClassificationValue.fromOption("c-color", "o-negro")],
         });
 
-      expect(generar).toThrow(ClassificationNotFoundError);
-      expect(generar).toThrow(
-        expect.objectContaining({ code: "CLASSIFICATION_NOT_FOUND" }),
+      expect(crear).toThrow(InvalidProductValueError);
+      expect(crear).toThrow(
+        "la clasificación c-color no puede estar en el producto y en sus variantes",
       );
+      expect(productRepository.findAll()).toHaveLength(0);
     });
 
-    it("rechaza una opción que la clasificación no declara", () => {
-      const { commands, productRepository } = crearProductoConGrilla();
-      const generar = () =>
-        commands.generateVariants("p-1", {
-          axes: [{ classificationId: "c-color", optionIds: ["o-9"] }],
-        });
-
-      expect(generar).toThrow(UnknownClassificationOptionError);
-      expect(generar).toThrow(
-        expect.objectContaining({ code: "CLASSIFICATION_OPTION_NOT_FOUND" }),
-      );
-      expect(productRepository.findById("p-1")?.variants).toHaveLength(1);
-    });
-
-    it("rechaza un eje sin opciones", () => {
-      const { commands, productRepository } = crearProductoConGrilla();
-      const generar = () =>
-        commands.generateVariants("p-1", {
-          axes: [{ classificationId: "c-color", optionIds: [] }],
-        });
-
-      expect(generar).toThrow(ProductGridAxisEmptyError);
-      expect(generar).toThrow(
-        expect.objectContaining({ code: "PRODUCT_GRID_AXIS_EMPTY" }),
-      );
-      expect(
-        productRepository
-          .findById("p-1")
-          ?.variants.map((variant) => variant.sku),
-      ).toEqual(["IPH14"]);
-    });
-
-    it("rechaza un producto que ya tiene variantes con ejes", () => {
-      const { commands, productRepository } = crearProductoConEjes();
-      const generar = () =>
-        commands.generateVariants("p-1", {
-          axes: [{ classificationId: "c-color", optionIds: ["o-negro"] }],
-        });
-
-      expect(generar).toThrow(ProductGridNotApplicableError);
-      expect(generar).toThrow(
-        expect.objectContaining({ code: "PRODUCT_GRID_NOT_APPLICABLE" }),
-      );
-      expect(productRepository.findById("p-1")?.variants).toHaveLength(2);
-    });
-
-    it("falla con código PRODUCT_NOT_FOUND cuando el producto no existe", () => {
-      const { commands } = crearProductoConGrilla();
-      const generar = () =>
-        commands.generateVariants("p-9", {
-          axes: [{ classificationId: "c-color", optionIds: ["o-negro"] }],
-        });
-
-      expect(generar).toThrow(ProductNotFoundError);
-      expect(generar).toThrow(
-        expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
-      );
-    });
-
-    it("no guarda nada cuando el sku compuesto se repite", () => {
+    it("no guarda nada cuando dos opciones componen el mismo sku", () => {
       const { commands, classifications, categories, productRepository } =
-        crearProductoConGrilla();
-
-      // Dos opciones con el mismo nombre dejan la misma llave: el sku se repite.
+        crearAplicacionesConVariantes({ classificationFieldIds: [] });
       classifications.create({
         id: "c-acabado",
         name: "Acabado",
@@ -1224,87 +904,257 @@ describe("ProductCommands", () => {
           { id: "o-a", name: "Negro" },
           { id: "o-b", name: "NEGRO" },
         ],
+        varies: true,
       });
-      categories.update("cat-cel", {
-        classificationFieldIds: [
-          "c-color",
-          "c-memoria",
-          "c-marca",
-          "c-acabado",
-        ],
-      });
+      categories.update("cat-cel", { classificationFieldIds: ["c-acabado"] });
 
-      const generar = () =>
-        commands.generateVariants("p-1", {
-          axes: [{ classificationId: "c-acabado", optionIds: ["o-a", "o-b"] }],
+      const crear = () =>
+        commands.create({
+          id: "p-1",
+          name: "iPhone 14",
+          categoryId: "cat-cel",
+          sku: "IPH14",
         });
 
-      expect(generar).toThrow(InvalidProductVariantError);
-      expect(generar).toThrow("el sku IPH14-NEGRO está repetido");
+      expect(crear).toThrow(InvalidProductVariantError);
+      expect(crear).toThrow("el sku IPH14-NEGRO está repetido");
+      expect(productRepository.findById("p-1")).toBeNull();
+    });
+  });
 
-      const stored = productRepository.findById("p-1");
+  describe("refreshVariants", () => {
+    /** Producto de cuatro variantes: color por memoria, con la marca descripta. */
+    const crearProductoConVariantes = (commands: ProductCommands) =>
+      commands.create({
+        id: "p-1",
+        name: "iPhone 14",
+        categoryId: "cat-cel",
+        sku: "IPH14",
+        values: [ProductClassificationValue.fromText("c-marca", "Apple")],
+      });
 
-      expect(stored?.variants.map((variant) => variant.id)).toEqual(["p-1"]);
-      expect(stored?.variants.map((variant) => variant.sku)).toEqual(["IPH14"]);
+    const coloresConVerde = [
+      { id: "o-negro", name: "Negro" },
+      { id: "o-blanco", name: "Blanco" },
+      { id: "o-verde", name: "Verde" },
+    ];
+
+    it("agrega sólo las combinaciones que faltan cuando una clasificación suma una opción", () => {
+      const { commands, classifications, productRepository } =
+        crearAplicacionesConVariantes();
+      const creado = crearProductoConVariantes(commands);
+
+      classifications.update("c-color", { options: coloresConVerde });
+
+      const product = commands.refreshVariants("p-1");
+
+      expect(product.variants.map((variant) => variant.id)).toEqual([
+        "p-1:o-negro+o-128",
+        "p-1:o-negro+o-256",
+        "p-1:o-blanco+o-128",
+        "p-1:o-blanco+o-256",
+        "p-1:o-verde+o-128",
+        "p-1:o-verde+o-256",
+      ]);
+      expect(product.variants.map((variant) => variant.sku)).toEqual([
+        "IPH14-NEGRO-128",
+        "IPH14-NEGRO-256",
+        "IPH14-BLANCO-128",
+        "IPH14-BLANCO-256",
+        "IPH14-VERDE-128",
+        "IPH14-VERDE-256",
+      ]);
+      expect(product.variants[0]).toBe(creado.variants[0]);
+      expect(product.variants.slice(0, 4)).toEqual(creado.variants);
+      expect(product.createdAt).toBe(creado.createdAt);
+      expect(product.values).toBe(creado.values);
+      expect(productRepository.findById("p-1")).toBe(product);
     });
 
-    /** Grilla leída antes de que otra escritura reemplazara el producto guardado. */
-    const crearGrillaConLecturaVieja = () => {
-      const grid = crearProductoConGrilla();
-      const actual = new Product(
-        "p-1",
-        grid.product.name,
-        grid.product.categoryId,
-        grid.product.values,
-        [new ProductVariant("p-1", "IPH14-NUEVO")],
+    it("conserva las variantes existentes aunque sus ids no sean los compuestos", () => {
+      const { commands, classifications, productRepository } =
+        crearAplicacionesConVariantes({
+          classificationFieldIds: ["c-color", "c-marca"],
+        });
+      classifications.update("c-color", { options: coloresConVerde });
+      productRepository.save(
+        new Product(
+          "p-1",
+          "iPhone 14",
+          "cat-cel",
+          [],
+          [
+            new ProductVariant("p-1", "IPH14-NEGRO", [
+              ProductClassificationValue.fromOption("c-color", "o-negro"),
+            ]),
+            new ProductVariant("v-2", "IPH14-BLANCO", [
+              ProductClassificationValue.fromOption("c-color", "o-blanco"),
+            ]),
+          ],
+        ),
       );
 
-      grid.productRepository.save(actual);
+      const product = commands.refreshVariants("p-1");
 
-      return {
-        commands: new ProductCommands(
-          grid.categoryRepository,
-          grid.classificationRepository,
-          new RepositorioConLecturaVieja(grid.productRepository, grid.product),
-        ),
-        productRepository: grid.productRepository,
-        actual,
-      };
-    };
+      expect(product.variants.map((variant) => variant.id)).toEqual([
+        "p-1",
+        "v-2",
+        "p-1:o-verde",
+      ]);
+      expect(product.variants.map((variant) => variant.sku)).toEqual([
+        "IPH14-NEGRO",
+        "IPH14-BLANCO",
+        "IPH14-VERDE",
+      ]);
+    });
 
-    it("lanza PRODUCT_CONCURRENT_MODIFICATION cuando el producto guardado cambió", () => {
-      const { commands, productRepository, actual } =
-        crearGrillaConLecturaVieja();
-      const generar = () =>
-        commands.generateVariants("p-1", {
-          axes: [
-            { classificationId: "c-color", optionIds: ["o-negro", "o-blanco"] },
-          ],
-        });
+    it("no toca el producto cuando no hay combinaciones nuevas", () => {
+      const { commands, productRepository } = crearAplicacionesConVariantes();
+      const creado = crearProductoConVariantes(commands);
 
-      expect(generar).toThrow(ConcurrentProductModificationError);
-      expect(generar).toThrow(
+      expect(commands.refreshVariants("p-1")).toBe(creado);
+      expect(productRepository.findById("p-1")).toBe(creado);
+    });
+
+    it("no agrega nada cuando la categoría no declara clasificaciones que varíen", () => {
+      const { commands } = crearAplicaciones();
+      const creado = commands.create({
+        id: "p-1",
+        name: "Asado",
+        categoryId: "cat-1",
+        sku: "SKU-1",
+      });
+
+      expect(commands.refreshVariants("p-1")).toBe(creado);
+    });
+
+    it("falla con código PRODUCT_NOT_FOUND cuando el producto no existe", () => {
+      const { commands } = crearAplicacionesConVariantes();
+      const refrescar = () => commands.refreshVariants("p-9");
+
+      expect(refrescar).toThrow(ProductNotFoundError);
+      expect(refrescar).toThrow(
+        expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
+      );
+    });
+
+    it("rechaza el alta de una variante cuyo sku ya usa otro producto", () => {
+      const { commands, classifications, categories, productRepository } =
+        crearAplicacionesConVariantes();
+      const creado = crearProductoConVariantes(commands);
+      classifications.update("c-color", { options: coloresConVerde });
+      categories.create({ id: "cat-simple", name: "Simples" });
+      commands.create({
+        id: "p-2",
+        name: "Otro",
+        categoryId: "cat-simple",
+        sku: "IPH14-VERDE-128",
+      });
+
+      const refrescar = () => commands.refreshVariants("p-1");
+
+      expect(refrescar).toThrow(SkuInUseError);
+      expect(refrescar).toThrow(
+        expect.objectContaining({
+          code: "SKU_IN_USE",
+          sku: "IPH14-VERDE-128",
+          productId: "p-2",
+        }),
+      );
+      expect(productRepository.findById("p-1")).toBe(creado);
+      expect(productRepository.findById("p-1")?.variants).toHaveLength(4);
+    });
+
+    it("rechaza guardar cuando el producto guardado cambió", () => {
+      const {
+        commands,
+        classifications,
+        categoryRepository,
+        classificationRepository,
+        productRepository,
+      } = crearAplicacionesConVariantes();
+      const creado = crearProductoConVariantes(commands);
+      classifications.update("c-color", { options: coloresConVerde });
+      const actual = new Product(
+        creado.id,
+        "iPhone 15",
+        creado.categoryId,
+        creado.values,
+        creado.variants,
+        creado.createdAt,
+        creado.updatedAt,
+      );
+      productRepository.save(actual);
+      const conLecturaVieja = new ProductCommands(
+        categoryRepository,
+        classificationRepository,
+        new RepositorioConLecturaVieja(productRepository, creado),
+      );
+
+      const refrescar = () => conLecturaVieja.refreshVariants("p-1");
+
+      expect(refrescar).toThrow(ConcurrentProductModificationError);
+      expect(refrescar).toThrow(
         expect.objectContaining({ code: "PRODUCT_CONCURRENT_MODIFICATION" }),
       );
       expect(productRepository.findById("p-1")).toBe(actual);
-      expect(
-        productRepository
-          .findById("p-1")
-          ?.variants.map((variant) => variant.sku),
-      ).toEqual(["IPH14-NUEVO"]);
+      expect(productRepository.findById("p-1")?.variants).toHaveLength(4);
     });
 
-    it("rechaza una grilla sin ejes", () => {
-      const { commands, productRepository } = crearProductoConGrilla();
+    /** Cuenta las lecturas de skus que pide el refresco. */
+    class RepositorioQueCuenta extends InMemoryProductRepository {
+      lecturas = 0;
 
-      expect(() => commands.generateVariants("p-1", { axes: [] })).toThrow(
-        "La grilla del producto p-1 no declara ningún eje",
-      );
-      expect(
-        productRepository
-          .findById("p-1")
-          ?.variants.map((variant) => variant.sku),
-      ).toEqual(["IPH14"]);
+      override findOwnersOfSkus(skus: readonly string[]): readonly Product[] {
+        this.lecturas += 1;
+
+        return super.findOwnersOfSkus(skus);
+      }
+    }
+
+    /** Cuenta las lecturas de clasificaciones que pide el refresco. */
+    class ClasificacionesQueCuentan extends InMemoryClassificationRepository {
+      lecturas = 0;
+
+      override findById(id: string): Classification | null {
+        this.lecturas += 1;
+
+        return super.findById(id);
+      }
+    }
+
+    it("resuelve los skus nuevos en una sola lectura", () => {
+      const productRepository = new RepositorioQueCuenta();
+      const { commands, classifications } = crearAplicacionesConVariantes({
+        productRepository,
+      });
+      crearProductoConVariantes(commands);
+      classifications.update("c-color", { options: coloresConVerde });
+      const antes = productRepository.lecturas;
+
+      commands.refreshVariants("p-1");
+
+      expect(productRepository.lecturas - antes).toBe(1);
+    });
+
+    it("resuelve cada clasificación una sola vez", () => {
+      const classificationRepository = new ClasificacionesQueCuentan();
+      const { commands, classifications } = crearAplicacionesConVariantes({
+        classificationFieldIds: ["c-color", "c-memoria"],
+        classificationRepository,
+      });
+      commands.create({
+        id: "p-1",
+        name: "iPhone 14",
+        categoryId: "cat-cel",
+        sku: "IPH14",
+      });
+      classifications.update("c-color", { options: coloresConVerde });
+      const antes = classificationRepository.lecturas;
+
+      commands.refreshVariants("p-1");
+
+      expect(classificationRepository.lecturas - antes).toBe(2);
     });
   });
 
@@ -1521,11 +1371,7 @@ describe("ProductCommands", () => {
         categoryId: "cat-1",
         sku: "BASE-1",
       });
-      commands.generateVariants("p-1", {
-        axes: [
-          { classificationId: "c-color", optionIds: ["o-negro", "o-azul"] },
-        ],
-      });
+      commands.updateVariant("p-1", "p-1", { sku: "BASE-1-AZUL" });
 
       const product = commands.create({
         id: "p-2",
@@ -1648,35 +1494,6 @@ describe("ProductCommands sin leer el catálogo entero", () => {
     ).toThrow(SkuInUseError);
   });
 
-  it("agrega una variante", () => {
-    const { commands, productRepository } = crearAplicacionesSinCatalogo();
-
-    productRepository.save(
-      new Product(
-        "p-1",
-        "iPhone 14",
-        "cat-cel",
-        [],
-        [
-          new ProductVariant("p-1", "IPH-1", [
-            ProductClassificationValue.fromOption("c-color", "o-negro"),
-          ]),
-        ],
-      ),
-    );
-
-    const product = commands.addVariant("p-1", {
-      id: "v-2",
-      sku: "IPH-1-AZUL",
-      values: [ProductClassificationValue.fromOption("c-color", "o-azul")],
-    });
-
-    expect(product.variants.map((variant) => variant.sku)).toEqual([
-      "IPH-1",
-      "IPH-1-AZUL",
-    ]);
-  });
-
   it("actualiza el sku de una variante", () => {
     const { commands } = crearAplicacionesSinCatalogo();
 
@@ -1692,26 +1509,6 @@ describe("ProductCommands sin leer el catálogo entero", () => {
     });
 
     expect(product.variants[0]?.sku).toBe("IPH-1");
-  });
-
-  it("genera la grilla de variantes", () => {
-    const { commands } = crearAplicacionesSinCatalogo();
-
-    commands.create({
-      id: "p-1",
-      name: "iPhone 14",
-      categoryId: "cat-cel",
-      sku: "IPH-1",
-    });
-
-    const product = commands.generateVariants("p-1", {
-      axes: [{ classificationId: "c-color", optionIds: ["o-negro", "o-azul"] }],
-    });
-
-    expect(product.variants.map((variant) => variant.sku)).toEqual([
-      "IPH-1-NEGRO",
-      "IPH-1-AZUL",
-    ]);
   });
 });
 
@@ -1754,6 +1551,7 @@ describe("ProductCommands lee los skus una sola vez por escritura", () => {
         { id: "o-negro", name: "Negro" },
         { id: "o-azul", name: "Azul" },
       ],
+      varies: true,
     });
     categories.create({
       id: "cat-cel",
@@ -1789,54 +1587,26 @@ describe("ProductCommands lee los skus una sola vez por escritura", () => {
     expect(productRepository.lecturas).toBe(1);
   });
 
-  it("una lectura al agregar una variante", () => {
+  it("una lectura para todas las variantes del alta", () => {
     const { commands, productRepository } = crearAplicacionesQueCuentan();
 
-    productRepository.save(
-      new Product(
-        "p-1",
-        "iPhone 14",
-        "cat-cel",
-        [],
-        [
-          new ProductVariant("p-1", "IPH-1", [
-            ProductClassificationValue.fromOption("c-color", "o-negro"),
-          ]),
-        ],
-      ),
-    );
-    const antes = productRepository.lecturas;
-
-    commands.addVariant("p-1", {
-      id: "v-2",
-      sku: "IPH-1-AZUL",
-      values: [ProductClassificationValue.fromOption("c-color", "o-azul")],
-    });
-
-    expect(productRepository.lecturas - antes).toBe(1);
-  });
-
-  it("una lectura para toda la grilla de variantes", () => {
-    const { commands, productRepository } = crearAplicacionesQueCuentan();
-
-    commands.create({
+    const product = commands.create({
       id: "p-1",
       name: "iPhone 14",
       categoryId: "cat-cel",
       sku: "IPH-1",
     });
-    const antes = productRepository.lecturas;
 
-    commands.generateVariants("p-1", {
-      axes: [{ classificationId: "c-color", optionIds: ["o-negro", "o-azul"] }],
-    });
-
-    expect(productRepository.lecturas - antes).toBe(1);
+    expect(product.variants.map((variant) => variant.sku)).toEqual([
+      "IPH-1-NEGRO",
+      "IPH-1-AZUL",
+    ]);
+    expect(productRepository.lecturas).toBe(1);
   });
 });
 
-describe("ProductCommands lee cada clasificación una sola vez en la grilla", () => {
-  /** Cuenta las lecturas de clasificaciones que pide cada operación. */
+describe("ProductCommands lee cada clasificación una sola vez al crear", () => {
+  /** Cuenta las lecturas de clasificaciones que pide cada alta. */
   class RepositorioQueCuentaClasificaciones extends InMemoryClassificationRepository {
     lecturas = 0;
 
@@ -1847,7 +1617,7 @@ describe("ProductCommands lee cada clasificación una sola vez en la grilla", ()
     }
   }
 
-  const crearAplicaciones = () => {
+  const crearAplicacionesQueCuentan = () => {
     const classificationRepository = new RepositorioQueCuentaClasificaciones();
     const categoryRepository = new InMemoryCategoryRepository();
     const productRepository = new InMemoryProductRepository();
@@ -1867,55 +1637,45 @@ describe("ProductCommands lee cada clasificación una sola vez en la grilla", ()
       productRepository,
     );
 
-    for (const [id, name, options] of [
-      [
-        "c-color",
-        "Color",
-        [
-          { id: "o-negro", name: "Negro" },
-          { id: "o-azul", name: "Azul" },
-          { id: "o-gris", name: "Gris" },
-        ],
+    classifications.create({
+      id: "c-color",
+      name: "Color",
+      options: [
+        { id: "o-negro", name: "Negro" },
+        { id: "o-azul", name: "Azul" },
+        { id: "o-gris", name: "Gris" },
       ],
-      [
-        "c-talle",
-        "Talle",
-        [
-          { id: "o-s", name: "S" },
-          { id: "o-m", name: "M" },
-          { id: "o-l", name: "L" },
-        ],
+      varies: true,
+    });
+    classifications.create({
+      id: "c-talle",
+      name: "Talle",
+      options: [
+        { id: "o-s", name: "S" },
+        { id: "o-m", name: "M" },
+        { id: "o-l", name: "L" },
       ],
-    ] as const) {
-      classifications.create({ id, name, options: [...options] });
-    }
+      varies: true,
+    });
     categories.create({
       id: "cat-cel",
       name: "Celulares",
       classificationFieldIds: ["c-color", "c-talle"],
     });
-    commands.create({
-      id: "p-1",
-      name: "iPhone 14",
-      categoryId: "cat-cel",
-      sku: "IPH-1",
-    });
 
     return { commands, classificationRepository };
   };
 
-  it("lee las dos clasificaciones una vez para una grilla de nueve variantes", () => {
-    const { commands, classificationRepository } = crearAplicaciones();
+  it("lee las dos clasificaciones una vez para nueve variantes", () => {
+    const { commands, classificationRepository } =
+      crearAplicacionesQueCuentan();
     const antes = classificationRepository.lecturas;
 
-    const product = commands.generateVariants("p-1", {
-      axes: [
-        {
-          classificationId: "c-color",
-          optionIds: ["o-negro", "o-azul", "o-gris"],
-        },
-        { classificationId: "c-talle", optionIds: ["o-s", "o-m", "o-l"] },
-      ],
+    const product = commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: "cat-cel",
+      sku: "IPH-1",
     });
 
     expect(product.variants).toHaveLength(9);
@@ -1960,244 +1720,5 @@ describe("ProductCommands y la fecha de creación", () => {
     expect(Date.parse(actualizado.updatedAt)).toBeGreaterThan(
       Date.parse("2024-01-15T10:00:00.000Z"),
     );
-  });
-});
-
-/**
- * Grilla de dos ejes ya generada: color (dos de sus tres opciones) por memoria
- * (dos de sus tres opciones). La marca queda como valor del producto.
- */
-const crearGrilla = (
-  productRepository: InMemoryProductRepository = new InMemoryProductRepository(),
-  classificationRepository: InMemoryClassificationRepository = new InMemoryClassificationRepository(),
-) => {
-  const categoryRepository = new InMemoryCategoryRepository();
-  const classifications = new ClassificationApplication(
-    classificationRepository,
-    categoryRepository,
-    productRepository,
-  );
-  const categories = new CategoryApplication(
-    categoryRepository,
-    classificationRepository,
-    productRepository,
-  );
-
-  classifications.create({
-    id: "c-color",
-    name: "Color",
-    options: [
-      { id: "o-negro", name: "Negro" },
-      { id: "o-blanco", name: "Blanco" },
-      { id: "o-verde", name: "Verde" },
-    ],
-  });
-  classifications.create({
-    id: "c-memoria",
-    name: "Memoria",
-    options: [
-      { id: "o-128", name: "128" },
-      { id: "o-256", name: "256" },
-      { id: "o-512", name: "512" },
-    ],
-  });
-  classifications.create({ id: "c-marca", name: "Marca" });
-  categories.create({
-    id: "cat-cel",
-    name: "Celulares",
-    classificationFieldIds: ["c-color", "c-memoria", "c-marca"],
-  });
-
-  const commands = new ProductCommands(
-    categoryRepository,
-    classificationRepository,
-    productRepository,
-  );
-
-  commands.create({
-    id: "p-1",
-    name: "iPhone 14",
-    categoryId: "cat-cel",
-    sku: "IPH14",
-    values: [ProductClassificationValue.fromText("c-marca", "Apple")],
-  });
-
-  commands.generateVariants("p-1", {
-    axes: [
-      { classificationId: "c-color", optionIds: ["o-negro", "o-blanco"] },
-      { classificationId: "c-memoria", optionIds: ["o-128", "o-256"] },
-    ],
-  });
-
-  return { commands, productRepository, classificationRepository };
-};
-
-describe("ProductCommands.expandGrid", () => {
-  it("agrega sólo las combinaciones que faltan cuando el eje suma una opción", () => {
-    const { commands, productRepository } = crearGrilla();
-
-    const product = commands.expandGrid("p-1", {
-      classificationId: "c-color",
-      optionIds: ["o-verde"],
-    });
-
-    expect(product.variants.map((variant) => variant.sku)).toEqual([
-      "IPH14-NEGRO-128",
-      "IPH14-NEGRO-256",
-      "IPH14-BLANCO-128",
-      "IPH14-BLANCO-256",
-      "IPH14-VERDE-128",
-      "IPH14-VERDE-256",
-    ]);
-    expect(product.variants.map((variant) => variant.id)).toEqual([
-      "p-1:o-negro+o-128",
-      "p-1:o-negro+o-256",
-      "p-1:o-blanco+o-128",
-      "p-1:o-blanco+o-256",
-      "p-1:o-verde+o-128",
-      "p-1:o-verde+o-256",
-    ]);
-    expect(productRepository.findById("p-1")).toBe(product);
-  });
-
-  it("agrega las combinaciones nuevas de memoria y conserva los demás ejes", () => {
-    const { commands } = crearGrilla();
-
-    const product = commands.expandGrid("p-1", {
-      classificationId: "c-memoria",
-      optionIds: ["o-512"],
-    });
-    const agregada = product.variants.find(
-      (variant) => variant.sku === "IPH14-BLANCO-512",
-    );
-
-    expect(product.variants).toHaveLength(6);
-    expect(
-      agregada?.values.map((value) => [value.classificationId, value.optionId]),
-    ).toEqual([
-      ["c-color", "o-blanco"],
-      ["c-memoria", "o-512"],
-    ]);
-    expect(product.variants.map((variant) => variant.sku).slice(0, 4)).toEqual([
-      "IPH14-NEGRO-128",
-      "IPH14-NEGRO-256",
-      "IPH14-BLANCO-128",
-      "IPH14-BLANCO-256",
-    ]);
-  });
-
-  it("no toca el producto cuando las opciones ya están en la grilla", () => {
-    const { commands, productRepository } = crearGrilla();
-    const original = productRepository.findById("p-1");
-
-    const product = commands.expandGrid("p-1", {
-      classificationId: "c-color",
-      optionIds: ["o-negro", "o-blanco"],
-    });
-
-    expect(product).toBe(original);
-    expect(productRepository.findById("p-1")).toBe(original);
-  });
-
-  it("rechaza un eje que el producto no usa", () => {
-    const { commands, productRepository } = crearGrilla();
-    const original = productRepository.findById("p-1");
-
-    const expandir = () =>
-      commands.expandGrid("p-1", {
-        classificationId: "c-marca",
-        optionIds: ["o-apple"],
-      });
-
-    expect(expandir).toThrow(ProductGridAxisNotUsedError);
-    expect(expandir).toThrow(
-      expect.objectContaining({
-        code: "PRODUCT_GRID_AXIS_NOT_USED",
-        productId: "p-1",
-        classificationId: "c-marca",
-      }),
-    );
-    expect(productRepository.findById("p-1")).toBe(original);
-  });
-
-  it("falla con código PRODUCT_NOT_FOUND cuando el producto no existe", () => {
-    const { commands } = crearGrilla();
-    const expandir = () =>
-      commands.expandGrid("p-9", {
-        classificationId: "c-color",
-        optionIds: ["o-verde"],
-      });
-
-    expect(expandir).toThrow(ProductNotFoundError);
-    expect(expandir).toThrow(
-      expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
-    );
-  });
-
-  it("rechaza una opción que la clasificación no declara", () => {
-    const { commands } = crearGrilla();
-
-    expect(() =>
-      commands.expandGrid("p-1", {
-        classificationId: "c-color",
-        optionIds: ["o-rosa"],
-      }),
-    ).toThrow(UnknownClassificationOptionError);
-  });
-});
-
-describe("ProductCommands.expandGrid lee una sola vez", () => {
-  /** Cuenta las lecturas de skus que pide cada operación. */
-  class RepositorioQueCuenta extends InMemoryProductRepository {
-    lecturas = 0;
-
-    override findOwnersOfSkus(skus: readonly string[]): readonly Product[] {
-      this.lecturas += 1;
-
-      return super.findOwnersOfSkus(skus);
-    }
-  }
-
-  /** Cuenta las lecturas de clasificaciones que pide cada operación. */
-  class ClasificacionesQueCuentan extends InMemoryClassificationRepository {
-    lecturas = 0;
-
-    override findById(id: string): Classification | null {
-      this.lecturas += 1;
-
-      return super.findById(id);
-    }
-  }
-
-  it("resuelve los skus nuevos en una sola lectura", () => {
-    const productRepository = new RepositorioQueCuenta();
-    const { commands } = crearGrilla(
-      productRepository,
-      new ClasificacionesQueCuentan(),
-    );
-    const antes = productRepository.lecturas;
-
-    commands.expandGrid("p-1", {
-      classificationId: "c-color",
-      optionIds: ["o-verde"],
-    });
-
-    expect(productRepository.lecturas - antes).toBe(1);
-  });
-
-  it("resuelve cada clasificación de la grilla una sola vez", () => {
-    const classificationRepository = new ClasificacionesQueCuentan();
-    const { commands } = crearGrilla(
-      new InMemoryProductRepository(),
-      classificationRepository,
-    );
-    const antes = classificationRepository.lecturas;
-
-    commands.expandGrid("p-1", {
-      classificationId: "c-color",
-      optionIds: ["o-verde"],
-    });
-
-    expect(classificationRepository.lecturas - antes).toBe(2);
   });
 });

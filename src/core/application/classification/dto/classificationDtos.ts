@@ -13,6 +13,8 @@ export type CreateClassificationInput = {
   readonly id?: string;
   readonly name: string;
   readonly options?: readonly ClassificationOptionInput[];
+  /** Sus opciones crean las variantes del producto; por defecto no. */
+  readonly varies?: boolean;
 };
 
 /** Datos de entrada para actualizar una clasificación existente. */
@@ -21,6 +23,8 @@ export type UpdateClassificationInput = {
   readonly name?: string;
   /** Opciones declaradas; si se omiten, conservan las actuales. */
   readonly options?: readonly ClassificationOptionInput[];
+  /** Marca de variantes; si se omite, conserva la actual. */
+  readonly varies?: boolean;
 };
 
 /** Ventana pedida para una lista; cada extremo tiene su valor por defecto. */

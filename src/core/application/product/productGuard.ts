@@ -1,5 +1,4 @@
 import type Category from "../../domain/category/category.js";
-import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import type Classification from "../../domain/classification/classification.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import { InvalidProductValueError } from "../../domain/product/productErrors.js";
@@ -8,21 +7,15 @@ import ProductInvariantGuard from "../../domain/product/productGuard.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
 import type ProductClassificationValue from "../../domain/product/productValue.js";
 import type ProductVariant from "../../domain/product/productVariant.js";
-import CategoryGuard from "../category/categoryGuard.js";
+import ProductVariantGuard from "../../domain/product/productVariantGuard.js";
 import CategoryRules from "../category/categoryRules.js";
 import ClassificationGuard from "../classification/classificationGuard.js";
-import type { VariantAxisInput } from "./dto/productDtos.js";
 import {
   ConcurrentProductModificationError,
-  ProductGridAxisEmptyError,
-  ProductGridAxisNotUsedError,
-  ProductGridEmptyError,
-  ProductGridNotApplicableError,
   ProductNotFoundError,
   ProductVariantNotFoundError,
   SkuInUseError,
 } from "./productErrors.js";
-import ProductRules, { type GridAxis } from "./productRules.js";
 
 /** Precondiciones del producto: dependen de lo que los repositorios guardan. */
 export default class ProductGuard {
@@ -95,117 +88,34 @@ export default class ProductGuard {
     }
   }
 
-  /** Exige que la grilla declare al menos un eje. */
-  static validGridAxes(productId: string, axes: readonly unknown[]): void {
-    if (axes.length === 0) {
-      throw new ProductGridEmptyError(productId);
-    }
-  }
-
   /**
-   * Devuelve la variante base de la grilla: el producto debe tener una única
-   * variante y esa variante no puede llevar valores.
+   * Clasificaciones de la categoría que crean variantes, en el orden en que la
+   * categoría las declara. Una clasificación sin opciones no crea variantes: un
+   * dato persistido puede llegar marcado sin ellas.
    */
-  static gridBase(product: Product): ProductVariant {
-    const [base, ...rest] = product.variants;
-
-    if (base === undefined || rest.length > 0 || base.values.length > 0) {
-      throw new ProductGridNotApplicableError(product.id);
-    }
-
-    return base;
-  }
-
-  /**
-   * Resuelve el eje de la grilla: exige al menos una opción, una clasificación
-   * declarada por la categoría y opciones declaradas por esa clasificación.
-   */
-  static validGridAxis(
+  static varyingClassifications(
     category: Category,
     classifications: ClassificationRepository,
-    axis: VariantAxisInput,
-  ): GridAxis {
-    const classification = ProductGuard.gridClassification(
-      category,
-      classifications,
-      axis,
-    );
+  ): readonly Classification[] {
+    const varying: Classification[] = [];
 
-    return {
-      classificationId: classification.id,
-      options: ProductRules.declaredOptions(classification, axis.optionIds),
-    };
-  }
+    for (const classificationId of category.classificationFieldIds) {
+      const classification = ClassificationGuard.existing(
+        classifications,
+        classificationId,
+      );
 
-  /**
-   * Resuelve la clasificación de un eje: la categoría tiene que declararla y las
-   * opciones pedidas tienen que existir. La clasificación se lee una sola vez.
-   */
-  static gridClassification(
-    category: Category,
-    classifications: ClassificationRepository,
-    { classificationId, optionIds }: VariantAxisInput,
-  ): Classification {
-    if (optionIds.length === 0) {
-      throw new ProductGridAxisEmptyError(classificationId);
+      if (classification.varies && classification.options.length > 0) {
+        varying.push(classification);
+      }
     }
 
-    const classification = ClassificationGuard.existing(
-      classifications,
-      classificationId,
-    );
-
-    ProductGuard.validDeclaredClassification(category, classificationId);
-
-    // La clasificación ya está leída: las opciones se validan en memoria.
-    for (const optionId of optionIds) {
-      ClassificationGuard.validOption(classification, optionId);
-    }
-
-    return classification;
+    return varying;
   }
 
-  /**
-   * Ejes que el producto ya usa, en el orden de sus variantes, con las opciones
-   * usadas más las que se agreguen al eje extendido. La clasificación de ese eje
-   * llega resuelta para no leerla dos veces; las demás se leen una sola vez.
-   */
-  static usedGridAxes(
-    product: Product,
-    classifications: ClassificationRepository,
-    expanded: {
-      readonly classificationId: string;
-      readonly classification: Classification;
-      readonly optionIds: readonly string[];
-    },
-  ): readonly GridAxis[] {
-    const [reference] = product.variants;
-    const axes = (reference?.values ?? []).map((value) => {
-      const isExpanded = value.classificationId === expanded.classificationId;
-      const classification = isExpanded
-        ? expanded.classification
-        : ClassificationGuard.existing(classifications, value.classificationId);
-      const optionIds = [
-        ...ProductRules.usedOptionIds(product, value.classificationId),
-        ...(isExpanded ? expanded.optionIds : []),
-      ];
-
-      return {
-        classificationId: classification.id,
-        options: ProductRules.declaredOptions(classification, optionIds),
-      };
-    });
-
-    ProductGuard.validGridAxes(product.id, axes);
-
-    return axes;
-  }
-
-  /** Exige que el producto use el eje: la grilla suma opciones, nunca ejes. */
-  static validUsedAxis(product: Product, classificationId: string): void {
-    if (!ProductRules.isAxis(product, classificationId)) {
-      throw new ProductGridAxisNotUsedError(product.id, classificationId);
-    }
+  /** Exige que el sku semilla no venga en blanco: de él se derivan los de sus variantes. */
+  static validSeedSku(sku: string): void {
+    ProductVariantGuard.validSku(sku);
   }
 
   /**
@@ -236,23 +146,6 @@ export default class ProductGuard {
         throw new SkuInUseError(sku, owner);
       }
     }
-  }
-
-  /**
-   * Precondiciones del alta en una sola llamada: la categoría existe y los
-   * valores que describe el producto están declarados por ella.
-   */
-  static validNewProduct(
-    categories: CategoryRepository,
-    classifications: ClassificationRepository,
-    draft: {
-      readonly categoryId: string;
-      readonly values: readonly ProductClassificationValue[];
-    },
-  ): void {
-    const category = CategoryGuard.existing(categories, draft.categoryId);
-
-    ProductGuard.validDeclaredValues(draft.values, category, classifications);
   }
 
   /** Exige que la escritura haya aplicado sobre el producto leído. */

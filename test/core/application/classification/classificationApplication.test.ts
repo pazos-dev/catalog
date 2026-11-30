@@ -195,6 +195,89 @@ describe("ClassificationApplication", () => {
     expect(classificationRepository.findById("c1")).toBeNull();
   });
 
+  it("crea una clasificación que declara crear variantes", () => {
+    const { classifications, classificationRepository } = crearAplicaciones();
+    const classification = classifications.create({
+      id: "c1",
+      name: "Color",
+      options: [{ id: "o1", name: "Negro" }],
+      varies: true,
+    });
+
+    expect(classification.varies).toBe(true);
+    expect(classificationRepository.findById("c1")).toBe(classification);
+  });
+
+  it("crea la clasificación sin crear variantes cuando el campo se omite", () => {
+    const { classifications } = crearAplicaciones();
+    const classification = classifications.create({
+      id: "c1",
+      name: "Color",
+      options: [{ id: "o1", name: "Negro" }],
+    });
+
+    expect(classification.varies).toBe(false);
+  });
+
+  it("rechaza una clasificación que declara crear variantes sin opciones", () => {
+    const { classifications, classificationRepository } = crearAplicaciones();
+    const crear = () =>
+      classifications.create({ id: "c1", name: "Color", varies: true });
+
+    expect(crear).toThrow(InvalidClassificationError);
+    expect(crear).toThrow(
+      "una clasificación que crea variantes necesita al menos una opción",
+    );
+    expect(classificationRepository.findById("c1")).toBeNull();
+  });
+
+  it("actualiza la clasificación para que cree variantes", () => {
+    const { classifications, classificationRepository } = crearAplicaciones();
+    classifications.create({
+      id: "c1",
+      name: "Color",
+      options: [{ id: "o1", name: "Negro" }],
+    });
+
+    const classification = classifications.update("c1", { varies: true });
+
+    expect(classification.varies).toBe(true);
+    expect(classificationRepository.findById("c1")).toBe(classification);
+  });
+
+  it("conserva la marca de variantes cuando el campo se omite", () => {
+    const { classifications } = crearAplicaciones();
+    classifications.create({
+      id: "c1",
+      name: "Color",
+      options: [{ id: "o1", name: "Negro" }],
+      varies: true,
+    });
+
+    const classification = classifications.update("c1", { name: "Color" });
+
+    expect(classification.varies).toBe(true);
+    expect(classification.options.map((option) => option.id)).toEqual(["o1"]);
+  });
+
+  it("rechaza dejar sin opciones una clasificación que declara crear variantes", () => {
+    const { classifications, classificationRepository } = crearAplicaciones();
+    const guardada = classifications.create({
+      id: "c1",
+      name: "Color",
+      options: [{ id: "o1", name: "Negro" }],
+      varies: true,
+    });
+
+    const quitar = () => classifications.update("c1", { options: [] });
+
+    expect(quitar).toThrow(InvalidClassificationError);
+    expect(quitar).toThrow(
+      "una clasificación que crea variantes necesita al menos una opción",
+    );
+    expect(classificationRepository.findById("c1")).toBe(guardada);
+  });
+
   it("requiere una clasificación existente con código estable", () => {
     const classifications = new ClassificationApplication(
       new InMemoryClassificationRepository(),

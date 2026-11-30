@@ -47,11 +47,13 @@ export default class ClassificationApplication {
     id,
     name,
     options = [],
+    varies = false,
   }: CreateClassificationInput): Classification {
     const classification = new Classification(
       id ?? newId(),
       name,
       this.buildOptions(options),
+      varies,
     );
     this._classifications.save(classification);
 
@@ -114,7 +116,7 @@ export default class ClassificationApplication {
    */
   update(
     classificationId: string,
-    { name, options }: UpdateClassificationInput,
+    { name, options, varies }: UpdateClassificationInput,
   ): Classification {
     const classification = ClassificationGuard.existing(
       this._classifications,
@@ -125,6 +127,7 @@ export default class ClassificationApplication {
       options === undefined
         ? classification.options
         : this.buildOptions(options);
+    const nextVaries = varies ?? classification.varies;
 
     ClassificationGuard.validRenameUnused(
       this._categories.findAll(),
@@ -137,7 +140,12 @@ export default class ClassificationApplication {
       nextOptions,
     );
 
-    const next = new Classification(classification.id, nextName, nextOptions);
+    const next = new Classification(
+      classification.id,
+      nextName,
+      nextOptions,
+      nextVaries,
+    );
 
     ClassificationGuard.validUnchanged(
       this._classifications.saveIfUnchanged(classification, next),

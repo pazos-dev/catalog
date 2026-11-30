@@ -2,6 +2,7 @@ import CategoryApplication from "../../../../src/core/application/category/categ
 import ClassificationApplication from "../../../../src/core/application/classification/classificationApplication.js";
 import ProductCommands from "../../../../src/core/application/product/productCommands.js";
 import ProductQueries from "../../../../src/core/application/product/productQueries.js";
+import type { SkuPolicy } from "../../../../src/core/application/product/skuPolicy.js";
 import Product from "../../../../src/core/domain/product/product.js";
 import ProductClassificationValue from "../../../../src/core/domain/product/productValue.js";
 import ProductVariant from "../../../../src/core/domain/product/productVariant.js";
@@ -109,4 +110,75 @@ export const crearProductoConEjes = () => {
   );
 
   return { commands, queries, productRepository };
+};
+
+/**
+ * Categoría con dos clasificaciones que crean variantes —color y memoria— y una
+ * que describe el producto —marca—. La cuota existe pero la categoría no la
+ * declara.
+ */
+export const crearAplicacionesConVariantes = ({
+  classificationFieldIds = ["c-color", "c-memoria", "c-marca"],
+  skuPolicy,
+  productRepository = new InMemoryProductRepository(),
+  classificationRepository = new InMemoryClassificationRepository(),
+}: {
+  readonly classificationFieldIds?: readonly string[];
+  readonly skuPolicy?: SkuPolicy;
+  readonly productRepository?: InMemoryProductRepository;
+  readonly classificationRepository?: InMemoryClassificationRepository;
+} = {}) => {
+  const categoryRepository = new InMemoryCategoryRepository();
+  const classifications = new ClassificationApplication(
+    classificationRepository,
+    categoryRepository,
+    productRepository,
+  );
+  const categories = new CategoryApplication(
+    categoryRepository,
+    classificationRepository,
+    productRepository,
+  );
+
+  classifications.create({
+    id: "c-color",
+    name: "Color",
+    options: [
+      { id: "o-negro", name: "Negro" },
+      { id: "o-blanco", name: "Blanco" },
+    ],
+    varies: true,
+  });
+  classifications.create({
+    id: "c-memoria",
+    name: "Memoria",
+    options: [
+      { id: "o-128", name: "128" },
+      { id: "o-256", name: "256" },
+    ],
+    varies: true,
+  });
+  classifications.create({ id: "c-marca", name: "Marca" });
+  classifications.create({ id: "c-cuota", name: "Cuota" });
+  categories.create({
+    id: "cat-cel",
+    name: "Celulares",
+    classificationFieldIds,
+  });
+
+  const commands = new ProductCommands(
+    categoryRepository,
+    classificationRepository,
+    productRepository,
+    skuPolicy,
+  );
+
+  return {
+    commands,
+    classifications,
+    categories,
+    categoryRepository,
+    classificationRepository,
+    productRepository,
+  };
 };

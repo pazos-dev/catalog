@@ -26,10 +26,8 @@ export type {
   UpdateClassificationInput,
 } from "./classification/dto/classificationDtos.js";
 export type {
-  AddVariantInput,
   CreateProductInput,
   FlatProduct,
-  GenerateVariantsInput,
   MissingVariantCombination,
   ProductAttribute,
   ProductDescription,
@@ -39,7 +37,6 @@ export type {
   SearchProductsPage,
   UpdateProductInput,
   UpdateVariantInput,
-  VariantAxisInput,
 } from "./product/dto/productDtos.js";
 export {
   CategoryInUseError,
@@ -60,10 +57,6 @@ export {
 } from "./classification/classificationErrors.js";
 export {
   ConcurrentProductModificationError,
-  ProductGridAxisEmptyError,
-  ProductGridAxisNotUsedError,
-  ProductGridEmptyError,
-  ProductGridNotApplicableError,
   ProductNotFoundError,
   ProductQueryFilterError,
   ProductQueryLimitError,

@@ -1,18 +1,15 @@
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
+import type Classification from "../../domain/classification/classification.js";
 import type ClassificationRepository from "../../domain/classification/classificationRepository.js";
 import Product from "../../domain/product/product.js";
 import type ProductRepository from "../../domain/product/productRepository.js";
-import ProductClassificationValue from "../../domain/product/productValue.js";
 import ProductVariant from "../../domain/product/productVariant.js";
 import CategoryGuard from "../category/categoryGuard.js";
 import { newId } from "../shared/newId.js";
 import type {
-  AddVariantInput,
   CreateProductInput,
-  GenerateVariantsInput,
   UpdateProductInput,
   UpdateVariantInput,
-  VariantAxisInput,
 } from "./dto/productDtos.js";
 import ProductGuard from "./productGuard.js";
 import ProductRules from "./productRules.js";
@@ -23,6 +20,10 @@ import {
   type SkuPolicy,
 } from "./skuPolicy.js";
 
+/** Skus de un lote de variantes, para resolverlos en una sola lectura. */
+const variantSkus = (variants: readonly ProductVariant[]): readonly string[] =>
+  variants.map((variant) => variant.sku);
+
 /** Comandos del producto: crean y modifican el agregado. */
 export default class ProductCommands {
   constructor(
@@ -32,7 +33,11 @@ export default class ProductCommands {
     private readonly _skuPolicy: SkuPolicy = defaultSkuPolicy,
   ) {}
 
-  /** Crea el producto junto con su variante base, que lleva el id del producto. */
+  /**
+   * Crea el producto con las variantes que le crea su categoría: el cartesiano de
+   * las clasificaciones que varían, o una sola variante con el sku semilla. Todo
+   * el agregado se guarda en una sola escritura.
+   */
   create({
     id,
     name,
@@ -40,24 +45,24 @@ export default class ProductCommands {
     sku,
     values = [],
   }: CreateProductInput): Product {
-    // El id se genera una sola vez: la variante base lo reutiliza.
+    // El id se genera una sola vez: todas las variantes lo usan.
     const productId = id ?? newId();
-    // Un sku explícito manda: la política solo compone cuando falta.
-    const baseSku = this.resolveSku({
+    const category = CategoryGuard.existing(this._categories, categoryId);
+
+    ProductGuard.validDeclaredValues(values, category, this._classifications);
+
+    const variants = this.resolveVariants({
       explicit: sku,
       name,
       productId,
       categoryId,
+      varying: ProductGuard.varyingClassifications(
+        category,
+        this._classifications,
+      ),
     });
 
-    ProductGuard.validNewProduct(this._categories, this._classifications, {
-      categoryId,
-      values,
-    });
-
-    const product = new Product(productId, name, categoryId, values, [
-      new ProductVariant(productId, baseSku),
-    ]);
+    const product = new Product(productId, name, categoryId, values, variants);
 
     this._products.save(product);
 
@@ -65,72 +70,48 @@ export default class ProductCommands {
   }
 
   /**
-   * Agrega una variante al producto y guarda el agregado resultante: las
-   * validaciones del producto vuelven a correr, así que una variante inválida no
-   * se guarda. Falla si otra escritura reemplazó el producto leído.
+   * Variantes del alta: el sku semilla explícito o el primero libre que compone la
+   * política. Cada variante deriva su sku del semilla y todo el lote se resuelve
+   * en una sola lectura.
    */
-  addVariant(
-    productId: string,
-    { id, sku, values = [] }: AddVariantInput,
-  ): Product {
-    const product = ProductGuard.existing(this._products, productId);
-    const category = CategoryGuard.existing(
-      this._categories,
-      product.categoryId,
-    );
-    const variant = new ProductVariant(id ?? newId(), sku, values);
-
-    ProductGuard.validDeclaredValues(
-      variant.values,
-      category,
-      this._classifications,
-    );
-    ProductGuard.validUnusedSkus(this._products, [variant.sku], product.id);
-
-    const next = new Product(
-      product.id,
-      product.name,
-      product.categoryId,
-      product.values,
-      [...product.variants, variant],
-      product.createdAt,
-      new Date().toISOString(),
-    );
-
-    ProductGuard.validUnchanged(
-      this._products.saveIfUnchanged(product, next),
-      product.id,
-    );
-
-    return next;
-  }
-
-  /**
-   * Sku del producto nuevo: el explícito, o el primero libre que compone la
-   * política. Una lectura por candidato, y el primero suele estar libre.
-   */
-  private resolveSku(input: {
+  private resolveVariants(input: {
     readonly explicit: string | undefined;
     readonly name: string;
     readonly productId: string;
     readonly categoryId: string;
-  }): string {
-    if (input.explicit !== undefined) {
-      ProductGuard.validUnusedSkus(this._products, [input.explicit], null);
+    readonly varying: readonly Classification[];
+  }): readonly ProductVariant[] {
+    const variantsOf = (seedSku: string) =>
+      ProductRules.materializedVariants(
+        input.productId,
+        seedSku,
+        input.varying,
+      );
 
-      return input.explicit;
+    if (input.explicit !== undefined) {
+      ProductGuard.validSeedSku(input.explicit);
+
+      const variants = variantsOf(input.explicit);
+
+      ProductGuard.validUnusedSkus(this._products, variantSkus(variants), null);
+
+      return variants;
     }
 
     for (let attempt = 0; attempt < MAX_SKU_ATTEMPTS; attempt += 1) {
-      const sku = this._skuPolicy({
+      const seedSku = this._skuPolicy({
         productName: input.name,
         productId: input.productId,
         categoryId: input.categoryId,
         attempt,
       });
 
-      if (this._products.findOwnersOfSkus([sku]).length === 0) {
-        return sku;
+      ProductGuard.validSeedSku(seedSku);
+
+      const variants = variantsOf(seedSku);
+
+      if (this._products.findOwnersOfSkus(variantSkus(variants)).length === 0) {
+        return variants;
       }
     }
 
@@ -138,132 +119,46 @@ export default class ProductCommands {
   }
 
   /**
-   * Reemplaza la variante base por la grilla completa de ejes: compone el id y el
-   * sku de cada variante y conserva los valores del producto. Falla si otra
-   * escritura reemplazó el producto leído.
+   * Vuelve a materializar las variantes desde la categoría actual del producto y
+   * agrega las combinaciones que ninguna variante cubre todavía. Nunca borra una
+   * variante existente: si no falta ninguna, devuelve el producto sin tocarlo.
    */
-  generateVariants(
-    productId: string,
-    { axes }: GenerateVariantsInput,
-  ): Product {
+  refreshVariants(productId: string): Product {
     const product = ProductGuard.existing(this._products, productId);
     const category = CategoryGuard.existing(
       this._categories,
       product.categoryId,
     );
-    const base = ProductGuard.gridBase(product);
-    const grids = axes.map((axis) =>
-      ProductGuard.validGridAxis(category, this._classifications, axis),
-    );
-
-    ProductGuard.validGridAxes(product.id, grids);
-
-    const variants = ProductRules.gridCombinations(grids).map((combination) => {
-      const options = combination.map((gridOption) => gridOption.option);
-
-      return new ProductVariant(
-        ProductRules.variantId(product.id, options),
-        ProductRules.variantSku(base.sku, options),
-        combination.map((gridOption) =>
-          ProductClassificationValue.fromOption(
-            gridOption.classificationId,
-            gridOption.option.id,
-          ),
-        ),
-      );
-    });
-
-    // Todo el lote de skus compuestos se resuelve en una sola lectura.
-    ProductGuard.validUnusedSkus(
-      this._products,
-      variants.map((variant) => variant.sku),
-      product.id,
-    );
-
-    const next = new Product(
-      product.id,
-      product.name,
-      product.categoryId,
-      product.values,
-      variants,
-      product.createdAt,
-      new Date().toISOString(),
-    );
-
-    ProductGuard.validUnchanged(
-      this._products.saveIfUnchanged(product, next),
-      product.id,
-    );
-
-    return next;
-  }
-
-  /**
-   * Extiende la grilla de un eje que el producto ya usa: suma las opciones que
-   * falten y crea una variante por cada combinación nueva, con el id y el sku
-   * derivados igual que en `generateVariants`. Repetir la llamada no agrega nada.
-   */
-  expandGrid(
-    productId: string,
-    { classificationId, optionIds }: VariantAxisInput,
-  ): Product {
-    const product = ProductGuard.existing(this._products, productId);
-    const category = CategoryGuard.existing(
-      this._categories,
-      product.categoryId,
-    );
-
-    ProductGuard.validUsedAxis(product, classificationId);
-
-    const classification = ProductGuard.gridClassification(
+    const varying = ProductGuard.varyingClassifications(
       category,
       this._classifications,
-      { classificationId, optionIds },
     );
-    const used = new Set(ProductRules.usedOptionIds(product, classificationId));
-    const added = optionIds.filter((optionId) => !used.has(optionId));
 
-    // Sin opciones nuevas no hay nada que escribir: el producto no se toca.
+    // Sin clasificaciones que varíen no hay combinaciones que agregar.
+    if (varying.length === 0) {
+      return product;
+    }
+
+    const seedSku = ProductRules.seedSku(product);
+    const added = ProductRules.variantCombinations(varying)
+      .filter(
+        (combination) =>
+          !product.variants.some((variant) =>
+            ProductRules.coversCombination(variant, combination),
+          ),
+      )
+      .map((combination) =>
+        ProductRules.variantOf(product.id, seedSku, combination),
+      );
+
     if (added.length === 0) {
       return product;
     }
 
-    const axes = ProductGuard.usedGridAxes(product, this._classifications, {
-      classificationId,
-      classification,
-      optionIds: added,
-    });
-    const baseSku = ProductRules.gridBaseSku(product);
-    const existing = new Set(product.variants.map((variant) => variant.id));
-
-    const variants = ProductRules.gridCombinations(axes).flatMap(
-      (combination) => {
-        const options = combination.map((gridOption) => gridOption.option);
-        const id = ProductRules.variantId(product.id, options);
-
-        if (existing.has(id)) {
-          return [];
-        }
-
-        return [
-          new ProductVariant(
-            id,
-            ProductRules.variantSku(baseSku, options),
-            combination.map((gridOption) =>
-              ProductClassificationValue.fromOption(
-                gridOption.classificationId,
-                gridOption.option.id,
-              ),
-            ),
-          ),
-        ];
-      },
-    );
-
     // Todo el lote de skus nuevos se resuelve en una sola lectura.
     ProductGuard.validUnusedSkus(
       this._products,
-      variants.map((variant) => variant.sku),
+      variantSkus(added),
       product.id,
     );
 
@@ -272,7 +167,7 @@ export default class ProductCommands {
       product.name,
       product.categoryId,
       product.values,
-      [...product.variants, ...variants],
+      [...product.variants, ...added],
       product.createdAt,
       new Date().toISOString(),
     );

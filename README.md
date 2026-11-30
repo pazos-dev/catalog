@@ -13,8 +13,10 @@ engine; it is injected through three ports — `CategoryRepository`,
 
 - `Category` declares which classifications describe its products.
 - `Classification` declares its options; a value is either an option or free text.
+  A classification with `varies: true` creates the product's variants from its
+  options.
 - `Product` belongs to a category, carries the values that describe it and at
-  least one `ProductVariant` with a `sku` and the values of its axes.
+  least one `ProductVariant` with a `sku` and the option values it carries.
 
 ## Reading
 
@@ -68,27 +70,63 @@ They read what the repositories already return, so they add no port method.
 
 ## Writing
 
-`productCommands` creates a product with its base variant in one call, adds and
-updates variants, updates and removes products. Every write re-runs the
-invariants and writes with `saveIfUnchanged` / `removeIfUnchanged`, so a
-concurrent write fails with `PRODUCT_CONCURRENT_MODIFICATION` instead of losing
-data. `categories` and `classifications` expose their own commands and reads.
-
-`generateVariants` replaces the base variant with the cartesian grid of the axes.
-`expandGrid` extends one axis the product already uses — adding a new option to a
-classification, for example — and creates only the combinations that are still
-missing, deriving each id and sku exactly as `generateVariants` does:
+A classification declares `varies: true` when its options create the product's
+variants; it needs at least one option to do so. `productCommands.create` returns
+the product with its `variants` already materialized: the cartesian product of
+the classifications that vary, in the order the category declares them, or a
+single variant carrying the seed sku when none varies.
 
 ```ts
-engine.productCommands.expandGrid(productId, {
-  classificationId: "c-color",
-  optionIds: ["o-verde"],
+const color = engine.classifications.create({
+  id: "c-color",
+  name: "Color",
+  options: [
+    { id: "o-negro", name: "Negro" },
+    { id: "o-azul", name: "Azul" },
+  ],
+  varies: true,
 });
+engine.classifications.create({ id: "c-marca", name: "Marca" });
+engine.categories.create({
+  id: "cat-cel",
+  name: "Celulares",
+  classificationFieldIds: [color.id, "c-marca"],
+});
+
+const product = engine.productCommands.create({
+  id: "p-iphone",
+  name: "iPhone 14",
+  categoryId: "cat-cel",
+  sku: "IPH14",
+  values: [ProductClassificationValue.fromText("c-marca", "Apple")],
+});
+
+product.variants.map((variant) => variant.sku);
+// ["IPH14-NEGRO", "IPH14-AZUL"]
 ```
 
-The grid grows by option, never by axis: `PRODUCT_GRID_AXIS_NOT_USED` refuses an
-axis that no variant covers, because every variant of a product must cover the
-same axes.
+The engine composes every variant id and sku; the caller only informs the seed
+sku, or lets the sku policy compose it. A variant id is
+`<productId>:<optionId>+...` and its sku is the seed followed by the key of each
+option name, joined with `-`. A classification that describes the product cannot
+also create variants.
+
+`refreshVariants` re-materializes the cartesian product from the category as it is
+now and adds only the combinations that no variant covers yet — it never removes
+one. Use it after a classification gains an option:
+
+```ts
+engine.classifications.update("c-color", {
+  options: [...color.options, { id: "o-verde", name: "Verde" }],
+});
+engine.productCommands.refreshVariants("p-iphone");
+```
+
+`productCommands` also updates products and their variants, and removes them.
+Every write re-runs the invariants and writes with `saveIfUnchanged` /
+`removeIfUnchanged`, so a concurrent write fails with
+`PRODUCT_CONCURRENT_MODIFICATION` instead of losing data. `categories` and
+`classifications` expose their own commands and reads.
 
 ## Scripts
 

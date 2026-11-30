@@ -27,6 +27,26 @@ describe("Classification", () => {
     expect(classification.declaresOption("o9")).toBe(false);
   });
 
+  it("no crea variantes cuando el llamador no lo declara", () => {
+    expect(new Classification("c1", "Marca", [marca]).varies).toBe(false);
+  });
+
+  it("declara que crea variantes", () => {
+    expect(new Classification("c1", "Marca", [marca], true).varies).toBe(true);
+  });
+
+  it("rechaza una clasificación que crea variantes sin opciones", () => {
+    const crear = () => new Classification("c1", "Marca", [], true);
+
+    expect(crear).toThrow(InvalidClassificationError);
+    expect(crear).toThrow(
+      "una clasificación que crea variantes necesita al menos una opción",
+    );
+    expect(crear).toThrow(
+      expect.objectContaining({ code: "CLASSIFICATION_INVALID" }),
+    );
+  });
+
   it("rechaza un id vacío", () => {
     expect(() => new Classification("  ", "Marca")).toThrow(
       InvalidClassificationError,

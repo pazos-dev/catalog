@@ -27,4 +27,16 @@ export default class ClassificationGuard {
       seen.add(option.id);
     }
   }
+
+  /** Una clasificación que crea variantes necesita al menos una opción. */
+  static validVaries(
+    varies: boolean,
+    options: readonly ClassificationOption[],
+  ): void {
+    if (varies && options.length === 0) {
+      throw new InvalidClassificationError(
+        "una clasificación que crea variantes necesita al menos una opción",
+      );
+    }
+  }
 }

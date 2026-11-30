@@ -236,11 +236,6 @@ describe("ProductQueries", () => {
     const categoryRepository = new InMemoryCategoryRepository();
     const classificationRepository = new InMemoryClassificationRepository();
     const productRepository = new InMemoryProductRepository();
-    const commands = new ProductCommands(
-      categoryRepository,
-      classificationRepository,
-      productRepository,
-    );
     const queries = new ProductQueries(
       categoryRepository,
       classificationRepository,
@@ -248,12 +243,17 @@ describe("ProductQueries", () => {
     );
 
     categoryRepository.save(new Category("cat-2", "Bebidas", ["c9"]));
-    commands.create({
-      id: "p-9",
-      name: "Agua",
-      categoryId: "cat-2",
-      sku: "SKU-9",
-    });
+    // El producto se guarda directo: el alta ya exige que la categoría declare
+    // clasificaciones existentes, y acá se prueba la lectura de datos corruptos.
+    productRepository.save(
+      new Product(
+        "p-9",
+        "Agua",
+        "cat-2",
+        [],
+        [new ProductVariant("p-9", "SKU-9")],
+      ),
+    );
 
     expect(() => queries.describe("p-9")).toThrow(
       expect.objectContaining({ code: "CLASSIFICATION_NOT_FOUND" }),

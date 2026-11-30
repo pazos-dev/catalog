@@ -4,24 +4,15 @@ import type {
 } from "../../../domain/product/productQuery.js";
 import type ProductClassificationValue from "../../../domain/product/productValue.js";
 
-/** Datos de entrada para crear un producto con su variante base. */
+/** Datos de entrada para crear un producto con las variantes de su categoría. */
 export type CreateProductInput = {
-  /** Id nuevo; si se omite, lo genera la aplicación y la variante base lo reutiliza. */
+  /** Id nuevo; si se omite, lo genera la aplicación y todas las variantes lo reutilizan. */
   readonly id?: string;
   readonly name: string;
   readonly categoryId: string;
-  /** Sku de la variante base; si se omite, lo compone la política de sku. */
+  /** Sku semilla de las variantes; si se omite, lo compone la política de sku. */
   readonly sku?: string;
   /** Valores de las clasificaciones que describen el producto entero. */
-  readonly values?: readonly ProductClassificationValue[];
-};
-
-/** Datos de entrada para agregar una variante a un producto existente. */
-export type AddVariantInput = {
-  /** Id nuevo; si se omite, lo genera la aplicación. */
-  readonly id?: string;
-  readonly sku: string;
-  /** Valores de los ejes que cubre la variante. */
   readonly values?: readonly ProductClassificationValue[];
 };
 
@@ -39,18 +30,6 @@ export type UpdateVariantInput = {
   readonly sku?: string;
   /** Valores de los ejes de la variante; si se omiten, conservan los actuales. */
   readonly values?: readonly ProductClassificationValue[];
-};
-
-/** Eje de la grilla: la clasificación y las opciones que la variante puede tomar. */
-export type VariantAxisInput = {
-  readonly classificationId: string;
-  readonly optionIds: readonly string[];
-};
-
-/** Datos de entrada para generar la grilla completa de variantes del producto. */
-export type GenerateVariantsInput = {
-  /** Ejes en orden: el primero varía más lento en el producto cartesiano. */
-  readonly axes: readonly VariantAxisInput[];
 };
 
 /** Atributo del producto: la clasificación resuelta y el valor elegido. */

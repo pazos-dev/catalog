@@ -21,49 +21,6 @@ export class ProductVariantNotFoundError extends ApplicationError {
   }
 }
 
-/** El producto no tiene una única variante sin valores: no admite una grilla. */
-export class ProductGridNotApplicableError extends ApplicationError {
-  readonly code = "PRODUCT_GRID_NOT_APPLICABLE";
-
-  constructor(readonly productId: string) {
-    super(
-      `El producto ${productId} no admite una grilla: se espera una única variante sin valores`,
-    );
-  }
-}
-
-/** Un eje de la grilla no informa ninguna opción. */
-export class ProductGridAxisEmptyError extends ApplicationError {
-  readonly code = "PRODUCT_GRID_AXIS_EMPTY";
-
-  constructor(readonly classificationId: string) {
-    super(`El eje de la grilla ${classificationId} no tiene opciones`);
-  }
-}
-
-/** La grilla no declara ningún eje, así que no hay nada que generar. */
-export class ProductGridEmptyError extends ApplicationError {
-  readonly code = "PRODUCT_GRID_EMPTY";
-
-  constructor(readonly productId: string) {
-    super(`La grilla del producto ${productId} no declara ningún eje`);
-  }
-}
-
-/** El eje no lo usan las variantes: la grilla suma opciones, nunca ejes. */
-export class ProductGridAxisNotUsedError extends ApplicationError {
-  readonly code = "PRODUCT_GRID_AXIS_NOT_USED";
-
-  constructor(
-    readonly productId: string,
-    readonly classificationId: string,
-  ) {
-    super(
-      `La grilla del producto ${productId} no usa el eje ${classificationId}`,
-    );
-  }
-}
-
 /** El sku ya lo lleva una variante de otro producto del catálogo. */
 export class SkuInUseError extends ApplicationError {
   readonly code = "SKU_IN_USE";
