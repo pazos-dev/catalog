@@ -1,23 +1,16 @@
 import type Category from "./category.js";
 
-/** Puerto de persistencia de categorías. Las lecturas devuelven solo categorías vivas. */
-export default abstract class CategoryRepository {
-  abstract findById(id: string): Category | null;
+/**
+ * Puerto de persistencia de categorías: el motor no sabe dónde viven.
+ *
+ * Solo lo que un agregado necesita. Enumerar y paginar son consultas, así que
+ * viven en el puerto de lectura de la capa de aplicación, no acá.
+ */
+export default interface CategoryRepository {
+  findById(id: string): Category | null;
 
-  abstract findAll(): readonly Category[];
+  save(category: Category): void;
 
-  abstract save(category: Category): void;
-
-  /**
-   * Guarda la categoría solo si la almacenada sigue siendo la que se leyó.
-   * Devuelve falso cuando otra escritura la reemplazó y por eso no guardó nada.
-   */
-  abstract saveIfUnchanged(previous: Category, next: Category): boolean;
-
-  /**
-   * Elimina la categoría solo si la almacenada sigue siendo la que se leyó.
-   * Devuelve falso cuando otra escritura la reemplazó y por eso no eliminó nada.
-   * Puede borrar la fila o marcarla: el motor solo deja de encontrarla.
-   */
-  abstract removeIfUnchanged(previous: Category): boolean;
+  /** El motor deja de encontrarla; borrar o marcar la fila es del repositorio. */
+  remove(id: string): void;
 }

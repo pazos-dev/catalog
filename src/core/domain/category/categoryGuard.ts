@@ -14,11 +14,9 @@ export default class CategoryGuard {
     }
   }
 
-  static validClassificationIds(
-    classificationFieldIds: readonly string[],
-  ): void {
-    for (const classificationFieldId of classificationFieldIds) {
-      if (classificationFieldId.trim() === "") {
+  static validClassificationIds(classificationIds: readonly string[]): void {
+    for (const classificationId of classificationIds) {
+      if (classificationId.trim() === "") {
         throw new InvalidCategoryError(
           "los ids de clasificación no pueden estar vacíos",
         );

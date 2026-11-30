@@ -1,6 +1,6 @@
 import DomainError from "../shared/domainError.js";
 
-/** Categoría con datos que violan sus invariantes. */
+/** Categoría cuyos datos violan un invariante del dominio. */
 export class InvalidCategoryError extends DomainError {
   readonly code = "CATEGORY_INVALID";
 

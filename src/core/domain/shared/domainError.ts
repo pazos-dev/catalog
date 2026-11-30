@@ -4,7 +4,7 @@ export default abstract class DomainError extends Error {
 
   constructor(message: string) {
     super(message);
-    // El nombre del error concreto: un log distingue InvalidProductError de una falla técnica.
+    // El nombre concreto: un log distingue InvalidCategoryError de una falla técnica.
     this.name = new.target.name;
   }
 }
