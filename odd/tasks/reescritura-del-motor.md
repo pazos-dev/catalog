@@ -74,17 +74,29 @@ si existen sino lo crea y guarda el nid y haybque optimizar estas haciendo llama
   valor actual.
 - **Resolver o crear.** El motor indexa los atributos existentes por nombre normalizado
   (`trim` + minúsculas): si el nombre ya existe reutiliza su id; si no, crea un `Attribute` con
-  `newId()` y el nombre recortado, `createsVariant` en `false`, y lo guarda antes de la categoría.
-  Los ids resueltos se devuelven sin repetir, en el orden pedido.
+  `newId()` y el nombre recortado, `createsVariant` en `false`, y lo deja **pendiente**. Los ids
+  resueltos se devuelven sin repetir, en el orden pedido.
 - **Optimización obligatoria.** Una sola lectura de atributos por comando —`findAll()` indexado en
   memoria—, sin un `findById` por atributo. Y si el id lo generó el motor, no se comprueba
   colisión: esa lectura solo se hace cuando el id vino del llamador. Cada nombre se normaliza
   **una sola vez** (nada de `trim` dos veces) y los ids se deduplican con `Set` conservando el
   orden, no con `includes` dentro del bucle.
-- Orden de los rechazos: (1) lo puro y local con los guards del dominio, para que un nombre en
-  blanco no cree nada; (2) el id repetido, si el id vino informado, **antes** de crear atributos;
-  (3) resolver y crear atributos; (4) construir la `Category` y guardarla.
-- Sin transacciones: si falla la escritura de la categoría después de crear atributos, esos
+- **Validar es del dominio, una sola vez.** Corrección del dueño: "en la capa de aplicacion de
+  categori tienes repetidas comprobaciones inecesarias ... en ves de tener if pasarlo al guard y
+  que se ejecute una ves". La aplicación **no** repite `CategoryGuard.validId`/`validName`: el
+  constructor de `Category` corre sus guards una única vez sobre el estado completo. Para que un
+  rechazo no deje escrituras sueltas, las escrituras se difieren: primero se resuelven los
+  atributos en memoria, después se construye la `Category` (única validación) y recién entonces se
+  guardan los atributos nuevos y, al final, la categoría.
+- **Omitido es `undefined`, no `null`.** Un `null` no se toma como campo ausente: se propaga al
+  dominio, que lo rechaza con `CATEGORY_INVALID`. `CategoryGuard.validId` y `validName`
+  comprueban el tipo en runtime (`typeof`) porque el paquete se consume también desde JavaScript,
+  y el caso de uso usa comparaciones explícitas con `undefined` en vez de `??`.
+- Orden de los rechazos: (1) el id repetido, si el id vino informado, **antes** de resolver
+  atributos; (2) resolver nombres con una sola lectura, sin guardar nada; (3) construir la
+  `Category`, que valida una sola vez; (4) guardar los atributos nuevos y después la categoría.
+  Un nombre de categoría o de atributo en blanco no deja nada escrito.
+- Sin transacciones: si falla la escritura de la categoría después de guardar atributos, esos
   atributos quedan. Consecuencia registrada, no resuelta acá.
 - `ATTRIBUTE_NOT_FOUND` desaparece: con nombres, un atributo faltante ya no es error, se crea.
 - `InMemoryCategoryRepository` e `InMemoryAttributeRepository` en `src/infrastructure/`, exportados
@@ -128,14 +140,15 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 
 ## Tasks
 
-| ID  | Specs | Qué entrega                                                                        | Commit        |
-| --- | ----- | ---------------------------------------------------------------------------------- | ------------- |
-| T1  | S1-S2 | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria     | `5e14754`     |
-| T2  | S5-S6 | Nombres coherentes (`attributeIds`), README real, `odd/` al día                    | `b967753`     |
-| T3  | S7    | `Product` que deduce sus atributos de la categoría                                 | `58cd32e`     |
-| T4a | S9    | Puertos de repositorio asíncronos (dominio intacto)                                | `abcc6bc`     |
-| T4b | S8    | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto | `d7614d3`     |
-| T5  | S10   | Consulta de categorías: búsqueda paginada, `foldText` y README                     | `este commit` |
+| ID  | Specs  | Qué entrega                                                                           | Commit        |
+| --- | ------ | ------------------------------------------------------------------------------------- | ------------- |
+| T1  | S1-S2  | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria        | `5e14754`     |
+| T2  | S5-S6  | Nombres coherentes (`attributeIds`), README real, `odd/` al día                       | `b967753`     |
+| T3  | S7     | `Product` que deduce sus atributos de la categoría                                    | `58cd32e`     |
+| T4a | S9     | Puertos de repositorio asíncronos (dominio intacto)                                   | `abcc6bc`     |
+| T4b | S8     | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto    | `d7614d3`     |
+| T5  | S10    | Consulta de categorías: búsqueda paginada, `foldText` y README                        | `feb2ddf`     |
+| T6  | S8-S10 | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound` | `este commit` |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -194,3 +207,24 @@ Se saca el `trim` doble, la deduplicación pasa a `Set` y los puertos y casos de
 L14. "nbien ahora una categoria crea actualiza y borra falta el consultarla pero eso es para query. y
 lor articulos no se tienen que tocar para nada es como se manipula de forma interna". Confirmado: no
 hay ninguna operación pública de atributos. Para la consulta eligió "Con búsqueda y paginación".
+
+L15. "en la capa de aplicacion de categori tienes repetidas comprobaciones inecesarias que s epueden
+hacer una ves en ves de repetirlas tanto. y en ves de tene rifd pasarlo la guar y que se ejecute una
+ves y listo". Se sacaron los guards repetidos de la capa de aplicación (ahora validan una sola vez,
+en el constructor de `Category`), la normalización de nombres quedó en un único helper que devuelve
+el nombre recortado y su clave, y las escrituras pasaron a diferirse hasta después de validar. En
+`CategoryQueries`, `resolveLimit`/`resolveOffset` (misma forma repetida) se unificaron en
+`resolveBound`.
+
+L16. Evidencia de la revisión nativa `review-d57bbd41820ba210` (lentes risk, resilience,
+reliability): cerró **escalada** con el hallazgo grave `R3-update-null-name` de causalidad
+desconocida — el `??` de `update` tomaba `null` como campo omitido y conservaba el nombre anterior
+en silencio —; `R4-001` quedó **refutado** ("probe unavailable on pi"). Corrección aplicada: `??`
+reemplazado por comparación explícita con `undefined` en `name`, `id` y `attributes`, y
+`CategoryGuard.validId`/`validName` comprueban el tipo en runtime. Tests nuevos: "rechaza un nombre
+nulo en la actualización en vez de conservar el anterior" y "rechaza un id nulo en el alta en vez de
+generarlo". El verificador independiente encontró además que una lista de atributos nula reventaba
+con `TypeError` (antes se aceptaba en silencio): ahora `AttributeGuard.validNames` la rechaza con
+`ATTRIBUTE_INVALID` antes de leer el puerto. Tests sumados para la atomicidad del camino de
+actualización (atributo nuevo con nombre en blanco, dos atributos nuevos con nombre de categoría en
+blanco) y para la lista nula.

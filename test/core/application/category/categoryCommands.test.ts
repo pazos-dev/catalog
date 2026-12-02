@@ -4,6 +4,7 @@ import CategoryCommands from "../../../../src/core/application/category/category
 import ApplicationError from "../../../../src/core/application/shared/applicationError.js";
 import Attribute from "../../../../src/core/domain/attribute/attribute.js";
 import type AttributeRepository from "../../../../src/core/domain/attribute/attributeRepository.js";
+import { InvalidAttributeError } from "../../../../src/core/domain/attribute/attributeErrors.js";
 import { InvalidCategoryError } from "../../../../src/core/domain/category/categoryErrors.js";
 import InMemoryAttributeRepository from "../../../../src/infrastructure/inMemoryAttributeRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
@@ -260,6 +261,24 @@ describe("CategoryCommands", () => {
     expect(await namesOf(attributes)).toEqual([]);
   });
 
+  it("no guarda ningún atributo cuando un nombre de atributo está en blanco", async () => {
+    const { attributes, categories, commands } = await scenario();
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "cat-1",
+        name: "Carnes",
+        attributes: ["Marca", "   "],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidAttributeError);
+    expect(rejection).toMatchObject({ code: "ATTRIBUTE_INVALID" });
+    // La categoría no valida: no se escribe el atributo que sí era válido.
+    expect(await namesOf(attributes)).toEqual([]);
+    expect(await categories.findById("cat-1")).toBeNull();
+  });
+
   it("reutiliza el atributo que ya existe sin mirar mayúsculas ni espacios", async () => {
     const { attributes, commands } = await scenario("Marca");
 
@@ -394,6 +413,94 @@ describe("CategoryCommands", () => {
       await idOf(attributes, "Modelo"),
     ]);
     expect(await namesOf(attributes)).toEqual(["Marca", "Modelo"]);
+  });
+
+  it("rechaza un nombre nulo en la actualización en vez de conservar el anterior", async () => {
+    const { categories, commands } = await scenario("Marca");
+    await commands.create({
+      id: "cat-1",
+      name: "Carnes",
+      attributes: ["Marca"],
+    });
+
+    // Un llamador sin tipos puede mandar `null`: omitido es `undefined`, no `null`.
+    const rejection = await rejectionOf(() =>
+      commands.update("cat-1", { name: null as unknown as string }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidCategoryError);
+    expect(rejection).toMatchObject({ code: "CATEGORY_INVALID" });
+    expect((await categories.findById("cat-1"))?.name).toBe("Carnes");
+  });
+
+  it("rechaza un id nulo en el alta en vez de generarlo", async () => {
+    const { attributes, commands } = await scenario();
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: null as unknown as string,
+        name: "Carnes",
+        attributes: ["Marca"],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidCategoryError);
+    expect(rejection).toMatchObject({ code: "CATEGORY_INVALID" });
+    expect(await namesOf(attributes)).toEqual([]);
+  });
+
+  it("no guarda el atributo nuevo cuando la actualización rechaza el nombre de otro atributo", async () => {
+    const { attributes, categories, commands } = await scenario("Marca");
+    const stored = await commands.create({
+      id: "cat-1",
+      name: "Carnes",
+      attributes: ["Marca"],
+    });
+
+    // "Color" es nuevo: se resuelve en memoria, pero "   " invalida la escritura.
+    const rejection = await rejectionOf(() =>
+      commands.update("cat-1", { attributes: ["Color", "   "] }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidAttributeError);
+    expect(rejection).toMatchObject({ code: "ATTRIBUTE_INVALID" });
+    expect(await categories.findById("cat-1")).toBe(stored);
+    expect(await namesOf(attributes)).toEqual(["Marca"]);
+  });
+
+  it("no guarda los atributos nuevos cuando la actualización rechaza el nombre de la categoría", async () => {
+    const { attributes, categories, commands } = await scenario("Marca");
+    const stored = await commands.create({
+      id: "cat-1",
+      name: "Carnes",
+      attributes: ["Marca"],
+    });
+
+    const rejection = await rejectionOf(() =>
+      commands.update("cat-1", { name: "  ", attributes: ["Color", "Talle"] }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidCategoryError);
+    expect(rejection).toMatchObject({ code: "CATEGORY_INVALID" });
+    expect(await categories.findById("cat-1")).toBe(stored);
+    expect(await namesOf(attributes)).toEqual(["Marca"]);
+  });
+
+  it("rechaza una lista nula de atributos en vez de tomarla como vacía", async () => {
+    const { attributes, categories, commands } = await scenario();
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "cat-1",
+        name: "Carnes",
+        attributes: null as unknown as readonly string[],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidAttributeError);
+    expect(rejection).toMatchObject({ code: "ATTRIBUTE_INVALID" });
+    expect(await namesOf(attributes)).toEqual([]);
+    expect(await categories.findById("cat-1")).toBeNull();
   });
 
   it("conserva el campo que no se envía", async () => {

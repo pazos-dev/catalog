@@ -129,8 +129,11 @@ declared. Each command reads the attribute port at most once (`findAll()`,
 indexed in memory) and checks the category id for collisions only when the
 caller supplied it. A missing category throws `CATEGORY_NOT_FOUND`; creating an
 id that already exists throws `CATEGORY_ALREADY_EXISTS` before any attribute is
-written; a blank name or id fails with `CATEGORY_INVALID` and nothing is saved.
-The domain checks run first, so a blank name never reaches a repository.
+written; a blank name, a blank id or a blank attribute name fails with the
+`CATEGORY_INVALID` or `ATTRIBUTE_INVALID` domain error and nothing is written.
+Validation lives in the domain and runs once, in the `Category` constructor:
+the command builds the category first and only then saves the attributes it
+created, so a rejection never leaves half-written attributes behind.
 
 ## Queries
 

@@ -3,13 +3,14 @@ import { InvalidCategoryError } from "./categoryErrors.js";
 /** Precondiciones de la categoría. */
 export default class CategoryGuard {
   static validId(id: string): void {
-    if (id.trim() === "") {
+    // El tipo se comprueba en runtime: un llamador sin tipos puede mandar `null`.
+    if (typeof id !== "string" || id.trim() === "") {
       throw new InvalidCategoryError("el id no puede estar vacío");
     }
   }
 
   static validName(name: string): void {
-    if (name.trim() === "") {
+    if (typeof name !== "string" || name.trim() === "") {
       throw new InvalidCategoryError("el nombre no puede estar vacío");
     }
   }
