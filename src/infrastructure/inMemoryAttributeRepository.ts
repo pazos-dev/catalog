@@ -5,19 +5,19 @@ import type AttributeRepository from "../core/domain/attribute/attributeReposito
 export default class InMemoryAttributeRepository implements AttributeRepository {
   private readonly stored = new Map<string, Attribute>();
 
-  findById(id: string): Attribute | null {
+  async findById(id: string): Promise<Attribute | null> {
     return this.stored.get(id) ?? null;
   }
 
-  findAll(): readonly Attribute[] {
+  async findAll(): Promise<readonly Attribute[]> {
     return [...this.stored.values()];
   }
 
-  save(attribute: Attribute): void {
+  async save(attribute: Attribute): Promise<void> {
     this.stored.set(attribute.id, attribute);
   }
 
-  remove(id: string): void {
+  async remove(id: string): Promise<void> {
     this.stored.delete(id);
   }
 }
