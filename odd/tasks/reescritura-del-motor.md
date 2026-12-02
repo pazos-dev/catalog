@@ -56,13 +56,90 @@ sentido el deduco que atributos debe tener con los de category". Contrato:
   atributo después, el producto ya guardado no lo tiene. Consecuencia registrada, no resuelta acá.
 - Sin variantes, sin `sku`, sin repositorio todavía.
 
+S8. **La capa de aplicación recibe valores, no ids.** Correcciones del dueño: "primero es mejor
+uqe ya la cama de aplicacion comience a recibir como son los valores y no solo por nid y luejo ella
+se maneja para pasarle por id al dominio. ejempmo hora categoria se le pasa id opcionar sino lo
+genera. nombre y ateibutos ya los que se quiere 'marca' 'modelo' y el motor se encarga de verificar
+si existen sino lo crea y guarda el nid y haybque optimizar estas haciendo llamas inecesarias".
+
+- Vive en `src/core/application/category/`, con un `ApplicationError` base propio de la capa en
+  `src/core/application/shared/applicationError.ts` y `newId()` en
+  `src/core/application/shared/newId.ts`. El dominio no cambia.
+- `CategoryCommands(categoryRepository, attributeRepository)` agrupa `create(input)`,
+  `update(id, input)` y `remove(id)`.
+- `create` recibe `{ id?: string; name: string; attributes?: readonly string[] }`.
+  `id` es opcional: si no viene, lo genera el motor. `attributes` son **nombres** ("Marca",
+  "Modelo"), nunca ids.
+- `update(id, { name?, attributes? })` recibe nombres con la misma regla; lo omitido conserva el
+  valor actual.
+- **Resolver o crear.** El motor indexa los atributos existentes por nombre normalizado
+  (`trim` + minúsculas): si el nombre ya existe reutiliza su id; si no, crea un `Attribute` con
+  `newId()` y el nombre recortado, `createsVariant` en `false`, y lo guarda antes de la categoría.
+  Los ids resueltos se devuelven sin repetir, en el orden pedido.
+- **Optimización obligatoria.** Una sola lectura de atributos por comando —`findAll()` indexado en
+  memoria—, sin un `findById` por atributo. Y si el id lo generó el motor, no se comprueba
+  colisión: esa lectura solo se hace cuando el id vino del llamador. Cada nombre se normaliza
+  **una sola vez** (nada de `trim` dos veces) y los ids se deduplican con `Set` conservando el
+  orden, no con `includes` dentro del bucle.
+- Orden de los rechazos: (1) lo puro y local con los guards del dominio, para que un nombre en
+  blanco no cree nada; (2) el id repetido, si el id vino informado, **antes** de crear atributos;
+  (3) resolver y crear atributos; (4) construir la `Category` y guardarla.
+- Sin transacciones: si falla la escritura de la categoría después de crear atributos, esos
+  atributos quedan. Consecuencia registrada, no resuelta acá.
+- `ATTRIBUTE_NOT_FOUND` desaparece: con nombres, un atributo faltante ya no es error, se crea.
+- `InMemoryCategoryRepository` e `InMemoryAttributeRepository` en `src/infrastructure/`, exportados
+  por `catalog/in-memory`, para que los tests usen adaptadores reales y no mocks.
+
+S9. **Los puertos son asíncronos.** Pregunta del dueño: "no deberia ser asincrono ? porque la final
+nexesita esperar la respuesta del repository". Sí: los puertos de repositorio devuelven promesas y
+los casos de uso son `async`. Contrato:
+
+- `AttributeRepository` y `CategoryRepository`: todos sus métodos devuelven `Promise`. Las lecturas
+  devuelven `Promise<Attribute | null>` y `Promise<readonly Attribute[]>`, las escrituras
+  `Promise<void>`.
+- `CategoryCommands.create`, `update` y `remove` son `async` y esperan cada llamada al puerto. Un
+  adaptador real (SQL, archivo, HTTP) es la razón: un puerto sincrónico obliga a que todo adaptador
+  viva en memoria y mete la forma del adaptador de prueba dentro del contrato.
+- Los adaptadores en memoria siguen siendo los reales que usan los tests; solo devuelven promesas
+  ya resueltas.
+- Los tests esperan (`await`). El dominio no cambia: `Category` y `Attribute` siguen siendo
+  sincrónicos porque no hacen E/S.
+
+S10. **Consulta de categorías: búsqueda paginada.** El dueño eligió la opción "Con búsqueda y
+paginación": "falta el consultarla pero eso es para query". Contrato:
+
+- `CategoryQueries(categoryRepository)` con una sola operación de lectura:
+  `search({ text?, page? })`. Sin mutaciones.
+- Devuelve `{ items, total, offset, limit }`. `total` cuenta las categorías del mismo filtro, no la
+  ventana devuelta. Una página más allá del total devuelve `items` vacío y `total` intacto; no es
+  error.
+- `limit` por defecto 20, válido entre 1 y 100. `offset` >= 0. Fuera de rango es error
+  (`PAGE_INVALID`), nunca recorte silencioso.
+- Orden por nombre sin distinguir mayúsculas ni acentos, con desempate final por `id` para que las
+  páginas sean estables.
+- `text` filtra por nombre, también sin mayúsculas ni acentos.
+- **El filtro viaja al puerto.** `CategoryRepository` suma `search(filter)` y devuelve
+  `{ items, total }` con `offset` y `limit` ya resueltos por la aplicación. No se lee todo y se
+  filtra en memoria: con persistencia real el filtro y la ventana los resuelve el adaptador.
+- `foldText` en `src/core/domain/shared/foldText.ts` (minúsculas + sin acentos) es la única regla de
+  plegado, compartida por el filtro y por el orden.
+- Devuelve entidades `Category`, sin DTO ni mapper: la lectura no cambia la forma del dato.
+- Los atributos no se tocan: la consulta no los resuelve ni los crea.
+
 ## Tasks
 
-| ID  | Specs | Qué entrega                                                                    | Commit      |
-| --- | ----- | ------------------------------------------------------------------------------ | ----------- |
-| T1  | S1-S2 | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria | `5e14754`   |
-| T2  | S5-S6 | Nombres coherentes (`attributeIds`), README real, `odd/` al día                | este commit |
-| T3  | S7    | `Product` que deduce sus atributos de la categoría                             | reabierta   |
+| ID  | Specs | Qué entrega                                                                        | Commit        |
+| --- | ----- | ---------------------------------------------------------------------------------- | ------------- |
+| T1  | S1-S2 | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria     | `5e14754`     |
+| T2  | S5-S6 | Nombres coherentes (`attributeIds`), README real, `odd/` al día                    | `b967753`     |
+| T3  | S7    | `Product` que deduce sus atributos de la categoría                                 | `58cd32e`     |
+| T4a | S9    | Puertos de repositorio asíncronos (dominio intacto)                                | `abcc6bc`     |
+| T4b | S8    | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto | `d7614d3`     |
+| T5  | S10   | Consulta de categorías: búsqueda paginada, `foldText` y README                     | `este commit` |
+
+T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
+solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
+porque los tests de comandos usan adaptadores reales y no mocks (S8).
 
 ## Log
 
@@ -93,3 +170,27 @@ L8. "ahora vamos hacer producto primero nivel basico id categoria ateibutos nomb
 L9. Corrección: "atiende la categoria tiene los id de ateibutosnque debe tener. si producto le
 pasas los atributosnque va a tener not iene sentido el deduco que atributos debe tener con los de
 category". El producto deja de recibir la lista de atributos: la deduce de la categoría.
+
+L10. "comitea vamos hacer la capara de aplicacion basica por ahora. añadir categoria removerla y
+actuañizarla". Se commiteó `Product` en `58cd32e` y se abrió la capa de aplicación de categoría.
+
+L11. "hay que verificar si los id que se envian a categoria son id reales o eso le correspodne a
+otra capa ? que crees?". Se respondió que corresponde a la capa de aplicación —depende del
+repositorio, no es un invariante intrínseco— y el dueño aprobó: "bien añade esa regla".
+
+L12. Corrección de fondo: "no no asi no aver vamos por aprte proqie tambien hay que twner en cue ta
+la optimizacion. primero es mejor uqe ya la cama de aplicacion comience a recibir como son los
+valores y no solo pornid y luejo ella se maneja para pasarle por id al dominio. ejempmo hora
+categoria se le pasa id opcionar sino lo genera. nombre y ateibutos ya los que se quiere 'marca'
+'modelo' y el lotor se encarga de verificar si existen sino lo crea y guarda elnid y haybque
+optimizar estas haciendo llamas inecesarias". La aplicación pasa a recibir nombres, resuelve o crea
+atributos con una sola lectura, y genera el id cuando no viene.
+
+L13. "es ta bien solo falta optimizar un poco revisa que se puede optimizar por arriba veo que eres
+redondante con el tema de normalize croe que estar normalizando de mas pero devisa de todos modos.
+otra cosa no deberia ser asincrono ? porque la final nexesita esperar la respuesta del repository".
+Se saca el `trim` doble, la deduplicación pasa a `Set` y los puertos y casos de uso pasan a promesas.
+
+L14. "nbien ahora una categoria crea actualiza y borra falta el consultarla pero eso es para query. y
+lor articulos no se tienen que tocar para nada es como se manipula de forma interna". Confirmado: no
+hay ninguna operación pública de atributos. Para la consulta eligió "Con búsqueda y paginación".

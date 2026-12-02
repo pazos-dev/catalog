@@ -8,8 +8,8 @@ The engine owns the catalog only: price and stock belong to inventory. Persisten
 is not part of the engine; it is injected through ports, one per aggregate.
 
 > **The engine is being rebuilt from the domain up.** Today it holds the attribute,
-> the category and the product aggregates. Variants and the read queries do not
-> exist yet; this file describes what is here, not what is planned.
+> the category and the product aggregates, and the paginated category queries.
+> Variants do not exist yet; this file describes what is here, not what is planned.
 
 ## Model
 
@@ -64,32 +64,118 @@ A port per aggregate. The in-memory implementation of the attribute port ships
 under `catalog/in-memory`.
 
 - `AttributeRepository` — `findById`, `findAll`, `save`, `remove`.
-- `CategoryRepository` — `findById`, `save`, `remove`. No in-memory
-  implementation yet.
+- `CategoryRepository` — `findById`, `save`, `remove`, `search`.
 - `Product` has no port yet.
+
+Both ports ship an in-memory implementation under `catalog/in-memory`.
+
+A port returns promises: a real adapter (SQL, file, HTTP) does not answer on the
+spot, so every method is `await`ed.
 
 ```ts
 import { Attribute } from "catalog";
 import { InMemoryAttributeRepository } from "catalog/in-memory";
 
 const attributes = new InMemoryAttributeRepository();
-attributes.save(new Attribute("a-color", "Color", true));
+await attributes.save(new Attribute("a-color", "Color", true));
 
-attributes.findAll().map((attribute) => attribute.name); // ["Color"]
-attributes.remove("a-color");
-attributes.findById("a-color"); // null
+(await attributes.findAll()).map((attribute) => attribute.name); // ["Color"]
+await attributes.remove("a-color");
+await attributes.findById("a-color"); // null
 ```
+
+## Application
+
+`CategoryCommands` is the use-case layer for the category aggregate: create,
+update and remove. It receives **names**, not ids, and resolves them itself: a
+name it already knows is reused, a missing one is created and saved before the
+category. Every invariant stays in the domain.
+
+```ts
+import { Attribute, CategoryCommands } from "catalog";
+import {
+  InMemoryAttributeRepository,
+  InMemoryCategoryRepository,
+} from "catalog/in-memory";
+
+const attributes = new InMemoryAttributeRepository();
+await attributes.save(new Attribute("a-marca", "Marca"));
+const categories = new CategoryCommands(
+  new InMemoryCategoryRepository(),
+  attributes,
+);
+
+// the id is optional: without it the engine generates one
+await categories.create({ name: "Celulares", attributes: ["Marca"] });
+
+// "Color" is created and saved; "Marca" reuses the attribute that exists
+await categories.create({
+  id: "cat-cel",
+  name: "Celulares",
+  attributes: ["Marca", "Color"],
+});
+
+// the domain is immutable, so an update builds another instance and saves it
+await categories.update("cat-cel", { name: "Celulares y tablets" });
+await categories.update("cat-cel", { attributes: ["marca", "Modelo"] });
+
+await categories.remove("cat-cel");
+```
+
+Attribute names are matched after trimming and lowercasing, so `" MARCA "`
+reuses an existing `Marca`. An omitted field keeps its current value, and an
+omitted `attributes` never resolves names: the category keeps the ids it already
+declared. Each command reads the attribute port at most once (`findAll()`,
+indexed in memory) and checks the category id for collisions only when the
+caller supplied it. A missing category throws `CATEGORY_NOT_FOUND`; creating an
+id that already exists throws `CATEGORY_ALREADY_EXISTS` before any attribute is
+written; a blank name or id fails with `CATEGORY_INVALID` and nothing is saved.
+The domain checks run first, so a blank name never reaches a repository.
+
+## Queries
+
+`CategoryQueries` is the read side of the category aggregate: one operation,
+`search`, and no mutation at all. It receives the `CategoryRepository` and returns
+`Category` entities, without a DTO or a mapper, and it never resolves nor creates
+attributes.
+
+```ts
+import { CategoryQueries } from "catalog";
+import { InMemoryCategoryRepository } from "catalog/in-memory";
+
+const categories = new CategoryQueries(new InMemoryCategoryRepository());
+
+const page = await categories.search({ text: "celu" });
+page.items; // the matching categories, ordered by name, ignoring case and accents
+page.total; // every category of the same filter, not the returned window
+page.offset; // 0
+page.limit; // 20
+
+await categories.search({ text: "celu", page: { offset: 20, limit: 10 } });
+```
+
+`limit` defaults to 20 and is valid from 1 to 100; `offset` defaults to 0 and
+cannot be negative. Both must be integers: anything else fails with
+`PAGE_INVALID` and nothing is clamped. A page past the total returns empty `items`
+and leaves `total` untouched, which is not an error. The filter and the window
+travel to the port, so a real adapter resolves them instead of the application
+reading everything. `foldText` (lowercase, no accents) is the single folding rule
+behind the text filter and the ordering, and ties break by `id` so pages are
+stable.
 
 ## Errors
 
-Every rejection is a `DomainError` subclass with a stable `code`, and the message
-says what is wrong in Spanish.
+Every rejection is a `DomainError` or an `ApplicationError` subclass with a
+stable `code`, and the message says what is wrong in Spanish.
 
-| Error                   | `code`              |
-| ----------------------- | ------------------- |
-| `InvalidAttributeError` | `ATTRIBUTE_INVALID` |
-| `InvalidCategoryError`  | `CATEGORY_INVALID`  |
-| `InvalidProductError`   | `PRODUCT_INVALID`   |
+| Error                        | `code`                    | Layer       |
+| ---------------------------- | ------------------------- | ----------- |
+| `InvalidAttributeError`      | `ATTRIBUTE_INVALID`       | domain      |
+| `InvalidCategoryError`       | `CATEGORY_INVALID`        | domain      |
+| `InvalidProductError`        | `PRODUCT_INVALID`         | domain      |
+| `CategoryNotFoundError`      | `CATEGORY_NOT_FOUND`      | application |
+| `CategoryAlreadyExistsError` | `CATEGORY_ALREADY_EXISTS` | application |
+| `InvalidPageError`           | `PAGE_INVALID`            | application |
 
 ```ts
 new Attribute("a-color", "  ");
@@ -110,9 +196,13 @@ is not wired.
 
 - `ProductVariant`, and with it the rule that a variant carries a `sku` and
   nothing else.
-- The paginated read queries (`search`), and the `ProductRepository` port with
-  them.
-- An in-memory `CategoryRepository`, so `catalog/in-memory` covers both ports.
+- The `ProductRepository` port.
+- Application commands for attributes and products; only category has them.
+- Neither an attribute nor a product is validated against another aggregate: a
+  product does not check that its attributes exist, and a category no longer
+  does either. It receives attribute names and the application layer resolves
+  or creates them with a single read, so a missing attribute is no longer an
+  error. The real referential integrity remains the database foreign key.
 - The `./extensions` export in `package.json` points at nothing until that folder
   comes back.
 - `docs/issues/001` to `004` are open domain requirements; `001` is an owner
