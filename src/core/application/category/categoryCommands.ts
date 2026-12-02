@@ -68,24 +68,33 @@ export default class CategoryCommands {
   }
 
   async create(input: CreateCategoryInput): Promise<Category> {
-    const id = await this.availableId(input.id);
+    // Se copia la entrada antes de la primera espera: un llamador no puede
+    // cambiarla a mitad del caso de uso y saltear la comprobación del id.
+    const { id: requestedId, name, attributes } = input;
+    const id = requestedId === undefined ? newId() : requestedId;
     const resolved = await this.resolveAttributes(
-      input.attributes === undefined ? [] : input.attributes,
+      attributes === undefined ? [] : attributes,
     );
-    const category = new Category(id, input.name, resolved.attributeIds);
+
+    // El constructor valida una sola vez: un id nulo o en blanco no llega al puerto.
+    const category = new Category(id, name, resolved.attributeIds);
+
+    await this.ensureIdIsFree(requestedId);
 
     return this.persist(category, resolved.created);
   }
 
   async update(id: string, input: UpdateCategoryInput): Promise<Category> {
+    // Mismo copiado que en el alta: la entrada se lee una sola vez, antes de esperar.
+    const { name: requestedName, attributes } = input;
     const current = await this.existing(id);
     // Omitido es `undefined`, nunca `null`: lo demás lo juzga el dominio.
-    const name = input.name === undefined ? current.name : input.name;
+    const name = requestedName === undefined ? current.name : requestedName;
     // Lo omitido conserva ids ya resueltos: con nombres se lee el puerto.
     const resolved =
-      input.attributes === undefined
+      attributes === undefined
         ? { attributeIds: current.attributeIds, created: [] }
-        : await this.resolveAttributes(input.attributes);
+        : await this.resolveAttributes(attributes);
 
     // Instancia nueva: el dominio es inmutable, no hay nada que mutar.
     const category = new Category(current.id, name, resolved.attributeIds);
@@ -117,18 +126,22 @@ export default class CategoryCommands {
     return category;
   }
 
-  /** Id de la categoría nueva: el pedido o uno generado, nunca uno ya usado. */
-  private async availableId(requestedId: string | undefined): Promise<string> {
+  /**
+   * Corta el alta si el id lo pidió el llamador y ya está usado.
+   *
+   * Corre después del constructor, no antes: una entrada inválida falla con el
+   * error del dominio sin consultar el repositorio, así que un id nulo o en
+   * blanco nunca llega al puerto y la respuesta no revela si el id existe. Un
+   * id que generó el motor no puede colisionar y no se mira.
+   */
+  private async ensureIdIsFree(requestedId: string | undefined): Promise<void> {
     if (requestedId === undefined) {
-      return newId();
+      return;
     }
 
-    // El id repetido corta antes de resolver atributos.
     if ((await this._categoryRepository.findById(requestedId)) !== null) {
       throw new CategoryAlreadyExistsError(requestedId);
     }
-
-    return requestedId;
   }
 
   /** Devuelve la categoría o corta el caso de uso si no existe. */

@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import CategoryCommands from "../../../../src/core/application/category/categoryCommands.js";
+import CategoryCommands, {
+  type CreateCategoryInput,
+} from "../../../../src/core/application/category/categoryCommands.js";
 import ApplicationError from "../../../../src/core/application/shared/applicationError.js";
 import Attribute from "../../../../src/core/domain/attribute/attribute.js";
 import type AttributeRepository from "../../../../src/core/domain/attribute/attributeRepository.js";
+import type Category from "../../../../src/core/domain/category/category.js";
+import type {
+  CategoryFilter,
+  CategoryPage,
+} from "../../../../src/core/domain/category/categoryQuery.js";
+import type CategoryRepository from "../../../../src/core/domain/category/categoryRepository.js";
 import { InvalidAttributeError } from "../../../../src/core/domain/attribute/attributeErrors.js";
 import { InvalidCategoryError } from "../../../../src/core/domain/category/categoryErrors.js";
 import InMemoryAttributeRepository from "../../../../src/infrastructure/inMemoryAttributeRepository.js";
@@ -124,6 +132,42 @@ class CountingAttributeRepository implements AttributeRepository {
 
   async remove(id: string): Promise<void> {
     await this._inner.remove(id);
+  }
+}
+
+/**
+ * Adaptador real que cuenta las búsquedas por id.
+ *
+ * Sirve para probar que una entrada inválida no llega al puerto: el caso de uso
+ * tiene que rechazarla antes de consultar si el id existe.
+ */
+class CountingCategoryRepository implements CategoryRepository {
+  private readonly _inner: InMemoryCategoryRepository;
+  private _findByIdCalls = 0;
+
+  constructor(inner: InMemoryCategoryRepository) {
+    this._inner = inner;
+  }
+
+  get findByIdCalls(): number {
+    return this._findByIdCalls;
+  }
+
+  async findById(id: string): Promise<Category | null> {
+    this._findByIdCalls += 1;
+    return this._inner.findById(id);
+  }
+
+  async save(category: Category): Promise<void> {
+    await this._inner.save(category);
+  }
+
+  async remove(id: string): Promise<void> {
+    await this._inner.remove(id);
+  }
+
+  async search(filter: CategoryFilter): Promise<CategoryPage> {
+    return this._inner.search(filter);
   }
 }
 
@@ -501,6 +545,62 @@ describe("CategoryCommands", () => {
     expect(rejection).toMatchObject({ code: "ATTRIBUTE_INVALID" });
     expect(await namesOf(attributes)).toEqual([]);
     expect(await categories.findById("cat-1")).toBeNull();
+  });
+
+  it("rechaza una entrada inválida sin consultar si el id existe", async () => {
+    const categories = new CountingCategoryRepository(
+      new InMemoryCategoryRepository(),
+    );
+    const commands = new CategoryCommands(
+      categories,
+      new InMemoryAttributeRepository(),
+    );
+
+    const rejection = await rejectionOf(() =>
+      commands.create({ id: null as unknown as string, name: "Carnes" }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidCategoryError);
+    // El id inválido no llega al puerto: se valida antes de preguntar por él.
+    expect(categories.findByIdCalls).toBe(0);
+  });
+
+  it("no revela si el id existe cuando la entrada no es válida", async () => {
+    const { categories, commands } = await scenario();
+    await commands.create({ id: "cat-1", name: "Carnes" });
+
+    // El mismo nombre en blanco, con el id existiendo: el error no lo delata.
+    const rejection = await rejectionOf(() =>
+      commands.create({ id: "cat-1", name: "   " }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidCategoryError);
+    expect(rejection).toMatchObject({ code: "CATEGORY_INVALID" });
+    expect((await categories.findById("cat-1"))?.name).toBe("Carnes");
+  });
+
+  it("no pierde la comprobación de id repetido si el llamador muta la entrada", async () => {
+    const inner = new InMemoryAttributeRepository();
+    const categories = new InMemoryCategoryRepository();
+    const commands = new CategoryCommands(
+      categories,
+      new DeferredAttributeRepository(inner),
+    );
+    await commands.create({ id: "cat-1", name: "Carnes" });
+
+    const input: CreateCategoryInput = {
+      id: "cat-1",
+      name: "Bebidas",
+      attributes: ["Marca"],
+    };
+    const pending = commands.create(input);
+    // El llamador muta el objeto mientras el caso de uso espera al puerto.
+    delete (input as { id?: string }).id;
+
+    await expect(pending).rejects.toThrow(
+      expect.objectContaining({ code: "CATEGORY_ALREADY_EXISTS" }),
+    );
+    expect((await categories.findById("cat-1"))?.name).toBe("Carnes");
   });
 
   it("conserva el campo que no se envía", async () => {

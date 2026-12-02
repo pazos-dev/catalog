@@ -92,10 +92,7 @@ si existen sino lo crea y guarda el nid y haybque optimizar estas haciendo llama
   dominio, que lo rechaza con `CATEGORY_INVALID`. `CategoryGuard.validId` y `validName`
   comprueban el tipo en runtime (`typeof`) porque el paquete se consume también desde JavaScript,
   y el caso de uso usa comparaciones explícitas con `undefined` en vez de `??`.
-- Orden de los rechazos: (1) el id repetido, si el id vino informado, **antes** de resolver
-  atributos; (2) resolver nombres con una sola lectura, sin guardar nada; (3) construir la
-  `Category`, que valida una sola vez; (4) guardar los atributos nuevos y después la categoría.
-  Un nombre de categoría o de atributo en blanco no deja nada escrito.
+- Orden de los rechazos: (1) el id generado por el motor, o el que vino del llamador sin validar; (2) resolver nombres con una sola lectura, sin guardar nada; (3) construir la `Category`, que valida una sola vez; (4) recién ahí, si el id lo pidió el llamador, comprobar que no esté usado; (5) guardar los atributos nuevos y después la categoría. Un nombre de categoría o de atributo en blanco, un id nulo o en blanco no deja nada escrito y no consulta el repositorio: la respuesta no revela si el id existe.
 - Sin transacciones: si falla la escritura de la categoría después de guardar atributos, esos
   atributos quedan. Consecuencia registrada, no resuelta acá.
 - `ATTRIBUTE_NOT_FOUND` desaparece: con nombres, un atributo faltante ya no es error, se crea.
@@ -228,3 +225,21 @@ con `TypeError` (antes se aceptaba en silencio): ahora `AttributeGuard.validName
 `ATTRIBUTE_INVALID` antes de leer el puerto. Tests sumados para la atomicidad del camino de
 actualización (atributo nuevo con nombre en blanco, dos atributos nuevos con nombre de categoría en
 blanco) y para la lista nula.
+
+L17. Pedido: "ok arregla eso que proponés". Los dos avisos no bloqueantes de la revisión aprobada
+(`R1-001` riesgo y `R4-001` resiliencia: `availableId` consultaba el repositorio con el id del
+llamador antes de validarlo, y un nombre en blanco con id existente delataba la existencia) se
+cerraron **sin agregar un guard repetido**: la comprobación de colisión del id pasó a correr
+**después** del constructor de `Category`. `availableId` se reemplazó por `ensureIdIsFree(requestedId)`,
+que solo mira el repositorio cuando el id vino del llamador y la categoría ya validó. Tests: "rechaza
+una entrada inválida sin consultar si el id existe" (con adaptador que cuenta `findById`) y "no revela
+si el id existe cuando la entrada no es válida".
+
+L18. Tercera revisión (`review-f1c42b32cb06f184`) aprobada, con dos avisos nuevos. `R1-001` era un
+bug real: `create` volvía a leer `input.id` después del `await` de los atributos, así que un llamador
+podía borrar el id mientras el caso de uso esperaba y saltear el chequeo de duplicado (pisando la
+categoría existente). Corregido: `create` y `update` copian la entrada por destructuring **antes** de
+la primera espera. Test: "no pierde la comprobación de id repetido si el llamador muta la entrada".
+`R4-001` se acepta como costo deliberado: al comprobar la colisión después de validar, un alta con id
+repetido lee el puerto de atributos antes de fallar; invertirlo reabriría el oráculo de existencia
+que cerró `R1-001` de la revisión anterior.

@@ -127,10 +127,13 @@ reuses an existing `Marca`. An omitted field keeps its current value, and an
 omitted `attributes` never resolves names: the category keeps the ids it already
 declared. Each command reads the attribute port at most once (`findAll()`,
 indexed in memory) and checks the category id for collisions only when the
-caller supplied it. A missing category throws `CATEGORY_NOT_FOUND`; creating an
+caller supplied it, after the category was built and validated. A missing category throws
+`CATEGORY_NOT_FOUND`; creating an
 id that already exists throws `CATEGORY_ALREADY_EXISTS` before any attribute is
 written; a blank name, a blank id or a blank attribute name fails with the
 `CATEGORY_INVALID` or `ATTRIBUTE_INVALID` domain error and nothing is written.
+Because the collision check runs after validation, an invalid entry never reaches
+the repository and the answer does not reveal whether the id exists.
 Validation lives in the domain and runs once, in the `Category` constructor:
 the command builds the category first and only then saves the attributes it
 created, so a rejection never leaves half-written attributes behind.
