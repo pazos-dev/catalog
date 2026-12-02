@@ -28,8 +28,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "test:affected": "vitest related --run",
-    "demo": "tsc && node dist/app.js"
+    "test:affected": "vitest related --run"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

@@ -146,6 +146,7 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 | T4b | S8     | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto    | `d7614d3`     |
 | T5  | S10    | Consulta de categorías: búsqueda paginada, `foldText` y README                        | `feb2ddf`     |
 | T6  | S8-S10 | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound` | `este commit` |
+| T7  | S1-S6 | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions` | `este commit` |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -243,3 +244,12 @@ la primera espera. Test: "no pierde la comprobación de id repetido si el llamad
 `R4-001` se acepta como costo deliberado: al comprobar la colisión después de validar, un alta con id
 repetido lee el puerto de atributos antes de fallar; invertirlo reabriría el oráculo de existencia
 que cerró `R1-001` de la revisión anterior.
+
+L19. "bien pkage json". El export `./extensions` ya no estaba en `package.json` (solo sobrevivía en el
+README y en la memoria): se borró la viñeta falsa. Lo que sí estaba roto era el script `demo`
+(`tsc && node dist/app.js` sin `src/app.ts`): eliminado. Test nuevo `test/packageExports.test.ts`
+fija que cada destino de `exports` tenga su fuente en `src/`, que las subrutas publicadas sean solo
+`"."` y `"./in-memory"`, y que cada script que ejecuta `dist/<x>.js` tenga `src/<x>.ts`.
+Verificación funcional: build a `dist/`, smoke test desde un consumidor temporal
+(`catalog` + `catalog/in-memory`: alta, consulta y `Product`) y `npm pack --dry-run` con 118
+entradas, solo `dist/`, `README.md` y `package.json`.

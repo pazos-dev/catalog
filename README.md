@@ -195,8 +195,7 @@ new Attribute("a-color", "  ");
 - `pnpm test` — run the vitest suite.
 - `pnpm format:check` — verify prettier formatting.
 
-`pnpm demo` and `pnpm lint` do not run yet: there is no `src/app.ts`, and ESLint
-is not wired.
+`pnpm lint` does not run yet: ESLint is not wired.
 
 ## Pending
 
@@ -209,8 +208,6 @@ is not wired.
   does either. It receives attribute names and the application layer resolves
   or creates them with a single read, so a missing attribute is no longer an
   error. The real referential integrity remains the database foreign key.
-- The `./extensions` export in `package.json` points at nothing until that folder
-  comes back.
 - `docs/issues/001` to `004` are open domain requirements; `001` is an owner
   decision: whether the attribute key (`attributeKey`) freezes when a category
   declares it, or a rename has to stay forbidden.
