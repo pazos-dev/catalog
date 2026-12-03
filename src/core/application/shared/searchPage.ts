@@ -60,7 +60,7 @@ const resolveBound = ({
  * La página viaja resuelta al puerto: el adaptador no aplica reglas propias.
  *
  * Es la única regla de paginación del motor: la comparten las consultas de
- * categoría y de producto, que solo le pasan su propia página.
+ * categoría y de artículo, que solo le pasan su propia página.
  */
 export const resolvePage = (
   page: SearchPageBounds | undefined,

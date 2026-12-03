@@ -5,7 +5,7 @@
 ## Contexto
 
 El motor es puro: escribe en los tres puertos y no sabe quién más está mirando. Hoy, cuando una
-variante nace con su sku, aparece un producto o se borra una categoría, **el consumidor se entera
+variante nace con su sku, aparece un artículo o se borra una categoría, **el consumidor se entera
 sólo si vuelve a preguntar**.
 
 El caso concreto es inventario. Cuelga el stock del sku, así que necesita saber dos cosas: qué skus
@@ -15,13 +15,13 @@ catálogo entero — justo el tipo de lectura que el motor dejó de permitir por
 ## Las opciones
 
 **A. Puerto de notificación.** Un cuarto puerto que recibe hechos del motor:
-`onProductCreated`, `onVariantAdded`, `onVariantRemoved`, `onProductRemoved`. El motor avisa dentro
+`onArticleCreated`, `onVariantAdded`, `onVariantRemoved`, `onArticleRemoved`. El motor avisa dentro
 de la misma operación; el adaptador decide si eso es un evento, una cola o una tabla de salida.
 
 Costo: el fallo del consumidor pasa a fallar la escritura, o hay que decidir que se avisa sin
 esperar confirmación. Y un aviso dentro de una transacción puede perderse si la transacción revierte.
 
-**B. Tabla de salida en el adaptador.** El motor no cambia: el adaptador que escribe el producto
+**B. Tabla de salida en el adaptador.** El motor no cambia: el adaptador que escribe el artículo
 escribe también el hecho en una tabla de salida, y el consumidor la lee. Es la solución habitual
 cuando el motor no quiere saber nada de integración.
 
@@ -34,7 +34,7 @@ Costo: hay que agregar `updatedAt` como filtro (el campo ya existe), y sigue sie
 
 ## Lo que el motor sí puede hacer sin decidir esto
 
-- `updatedAt` en el producto, para que un consumidor pueda pedir "lo que cambió desde X".
+- `updatedAt` en el artículo, para que un consumidor pueda pedir "lo que cambió desde X".
 - Un filtro por rango de fechas en `search`.
 
 ## Consecuencias de no decidirlo

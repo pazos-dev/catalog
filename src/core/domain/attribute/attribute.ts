@@ -1,7 +1,7 @@
 import AttributeGuard from "./attributeGuard.js";
 
 /**
- * Atributo que describe a un producto: marca, modelo, color.
+ * Atributo que describe a un artículo: marca, modelo, color.
  *
  * El constructor es la única puerta: si tenés un Attribute, es válido.
  * El id y el nombre no cambian nunca; solo `createsVariant` se puede modificar.

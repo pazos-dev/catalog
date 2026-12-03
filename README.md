@@ -8,36 +8,36 @@ The engine owns the catalog only: price and stock belong to inventory. Persisten
 is not part of the engine; it is injected through ports, one per aggregate.
 
 > **The engine is being rebuilt from the domain up.** Today it holds the attribute,
-> the category and the product aggregates, and the paginated category and product
+> the category and the article aggregates, and the paginated category and article
 > queries. Variants do not exist yet; this file describes what is here, not what is
 > planned.
 
 ## Model
 
-- `Attribute` describes a product: `id`, `name` and `createsVariant`. With
+- `Attribute` describes an article: `id`, `name` and `createsVariant`. With
   `createsVariant: true` every value of that attribute opens a new variant of the
-  product — `Color` creates variants, `Marca` does not.
-- `Category` groups products and declares which attributes describe them, as
+  article — `Color` creates variants, `Marca` does not.
+- `Category` groups articles and declares which attributes describe them, as
   `attributeIds`.
-- `Product` belongs to a category and carries the values that describe it. It
+- `Article` belongs to a category and carries the values that describe it. It
   receives the `Category` and the values `{ attributeId, value }`, and deduces its
   `attributes` from the attributes the category declares: exactly one value per
   declared attribute, in the category's order, whatever order the values arrived
   in. `categoryId` derives from `category.id`. A value for an undeclared
   attribute, a declared attribute without a value and a repeated attribute are
-  rejected. The product snapshots the category's attribute list when it is built.
+  rejected. The article snapshots the category's attribute list when it is built.
 
 All three are immutable once built: every field is read through a getter and none
 has a setter, so an instance already stored in a repository cannot be modified from
 the outside. The single mutator in the whole domain is
 `Attribute.setCreatesVariant`, because whether an attribute opens variants can
-change after it was created. A category or a product changes by building another
+change after it was created. A category or an article changes by building another
 one.
 
 ## Usage
 
 ```ts
-import { Attribute, Category, Product } from "catalog";
+import { Attribute, Category, Article } from "catalog";
 
 const color = new Attribute("a-color", "Color", true);
 const marca = new Attribute("a-marca", "Marca");
@@ -49,14 +49,14 @@ color.setCreatesVariant(false); // the only mutable field
 const celulares = new Category("cat-cel", "Celulares", [color.id, marca.id]);
 celulares.declaresAttribute("a-color"); // true
 
-const product = new Product("p-iphone", "iPhone 14", celulares, [
+const article = new Article("p-iphone", "iPhone 14", celulares, [
   { attributeId: marca.id, value: "Apple" },
   { attributeId: color.id, value: "Negro" },
 ]);
 
 // The category declares color first, so that is the order exposed here.
-product.categoryId; // "cat-cel"
-product.attributes.map((attribute) => attribute.value); // ["Negro", "Apple"]
+article.categoryId; // "cat-cel"
+article.attributes.map((attribute) => attribute.value); // ["Negro", "Apple"]
 ```
 
 ## Persistence
@@ -66,7 +66,7 @@ A port per aggregate. Every port ships an in-memory implementation under
 
 - `AttributeRepository` — `findById`, `findAll`, `save`, `remove`.
 - `CategoryRepository` — `findById`, `save`, `remove`, `search`.
-- `ProductRepository` — `findById`, `save`, `remove`, `search`.
+- `ArticleRepository` — `findById`, `save`, `remove`, `search`.
 
 A port returns promises: a real adapter (SQL, file, HTTP) does not answer on the
 spot, so every method is `await`ed.
@@ -137,36 +137,36 @@ Validation lives in the domain and runs once, in the `Category` constructor:
 the command builds the category first and only then saves the attributes it
 created, so a rejection never leaves half-written attributes behind.
 
-`ProductCommands` is the use-case layer for the product aggregate, with the same
+`ArticleCommands` is the use-case layer for the article aggregate, with the same
 three cases. The category arrives by **id** — its name is neither unique nor
 stable — and the values arrive as `{ attribute, value }`, where `attribute` is an
 attribute **name**. It never creates attributes: attributes are internal to the
 engine, so a name it does not know is `ATTRIBUTE_NOT_FOUND`. Which attributes the
 category declares, which value is missing and which attribute repeats stay a
-domain rule, rejected with `PRODUCT_INVALID`. Creating an id that already exists
-throws `PRODUCT_ALREADY_EXISTS` and overwrites nothing; as in the category, the
-collision is checked after the product was built and validated.
+domain rule, rejected with `ARTICLE_INVALID`. Creating an id that already exists
+throws `ARTICLE_ALREADY_EXISTS` and overwrites nothing; as in the category, the
+collision is checked after the article was built and validated.
 
 ```ts
-import { Attribute, Category, ProductCommands } from "catalog";
+import { Attribute, Category, ArticleCommands } from "catalog";
 import {
   InMemoryAttributeRepository,
   InMemoryCategoryRepository,
-  InMemoryProductRepository,
+  InMemoryArticleRepository,
 } from "catalog/in-memory";
 
 const attributes = new InMemoryAttributeRepository();
 await attributes.save(new Attribute("a-marca", "Marca"));
 const categories = new InMemoryCategoryRepository();
 await categories.save(new Category("cat-cel", "Celulares", ["a-marca"]));
-const products = new ProductCommands(
-  new InMemoryProductRepository(),
+const articles = new ArticleCommands(
+  new InMemoryArticleRepository(),
   categories,
   attributes,
 );
 
 // the id is optional: without it the engine generates one
-await products.create({
+await articles.create({
   id: "p-1",
   name: "iPhone 14",
   categoryId: "cat-cel",
@@ -174,25 +174,25 @@ await products.create({
 });
 
 // the name changes; values and category are kept
-await products.update("p-1", { name: "iPhone 15" });
+await articles.update("p-1", { name: "iPhone 15" });
 
-// `values` replaces the whole set and `categoryId` moves the product, and the
+// `values` replaces the whole set and `categoryId` moves the article, and the
 // domain validates both against the attributes the new category declares
-await products.update("p-1", {
+await articles.update("p-1", {
   categoryId: "cat-cel",
   values: [{ attribute: "Marca", value: "Samsung" }],
 });
 
-await products.remove("p-1");
+await articles.remove("p-1");
 ```
 
 The whole entry is copied before the first `await`, so a caller cannot change it
 mid-flight. `undefined` means omitted and keeps the current value; `null` is not
-an omission and fails with `PRODUCT_INVALID`. Names are matched after trimming
+an omission and fails with `ARTICLE_INVALID`. Names are matched after trimming
 and lowercasing, with the same rule as the category, and the attribute port is
 read at most once (`findAll()`, indexed in memory) and only when values arrived.
-A missing category is `CATEGORY_NOT_FOUND` and a missing product
-`PRODUCT_NOT_FOUND`. Everything is resolved in memory and the `Product` is built
+A missing category is `CATEGORY_NOT_FOUND` and a missing article
+`ARTICLE_NOT_FOUND`. Everything is resolved in memory and the `Article` is built
 — the single validation — before anything is written.
 
 ## Queries
@@ -226,21 +226,21 @@ reading everything. `foldText` (lowercase, no accents) is the single folding rul
 behind the text filter and the ordering, and ties break by `id` so pages are
 stable.
 
-`ProductQueries` is the read side of the product aggregate over the product
-port: one `search`, `Product` entities, no DTO, and no read of the category or
+`ArticleQueries` is the read side of the article aggregate over the article
+port: one `search`, `Article` entities, no DTO, and no read of the category or
 the attribute ports. It reports the filtered total and the catalog total
 separately.
 
 ```ts
-import { ProductQueries } from "catalog";
-import { InMemoryProductRepository } from "catalog/in-memory";
+import { ArticleQueries } from "catalog";
+import { InMemoryArticleRepository } from "catalog/in-memory";
 
-const products = new ProductQueries(new InMemoryProductRepository());
+const articles = new ArticleQueries(new InMemoryArticleRepository());
 
-const page = await products.search({ text: "iphone", page: { limit: 10 } });
-page.items; // the matching products, ordered by name, ignoring case and accents
-page.total; // every product of the same filter
-page.catalogTotal; // every product of the catalog, filter aside
+const page = await articles.search({ text: "iphone", page: { limit: 10 } });
+page.items; // the matching articles, ordered by name, ignoring case and accents
+page.total; // every article of the same filter
+page.catalogTotal; // every article of the catalog, filter aside
 ```
 
 ## Errors
@@ -252,11 +252,11 @@ stable `code`, and the message says what is wrong in Spanish.
 | ---------------------------- | ------------------------- | ----------- |
 | `InvalidAttributeError`      | `ATTRIBUTE_INVALID`       | domain      |
 | `InvalidCategoryError`       | `CATEGORY_INVALID`        | domain      |
-| `InvalidProductError`        | `PRODUCT_INVALID`         | domain      |
+| `InvalidArticleError`        | `ARTICLE_INVALID`         | domain      |
 | `CategoryNotFoundError`      | `CATEGORY_NOT_FOUND`      | application |
 | `CategoryAlreadyExistsError` | `CATEGORY_ALREADY_EXISTS` | application |
-| `ProductNotFoundError`       | `PRODUCT_NOT_FOUND`       | application |
-| `ProductAlreadyExistsError`  | `PRODUCT_ALREADY_EXISTS`  | application |
+| `ArticleNotFoundError`       | `ARTICLE_NOT_FOUND`       | application |
+| `ArticleAlreadyExistsError`  | `ARTICLE_ALREADY_EXISTS`  | application |
 | `AttributeNotFoundError`     | `ATTRIBUTE_NOT_FOUND`     | application |
 | `InvalidPageError`           | `PAGE_INVALID`            | application |
 
@@ -276,12 +276,12 @@ new Attribute("a-color", "  ");
 
 ## Pending
 
-- `ProductVariant`, and with it the rule that a variant carries a `sku` and
+- `ArticleVariant`, and with it the rule that a variant carries a `sku` and
   nothing else.
-- Application commands for attributes; only category and product have them.
+- Application commands for attributes; only category and article have them.
 - Cross-aggregate referential integrity stays a database concern. A category
   receives attribute names and the application layer resolves or creates them
-  with a single read, so a missing attribute is not an error there. A product
+  with a single read, so a missing attribute is not an error there. An article
   receives attribute names as well, but it never creates them: a name the engine
   does not know is `ATTRIBUTE_NOT_FOUND`. The real integrity remains the database
   foreign key.

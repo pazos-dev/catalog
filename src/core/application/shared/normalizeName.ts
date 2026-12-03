@@ -9,7 +9,7 @@ export interface NormalizedName {
  *
  * El índice en memoria y el nombre guardado salen del mismo recorte: no se
  * vuelve a recortar ni a pasar a minúsculas en ningún otro lado. Lo comparten
- * la capa de aplicación de categoría y la de producto.
+ * la capa de aplicación de categoría y la de artículo.
  */
 export const normalizeName = (name: string): NormalizedName => {
   const value = name.trim();

@@ -1,7 +1,7 @@
 import CategoryGuard from "./categoryGuard.js";
 
 /**
- * Agrupa productos y declara qué atributos los describen.
+ * Agrupa artículos y declara qué atributos los describen.
  *
  * El constructor es la única puerta: cualquier categoría válida pasó por acá.
  * No tiene mutadores: para cambiarla se construye otra.
