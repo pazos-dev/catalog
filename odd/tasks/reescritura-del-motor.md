@@ -137,17 +137,17 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 
 ## Tasks
 
-| ID  | Specs   | Qué entrega                                                                                                         | Commit        |
-| --- | ------- | ------------------------------------------------------------------------------------------------------------------- | ------------- |
-| T1  | S1-S2   | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria                                      | `5e14754`     |
-| T2  | S5-S6   | Nombres coherentes (`attributeIds`), README real, `odd/` al día                                                     | `b967753`     |
-| T3  | S7      | `Product` que deduce sus atributos de la categoría                                                                  | `58cd32e`     |
-| T4a | S9      | Puertos de repositorio asíncronos (dominio intacto)                                                                 | `abcc6bc`     |
-| T4b | S8      | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto                                  | `d7614d3`     |
-| T5  | S10     | Consulta de categorías: búsqueda paginada, `foldText` y README                                                      | `feb2ddf`     |
-| T6  | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                               | `este commit` |
-| T7  | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions` | `este commit` |
-| T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | pendiente     |
+| ID  | Specs   | Qué entrega                                                                                                         | Commit             |
+| --- | ------- | ------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| T1  | S1-S2   | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria                                      | `5e14754`          |
+| T2  | S5-S6   | Nombres coherentes (`attributeIds`), README real, `odd/` al día                                                     | `b967753`          |
+| T3  | S7      | `Product` que deduce sus atributos de la categoría                                                                  | `58cd32e`          |
+| T4a | S9      | Puertos de repositorio asíncronos (dominio intacto)                                                                 | `abcc6bc`          |
+| T4b | S8      | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto                                  | `d7614d3`          |
+| T5  | S10     | Consulta de categorías: búsqueda paginada, `foldText` y README                                                      | `feb2ddf`          |
+| T6  | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                               | `este commit`      |
+| T7  | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions` | `este commit`      |
+| T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | `3666edd..a060c88` |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -328,3 +328,10 @@ constructor (misma regla que categoría). Registrado sin resolver: un `categoryI
 puerto y da `CATEGORY_NOT_FOUND` (igual que `existing(id)` en categoría, sin chequeo de tipo en el
 handle); y `update` sin `categoryId` vuelve a leer la categoría actual, así que un renombre falla si
 esa categoría sumó un atributo después (consecuencia de la foto de S7).
+
+L22. Decisión del dueño sobre los dos huecos que dejó T8, sin cambio de comportamiento: un
+`categoryId` que no es texto se sigue tratando como inexistente (`CATEGORY_NOT_FOUND`, ya fijado por
+`rechaza una categoría nula como inexistente`), y el renombre se revalida contra la categoría actual,
+así que falla con `PRODUCT_INVALID` si esa categoría sumó un atributo después. Lo segundo se fija con
+el test de caracterización `rechaza el renombre cuando la categoría sumó un atributo después` y las
+dos decisiones quedan comentadas en `productCommands.ts` para que no se "corrijan" por accidente.

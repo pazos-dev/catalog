@@ -622,6 +622,29 @@ describe("ProductCommands", () => {
     expect(await products.findById("p-1")).toBe(updated);
   });
 
+  it("rechaza el renombre cuando la categoría sumó un atributo después", async () => {
+    const { categories, products, commands } = await scenario();
+    const stored = await commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: CELULARES,
+      values: valores(),
+    });
+    // La categoría crece por detrás: el producto quedó con la foto anterior y el
+    // renombre se revalida contra la categoría actual (decisión del dueño).
+    await categories.save(
+      new Category(CELULARES, "Celulares", ["a-marca", "a-color", "a-modelo"]),
+    );
+
+    const rejection = await rejectionOf(() =>
+      commands.update("p-1", { name: "iPhone 15" }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidProductError);
+    expect(rejection).toMatchObject({ code: "PRODUCT_INVALID" });
+    expect(await products.findById("p-1")).toBe(stored);
+  });
+
   it("no lee el puerto de atributos cuando la actualización no trae valores", async () => {
     const inner = new InMemoryAttributeRepository();
     await inner.save(new Attribute("a-marca", "Marca"));

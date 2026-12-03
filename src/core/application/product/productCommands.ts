@@ -88,7 +88,10 @@ export default class ProductCommands {
     // Omitido es `undefined`, nunca `null`: lo demás lo juzga el dominio.
     const name = requestedName === undefined ? current.name : requestedName;
     // Sin categoría nueva el producto sigue en la suya; se resuelve igual porque
-    // el dominio necesita la categoría para validar los valores.
+    // el dominio necesita la categoría para validar los valores. Se revalida
+    // contra la categoría actual aunque solo cambie el nombre: si esa categoría
+    // sumó un atributo, el renombre falla con `PRODUCT_INVALID` hasta completar
+    // los valores (decisión del dueño, `odd/tasks/reescritura-del-motor.md` L22).
     const category = await this.categoryOf(
       requestedCategoryId === undefined
         ? current.categoryId
@@ -141,7 +144,12 @@ export default class ProductCommands {
     }
   }
 
-  /** Devuelve la categoría o corta el caso de uso si no existe. */
+  /**
+   * Devuelve la categoría o corta el caso de uso si no existe.
+   *
+   * Un id que no es texto (`null`, por ejemplo) llega acá sin validarse y el
+   * puerto no lo encuentra: se trata como inexistente, igual que en `existing`.
+   */
   private async categoryOf(categoryId: string): Promise<Category> {
     const category = await this._categoryRepository.findById(categoryId);
 
