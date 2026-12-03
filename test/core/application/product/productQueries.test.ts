@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+
+import { InvalidPageError } from "../../../../src/core/application/shared/invalidPageError.js";
+import ProductQueries from "../../../../src/core/application/product/productQueries.js";
+import type { ProductSearchResult } from "../../../../src/core/application/product/productQueries.js";
+import Category from "../../../../src/core/domain/category/category.js";
+import Product from "../../../../src/core/domain/product/product.js";
+import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
+
+/** La categoría que comparten los productos de la consulta. */
+const celulares = new Category("cat-cel", "Celulares", []);
+
+/** Un producto de partida: la consulta solo lee nombres e ids. */
+interface Seed {
+  id: string;
+  name: string;
+}
+
+/** El adaptador real y los productos que ya viven en él. */
+interface Scenario {
+  repository: InMemoryProductRepository;
+  queries: ProductQueries;
+  products: readonly Product[];
+}
+
+const scenario = async (seeds: readonly Seed[]): Promise<Scenario> => {
+  const repository = new InMemoryProductRepository();
+  const products = seeds.map(
+    (seed) => new Product(seed.id, seed.name, celulares),
+  );
+
+  for (const product of products) {
+    await repository.save(product);
+  }
+
+  return { repository, queries: new ProductQueries(repository), products };
+};
+
+/** 25 productos numerados: alcanzan para dos páginas y para una vacía. */
+const manySeeds = (count: number): readonly Seed[] =>
+  Array.from({ length: count }, (_, index) => {
+    const number = String(index + 1).padStart(2, "0");
+
+    return { id: `p-${number}`, name: `Producto ${number}` };
+  });
+
+/** Los ids de una página, en el orden en que salieron. */
+const idsOf = (result: ProductSearchResult): readonly string[] =>
+  result.items.map((product) => product.id);
+
+/** Captura el rechazo: la página inválida se distingue por su código. */
+const rejectionOf = async (
+  operation: () => Promise<unknown>,
+): Promise<Error> => {
+  try {
+    await operation();
+  } catch (error) {
+    if (error instanceof Error) {
+      return error;
+    }
+
+    throw error;
+  }
+
+  throw new Error("se esperaba un rechazo");
+};
+
+describe("ProductQueries", () => {
+  it("devuelve la primera página por defecto: offset 0 y límite 20", async () => {
+    const { queries } = await scenario(manySeeds(25));
+
+    const result = await queries.search({});
+
+    expect(result.offset).toBe(0);
+    expect(result.limit).toBe(20);
+    expect(result.total).toBe(25);
+    expect(idsOf(result)).toEqual(
+      manySeeds(25)
+        .slice(0, 20)
+        .map((seed) => seed.id),
+    );
+  });
+
+  it("cuenta el total del filtro, no el de la ventana devuelta", async () => {
+    const { queries } = await scenario([
+      { id: "p-1", name: "Celulares" },
+      { id: "p-2", name: "Carnes" },
+      { id: "p-3", name: "CELULARES baratos" },
+    ]);
+
+    const result = await queries.search({ text: "celu" });
+
+    expect(result.total).toBe(2);
+    expect(idsOf(result)).toEqual(["p-1", "p-3"]);
+  });
+
+  it("devuelve la página siguiente con el offset pedido", async () => {
+    const { queries } = await scenario(manySeeds(25));
+
+    const result = await queries.search({ page: { offset: 20 } });
+
+    expect(result.offset).toBe(20);
+    expect(result.limit).toBe(20);
+    expect(result.total).toBe(25);
+    expect(idsOf(result)).toEqual(["p-21", "p-22", "p-23", "p-24", "p-25"]);
+  });
+
+  it("devuelve una página vacía cuando se pasa del total, sin tocar el total", async () => {
+    const { queries } = await scenario(manySeeds(25));
+
+    const result = await queries.search({ page: { offset: 100 } });
+
+    expect(result.items).toEqual([]);
+    expect(result.total).toBe(25);
+    expect(result.offset).toBe(100);
+  });
+
+  it("filtra por nombre sin mirar mayúsculas ni acentos", async () => {
+    const { queries } = await scenario([
+      { id: "p-1", name: "Celúlares" },
+      { id: "p-2", name: "Carnes" },
+    ]);
+
+    const result = await queries.search({ text: "celu" });
+
+    expect(idsOf(result)).toEqual(["p-1"]);
+    expect(result.total).toBe(1);
+  });
+
+  it("ordena por nombre sin mirar mayúsculas ni acentos y desempata por id", async () => {
+    const { queries } = await scenario([
+      { id: "p-b", name: "ÁRBOL" },
+      { id: "p-a", name: "arbol" },
+      { id: "p-c", name: "Banana" },
+      { id: "p-d", name: "Zeta" },
+    ]);
+
+    const result = await queries.search({});
+
+    expect(idsOf(result)).toEqual(["p-a", "p-b", "p-c", "p-d"]);
+  });
+
+  it("acepta los bordes del límite: 1 y 100", async () => {
+    const { queries } = await scenario(manySeeds(25));
+
+    const smallest = await queries.search({ page: { limit: 1 } });
+    const largest = await queries.search({ page: { limit: 100 } });
+
+    expect(smallest.items).toHaveLength(1);
+    expect(smallest.limit).toBe(1);
+    expect(largest.items).toHaveLength(25);
+    expect(largest.limit).toBe(100);
+  });
+
+  it("rechaza el límite 0 como página inválida", async () => {
+    const { queries } = await scenario(manySeeds(3));
+
+    const rejection = await rejectionOf(() =>
+      queries.search({ page: { limit: 0 } }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidPageError);
+    expect(rejection).toMatchObject({ code: "PAGE_INVALID" });
+    expect(rejection.message).toContain("0");
+  });
+
+  it("rechaza el límite 101 como página inválida", async () => {
+    const { queries } = await scenario(manySeeds(3));
+
+    const rejection = await rejectionOf(() =>
+      queries.search({ page: { limit: 101 } }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidPageError);
+    expect(rejection).toMatchObject({ code: "PAGE_INVALID" });
+    expect(rejection.message).toContain("101");
+  });
+
+  it("rechaza el offset negativo como página inválida", async () => {
+    const { queries } = await scenario(manySeeds(3));
+
+    const rejection = await rejectionOf(() =>
+      queries.search({ page: { offset: -1 } }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidPageError);
+    expect(rejection).toMatchObject({ code: "PAGE_INVALID" });
+    expect(rejection.message).toContain("-1");
+  });
+
+  it("rechaza un offset o un límite que no sean enteros", async () => {
+    const { queries } = await scenario(manySeeds(3));
+
+    const offsetRejection = await rejectionOf(() =>
+      queries.search({ page: { offset: 1.5 } }),
+    );
+    const limitRejection = await rejectionOf(() =>
+      queries.search({ page: { limit: 2.5 } }),
+    );
+
+    expect(offsetRejection).toBeInstanceOf(InvalidPageError);
+    expect(offsetRejection).toMatchObject({ code: "PAGE_INVALID" });
+    expect(limitRejection).toBeInstanceOf(InvalidPageError);
+    expect(limitRejection).toMatchObject({ code: "PAGE_INVALID" });
+  });
+
+  it("no muta el repositorio: los productos siguen siendo los mismos", async () => {
+    const { repository, queries, products } = await scenario(manySeeds(25));
+
+    const first = await queries.search({ text: "producto 1" });
+    const second = await queries.search({ text: "producto 1" });
+
+    expect(idsOf(second)).toEqual(idsOf(first));
+    for (const product of products) {
+      expect(await repository.findById(product.id)).toBe(product);
+    }
+  });
+});
