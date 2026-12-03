@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { CategoryNotFoundError } from "../../../../src/core/application/category/categoryErrors.js";
-import ProductCommands, {
-  type CreateProductInput,
-} from "../../../../src/core/application/product/productCommands.js";
+import ArticleCommands, {
+  type CreateArticleInput,
+} from "../../../../src/core/application/article/articleCommands.js";
 import {
   AttributeNotFoundError,
-  ProductAlreadyExistsError,
-  ProductNotFoundError,
-} from "../../../../src/core/application/product/productErrors.js";
+  ArticleAlreadyExistsError,
+  ArticleNotFoundError,
+} from "../../../../src/core/application/article/articleErrors.js";
 import ApplicationError from "../../../../src/core/application/shared/applicationError.js";
 import Attribute from "../../../../src/core/domain/attribute/attribute.js";
 import type AttributeRepository from "../../../../src/core/domain/attribute/attributeRepository.js";
@@ -18,16 +18,16 @@ import type {
   CategoryPage,
 } from "../../../../src/core/domain/category/categoryQuery.js";
 import type CategoryRepository from "../../../../src/core/domain/category/categoryRepository.js";
-import type Product from "../../../../src/core/domain/product/product.js";
-import { InvalidProductError } from "../../../../src/core/domain/product/productErrors.js";
+import type Article from "../../../../src/core/domain/article/article.js";
+import { InvalidArticleError } from "../../../../src/core/domain/article/articleErrors.js";
 import type {
-  ProductFilter,
-  ProductPage,
-} from "../../../../src/core/domain/product/productQuery.js";
-import type ProductRepository from "../../../../src/core/domain/product/productRepository.js";
+  ArticleFilter,
+  ArticlePage,
+} from "../../../../src/core/domain/article/articleQuery.js";
+import type ArticleRepository from "../../../../src/core/domain/article/articleRepository.js";
 import InMemoryAttributeRepository from "../../../../src/infrastructure/inMemoryAttributeRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
-import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
+import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
 
 const CELULARES = "cat-cel";
 
@@ -35,9 +35,9 @@ const CELULARES = "cat-cel";
 interface Scenario {
   attributes: InMemoryAttributeRepository;
   categories: InMemoryCategoryRepository;
-  products: InMemoryProductRepository;
-  recording: RecordingProductRepository;
-  commands: ProductCommands;
+  articles: InMemoryArticleRepository;
+  recording: RecordingArticleRepository;
+  commands: ArticleCommands;
 }
 
 /**
@@ -49,8 +49,8 @@ interface Scenario {
 const scenario = async (): Promise<Scenario> => {
   const attributes = new InMemoryAttributeRepository();
   const categories = new InMemoryCategoryRepository();
-  const products = new InMemoryProductRepository();
-  const recording = new RecordingProductRepository(products);
+  const articles = new InMemoryArticleRepository();
+  const recording = new RecordingArticleRepository(articles);
 
   await attributes.save(new Attribute("a-marca", "Marca"));
   await attributes.save(new Attribute("a-color", "Color"));
@@ -74,13 +74,13 @@ const scenario = async (): Promise<Scenario> => {
   return {
     attributes,
     categories,
-    products,
+    articles,
     recording,
-    commands: new ProductCommands(recording, categories, attributes),
+    commands: new ArticleCommands(recording, categories, attributes),
   };
 };
 
-/** Los valores completos de un producto de la categoría `Celulares`. */
+/** Los valores completos de un artículo de la categoría `Celulares`. */
 const valores = () => [
   { attribute: "Marca", value: "Apple" },
   { attribute: "Color", value: "Negro" },
@@ -110,16 +110,16 @@ const rejectionOf = async (
 };
 
 /**
- * Adaptador real que cuenta las escrituras de productos.
+ * Adaptador real que cuenta las escrituras de artículos.
  *
  * Una entrada que no valida no puede llegar al puerto: el contador lo deja en
  * evidencia sin mirar los detalles del adaptador en memoria.
  */
-class RecordingProductRepository implements ProductRepository {
-  private readonly _inner: InMemoryProductRepository;
+class RecordingArticleRepository implements ArticleRepository {
+  private readonly _inner: InMemoryArticleRepository;
   private _saved = 0;
 
-  constructor(inner: InMemoryProductRepository) {
+  constructor(inner: InMemoryArticleRepository) {
     this._inner = inner;
   }
 
@@ -127,20 +127,20 @@ class RecordingProductRepository implements ProductRepository {
     return this._saved;
   }
 
-  async findById(id: string): Promise<Product | null> {
+  async findById(id: string): Promise<Article | null> {
     return this._inner.findById(id);
   }
 
-  async save(product: Product): Promise<void> {
+  async save(article: Article): Promise<void> {
     this._saved += 1;
-    await this._inner.save(product);
+    await this._inner.save(article);
   }
 
   async remove(id: string): Promise<void> {
     await this._inner.remove(id);
   }
 
-  async search(filter: ProductFilter): Promise<ProductPage> {
+  async search(filter: ArticleFilter): Promise<ArticlePage> {
     return this._inner.search(filter);
   }
 }
@@ -217,9 +217,9 @@ class DeferredCategoryRepository implements CategoryRepository {
   }
 }
 
-describe("ProductCommands", () => {
-  it("rechaza un id de producto que ya existe sin pisarlo", async () => {
-    const { products, commands } = await scenario();
+describe("ArticleCommands", () => {
+  it("rechaza un id de artículo que ya existe sin pisarlo", async () => {
+    const { articles, commands } = await scenario();
     const stored = await commands.create({
       id: "p-1",
       name: "Celular X",
@@ -234,16 +234,16 @@ describe("ProductCommands", () => {
       commands.create({ id: "p-1", name: "Otro", categoryId: "cat-vacia" }),
     );
 
-    expect(rejection).toBeInstanceOf(ProductAlreadyExistsError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_ALREADY_EXISTS" });
-    expect(await products.findById("p-1")).toBe(stored);
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(await articles.findById("p-1")).toBe(stored);
     expect(stored.name).toBe("Celular X");
   });
 
-  it("guarda y devuelve el producto dado de alta con los valores resueltos por nombre", async () => {
-    const { products, commands } = await scenario();
+  it("guarda y devuelve el artículo dado de alta con los valores resueltos por nombre", async () => {
+    const { articles, commands } = await scenario();
 
-    const product = await commands.create({
+    const article = await commands.create({
       id: "p-1",
       name: "iPhone 14",
       categoryId: CELULARES,
@@ -254,32 +254,32 @@ describe("ProductCommands", () => {
       ],
     });
 
-    expect(product.id).toBe("p-1");
-    expect(product.name).toBe("iPhone 14");
-    expect(product.categoryId).toBe(CELULARES);
-    expect(product.attributes).toEqual([
+    expect(article.id).toBe("p-1");
+    expect(article.name).toBe("iPhone 14");
+    expect(article.categoryId).toBe(CELULARES);
+    expect(article.attributes).toEqual([
       { attributeId: "a-marca", value: "Apple" },
       { attributeId: "a-color", value: "Negro" },
     ]);
-    expect(await products.findById("p-1")).toBe(product);
+    expect(await articles.findById("p-1")).toBe(article);
   });
 
-  it("da de alta un producto en una categoría que no declara atributos", async () => {
-    const { products, commands } = await scenario();
+  it("da de alta un artículo en una categoría que no declara atributos", async () => {
+    const { articles, commands } = await scenario();
 
-    const product = await commands.create({
+    const article = await commands.create({
       id: "p-1",
       name: "Genérico",
       categoryId: "cat-vacia",
     });
 
-    expect(product.attributes).toEqual([]);
-    expect(product.categoryId).toBe("cat-vacia");
-    expect(await products.findById("p-1")).toBe(product);
+    expect(article.attributes).toEqual([]);
+    expect(article.categoryId).toBe("cat-vacia");
+    expect(await articles.findById("p-1")).toBe(article);
   });
 
   it("genera el id cuando no se lo informan", async () => {
-    const { products, commands } = await scenario();
+    const { articles, commands } = await scenario();
 
     const first = await commands.create({
       name: "iPhone 14",
@@ -295,25 +295,25 @@ describe("ProductCommands", () => {
     expect(first.id).not.toBe("");
     expect(second.id).not.toBe("");
     expect(first.id).not.toBe(second.id);
-    expect(await products.findById(first.id)).toBe(first);
-    expect(await products.findById(second.id)).toBe(second);
+    expect(await articles.findById(first.id)).toBe(first);
+    expect(await articles.findById(second.id)).toBe(second);
   });
 
   it("conserva el id que informa el llamador", async () => {
     const { commands } = await scenario();
 
-    const product = await commands.create({
+    const article = await commands.create({
       id: "p-1",
       name: "iPhone 14",
       categoryId: CELULARES,
       values: valores(),
     });
 
-    expect(product.id).toBe("p-1");
+    expect(article.id).toBe("p-1");
   });
 
-  it("rechaza una categoría que no existe sin guardar el producto", async () => {
-    const { products, recording, commands } = await scenario();
+  it("rechaza una categoría que no existe sin guardar el artículo", async () => {
+    const { articles, recording, commands } = await scenario();
 
     const rejection = await rejectionOf(() =>
       commands.create({
@@ -327,11 +327,11 @@ describe("ProductCommands", () => {
     expect(rejection).toBeInstanceOf(CategoryNotFoundError);
     expect(rejection).toMatchObject({ code: "CATEGORY_NOT_FOUND" });
     expect(recording.saved).toBe(0);
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
   it("rechaza una categoría nula como inexistente", async () => {
-    const { products, recording, commands } = await scenario();
+    const { articles, recording, commands } = await scenario();
 
     const rejection = await rejectionOf(() =>
       commands.create({
@@ -344,11 +344,11 @@ describe("ProductCommands", () => {
 
     expect(rejection).toBeInstanceOf(CategoryNotFoundError);
     expect(recording.saved).toBe(0);
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
-  it("rechaza un nombre de atributo que no existe sin crear el atributo ni el producto", async () => {
-    const { attributes, products, recording, commands } = await scenario();
+  it("rechaza un nombre de atributo que no existe sin crear el atributo ni el artículo", async () => {
+    const { attributes, articles, recording, commands } = await scenario();
 
     const rejection = await rejectionOf(() =>
       commands.create({
@@ -365,11 +365,11 @@ describe("ProductCommands", () => {
     expect(rejection.message).toContain("Talle");
     expect(await namesOf(attributes)).toEqual(["Marca", "Color", "Modelo"]);
     expect(recording.saved).toBe(0);
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
   it("deja que el dominio rechace un atributo que la categoría no declara", async () => {
-    const { products, recording, commands } = await scenario();
+    const { articles, recording, commands } = await scenario();
 
     // `Modelo` existe, pero no lo declara `Celulares`: la regla es del dominio.
     const rejection = await rejectionOf(() =>
@@ -381,14 +381,14 @@ describe("ProductCommands", () => {
       }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_INVALID" });
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
     expect(recording.saved).toBe(0);
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
   it("deja que el dominio rechace un atributo declarado sin valor", async () => {
-    const { products, recording, commands } = await scenario();
+    const { articles, recording, commands } = await scenario();
 
     const rejection = await rejectionOf(() =>
       commands.create({
@@ -399,14 +399,14 @@ describe("ProductCommands", () => {
       }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
     expect(rejection.message).toContain("falta el valor del atributo a-color");
     expect(recording.saved).toBe(0);
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
   it("deja que el dominio rechace un atributo repetido en los valores", async () => {
-    const { products, recording, commands } = await scenario();
+    const { articles, recording, commands } = await scenario();
 
     // Dos nombres distintos que resuelven al mismo atributo: la regla es del dominio.
     const rejection = await rejectionOf(() =>
@@ -422,14 +422,14 @@ describe("ProductCommands", () => {
       }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
     expect(rejection.message).toContain("está repetido");
     expect(recording.saved).toBe(0);
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
   it("rechaza un id nulo en el alta en vez de generarlo", async () => {
-    const { products, recording, commands } = await scenario();
+    const { articles, recording, commands } = await scenario();
 
     // Un llamador sin tipos puede mandar `null`: omitido es `undefined`.
     const rejection = await rejectionOf(() =>
@@ -441,15 +441,15 @@ describe("ProductCommands", () => {
       }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_INVALID" });
-    // Ni con un id generado: el nulo no llega a construir el producto.
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
+    // Ni con un id generado: el nulo no llega a construir el artículo.
     expect(recording.saved).toBe(0);
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
   it("rechaza un nombre nulo en el alta", async () => {
-    const { products, recording, commands } = await scenario();
+    const { articles, recording, commands } = await scenario();
 
     const rejection = await rejectionOf(() =>
       commands.create({
@@ -460,14 +460,14 @@ describe("ProductCommands", () => {
       }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_INVALID" });
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
     expect(recording.saved).toBe(0);
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
   it("rechaza una lista de valores nula en vez de tomarla como vacía", async () => {
-    const { products, recording, commands } = await scenario();
+    const { articles, recording, commands } = await scenario();
 
     const rejection = await rejectionOf(() =>
       commands.create({
@@ -478,15 +478,15 @@ describe("ProductCommands", () => {
       }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_INVALID" });
-    // La lista nula no se toma como vacía: no se escribe un producto sin valores.
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
+    // La lista nula no se toma como vacía: no se escribe un artículo sin valores.
     expect(recording.saved).toBe(0);
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
   it("rechaza un valor que no es texto", async () => {
-    const { products, recording, commands } = await scenario();
+    const { articles, recording, commands } = await scenario();
 
     const rejection = await rejectionOf(() =>
       commands.create({
@@ -500,11 +500,11 @@ describe("ProductCommands", () => {
       }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_INVALID" });
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
     // El valor que no es texto no llega a recortarse: lo corta la precondición.
     expect(recording.saved).toBe(0);
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
   it("resuelve los valores con una sola lectura del puerto de atributos", async () => {
@@ -516,8 +516,8 @@ describe("ProductCommands", () => {
     await categories.save(
       new Category(CELULARES, "Celulares", ["a-marca", "a-color"]),
     );
-    const commands = new ProductCommands(
-      new InMemoryProductRepository(),
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository(),
       categories,
       counting,
     );
@@ -536,8 +536,8 @@ describe("ProductCommands", () => {
     const counting = new CountingAttributeRepository(
       new InMemoryAttributeRepository(),
     );
-    const commands = new ProductCommands(
-      new InMemoryProductRepository(),
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository(),
       new InMemoryCategoryRepository(),
       counting,
     );
@@ -559,8 +559,8 @@ describe("ProductCommands", () => {
     );
     const categories = new InMemoryCategoryRepository();
     await categories.save(new Category("cat-vacia", "Vacíos", []));
-    const commands = new ProductCommands(
-      new InMemoryProductRepository(),
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository(),
       categories,
       counting,
     );
@@ -581,13 +581,13 @@ describe("ProductCommands", () => {
     const attributes = new InMemoryAttributeRepository();
     await attributes.save(new Attribute("a-marca", "Marca"));
     await attributes.save(new Attribute("a-color", "Color"));
-    const commands = new ProductCommands(
-      new InMemoryProductRepository(),
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository(),
       new DeferredCategoryRepository(categories),
       attributes,
     );
 
-    const input: CreateProductInput = {
+    const input: CreateArticleInput = {
       id: "p-1",
       name: "iPhone 14",
       categoryId: CELULARES,
@@ -598,14 +598,14 @@ describe("ProductCommands", () => {
     input.name = "Otro";
     delete (input as { categoryId?: string }).categoryId;
 
-    const product = await pending;
+    const article = await pending;
 
-    expect(product.name).toBe("iPhone 14");
-    expect(product.categoryId).toBe(CELULARES);
+    expect(article.name).toBe("iPhone 14");
+    expect(article.categoryId).toBe(CELULARES);
   });
 
   it("cambia el nombre y conserva los valores y la categoría", async () => {
-    const { products, commands } = await scenario();
+    const { articles, commands } = await scenario();
     const stored = await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -619,18 +619,18 @@ describe("ProductCommands", () => {
     expect(updated.name).toBe("iPhone 15");
     expect(updated.categoryId).toBe(CELULARES);
     expect(updated.attributes).toEqual(stored.attributes);
-    expect(await products.findById("p-1")).toBe(updated);
+    expect(await articles.findById("p-1")).toBe(updated);
   });
 
   it("rechaza el renombre cuando la categoría sumó un atributo después", async () => {
-    const { categories, products, commands } = await scenario();
+    const { categories, articles, commands } = await scenario();
     const stored = await commands.create({
       id: "p-1",
       name: "iPhone 14",
       categoryId: CELULARES,
       values: valores(),
     });
-    // La categoría crece por detrás: el producto quedó con la foto anterior y el
+    // La categoría crece por detrás: el artículo quedó con la foto anterior y el
     // renombre se revalida contra la categoría actual (decisión del dueño).
     await categories.save(
       new Category(CELULARES, "Celulares", ["a-marca", "a-color", "a-modelo"]),
@@ -640,9 +640,9 @@ describe("ProductCommands", () => {
       commands.update("p-1", { name: "iPhone 15" }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_INVALID" });
-    expect(await products.findById("p-1")).toBe(stored);
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
+    expect(await articles.findById("p-1")).toBe(stored);
   });
 
   it("no lee el puerto de atributos cuando la actualización no trae valores", async () => {
@@ -654,8 +654,8 @@ describe("ProductCommands", () => {
     await categories.save(
       new Category(CELULARES, "Celulares", ["a-marca", "a-color"]),
     );
-    const products = new InMemoryProductRepository();
-    const commands = new ProductCommands(products, categories, counting);
+    const articles = new InMemoryArticleRepository();
+    const commands = new ArticleCommands(articles, categories, counting);
     await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -669,11 +669,11 @@ describe("ProductCommands", () => {
     expect(updated.name).toBe("iPhone 15");
     // Los valores ya resueltos se conservan: un cambio de nombre no los resuelve.
     expect(counting.findAllCalls).toBe(readsAfterCreate);
-    expect(await products.findById("p-1")).toBe(updated);
+    expect(await articles.findById("p-1")).toBe(updated);
   });
 
   it("reemplaza el juego completo de valores", async () => {
-    const { products, commands } = await scenario();
+    const { articles, commands } = await scenario();
     await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -692,11 +692,11 @@ describe("ProductCommands", () => {
       { attributeId: "a-marca", value: "Samsung" },
       { attributeId: "a-color", value: "Blanco" },
     ]);
-    expect(await products.findById("p-1")).toBe(updated);
+    expect(await articles.findById("p-1")).toBe(updated);
   });
 
-  it("muda el producto de categoría cuando la nueva declara los mismos atributos", async () => {
-    const { products, commands } = await scenario();
+  it("muda el artículo de categoría cuando la nueva declara los mismos atributos", async () => {
+    const { articles, commands } = await scenario();
     const stored = await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -708,11 +708,11 @@ describe("ProductCommands", () => {
 
     expect(updated.categoryId).toBe("cat-tablets");
     expect(updated.attributes).toEqual(stored.attributes);
-    expect(await products.findById("p-1")).toBe(updated);
+    expect(await articles.findById("p-1")).toBe(updated);
   });
 
-  it("rechaza la mudanza a una categoría que no declara los atributos del producto", async () => {
-    const { products, commands } = await scenario();
+  it("rechaza la mudanza a una categoría que no declara los atributos del artículo", async () => {
+    const { articles, commands } = await scenario();
     const stored = await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -720,18 +720,18 @@ describe("ProductCommands", () => {
       values: valores(),
     });
 
-    // `Simples` solo declara marca: el color del producto ya no corresponde.
+    // `Simples` solo declara marca: el color del artículo ya no corresponde.
     const rejection = await rejectionOf(() =>
       commands.update("p-1", { categoryId: "cat-simple" }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_INVALID" });
-    expect(await products.findById("p-1")).toBe(stored);
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
+    expect(await articles.findById("p-1")).toBe(stored);
   });
 
   it("rechaza la mudanza cuando faltan valores para los atributos que la nueva categoría declara", async () => {
-    const { products, commands } = await scenario();
+    const { articles, commands } = await scenario();
     const stored = await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -747,13 +747,13 @@ describe("ProductCommands", () => {
       }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
     expect(rejection.message).toContain("falta el valor del atributo a-modelo");
-    expect(await products.findById("p-1")).toBe(stored);
+    expect(await articles.findById("p-1")).toBe(stored);
   });
 
-  it("rechaza un nombre de atributo desconocido en la actualización sin tocar el producto", async () => {
-    const { products, commands } = await scenario();
+  it("rechaza un nombre de atributo desconocido en la actualización sin tocar el artículo", async () => {
+    const { articles, commands } = await scenario();
     const stored = await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -769,11 +769,11 @@ describe("ProductCommands", () => {
 
     expect(rejection).toBeInstanceOf(AttributeNotFoundError);
     expect(rejection).toMatchObject({ code: "ATTRIBUTE_NOT_FOUND" });
-    expect(await products.findById("p-1")).toBe(stored);
+    expect(await articles.findById("p-1")).toBe(stored);
   });
 
   it("rechaza un nombre nulo en la actualización en vez de conservar el anterior", async () => {
-    const { products, commands } = await scenario();
+    const { articles, commands } = await scenario();
     const stored = await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -785,14 +785,14 @@ describe("ProductCommands", () => {
       commands.update("p-1", { name: null as unknown as string }),
     );
 
-    expect(rejection).toBeInstanceOf(InvalidProductError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_INVALID" });
-    expect((await products.findById("p-1"))?.name).toBe("iPhone 14");
-    expect(await products.findById("p-1")).toBe(stored);
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
+    expect((await articles.findById("p-1"))?.name).toBe("iPhone 14");
+    expect(await articles.findById("p-1")).toBe(stored);
   });
 
-  it("rechaza actualizar un producto que no existe sin tocar los atributos", async () => {
-    const { attributes, products, commands } = await scenario();
+  it("rechaza actualizar un artículo que no existe sin tocar los atributos", async () => {
+    const { attributes, articles, commands } = await scenario();
 
     const rejection = await rejectionOf(() =>
       commands.update("p-9", {
@@ -800,14 +800,14 @@ describe("ProductCommands", () => {
       }),
     );
 
-    expect(rejection).toBeInstanceOf(ProductNotFoundError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_NOT_FOUND" });
-    expect(await products.findById("p-9")).toBeNull();
+    expect(rejection).toBeInstanceOf(ArticleNotFoundError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_NOT_FOUND" });
+    expect(await articles.findById("p-9")).toBeNull();
     expect(await namesOf(attributes)).toEqual(["Marca", "Color", "Modelo"]);
   });
 
-  it("reemplaza el producto guardado en vez de mutarlo", async () => {
-    const { products, commands } = await scenario();
+  it("reemplaza el artículo guardado en vez de mutarlo", async () => {
+    const { articles, commands } = await scenario();
     const stored = await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -819,11 +819,11 @@ describe("ProductCommands", () => {
 
     expect(updated).not.toBe(stored);
     expect(stored.name).toBe("iPhone 14");
-    expect(await products.findById("p-1")).toBe(updated);
+    expect(await articles.findById("p-1")).toBe(updated);
   });
 
-  it("elimina el producto", async () => {
-    const { products, commands } = await scenario();
+  it("elimina el artículo", async () => {
+    const { articles, commands } = await scenario();
     await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -833,11 +833,11 @@ describe("ProductCommands", () => {
 
     await commands.remove("p-1");
 
-    expect(await products.findById("p-1")).toBeNull();
+    expect(await articles.findById("p-1")).toBeNull();
   });
 
-  it("rechaza eliminar un producto que no existe", async () => {
-    const { products, commands } = await scenario();
+  it("rechaza eliminar un artículo que no existe", async () => {
+    const { articles, commands } = await scenario();
     const stored = await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -847,9 +847,9 @@ describe("ProductCommands", () => {
 
     const rejection = await rejectionOf(() => commands.remove("p-9"));
 
-    expect(rejection).toBeInstanceOf(ProductNotFoundError);
-    expect(rejection).toMatchObject({ code: "PRODUCT_NOT_FOUND" });
-    expect(await products.findById("p-1")).toBe(stored);
+    expect(rejection).toBeInstanceOf(ArticleNotFoundError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_NOT_FOUND" });
+    expect(await articles.findById("p-1")).toBe(stored);
   });
 
   it("publica códigos de error estables", async () => {
@@ -857,10 +857,10 @@ describe("ProductCommands", () => {
 
     await expect(commands.remove("p-9")).rejects.toThrow(ApplicationError);
     await expect(commands.remove("p-9")).rejects.toThrow(
-      "No existe el producto p-9",
+      "No existe el artículo p-9",
     );
     await expect(commands.remove("p-9")).rejects.toThrow(
-      expect.objectContaining({ code: "PRODUCT_NOT_FOUND" }),
+      expect.objectContaining({ code: "ARTICLE_NOT_FOUND" }),
     );
 
     await expect(

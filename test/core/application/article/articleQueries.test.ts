@@ -1,52 +1,52 @@
 import { describe, expect, it } from "vitest";
 
 import { InvalidPageError } from "../../../../src/core/application/shared/invalidPageError.js";
-import ProductQueries from "../../../../src/core/application/product/productQueries.js";
-import type { ProductSearchResult } from "../../../../src/core/application/product/productQueries.js";
+import ArticleQueries from "../../../../src/core/application/article/articleQueries.js";
+import type { ArticleSearchResult } from "../../../../src/core/application/article/articleQueries.js";
 import Category from "../../../../src/core/domain/category/category.js";
-import Product from "../../../../src/core/domain/product/product.js";
-import InMemoryProductRepository from "../../../../src/infrastructure/inMemoryProductRepository.js";
+import Article from "../../../../src/core/domain/article/article.js";
+import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
 
-/** La categoría que comparten los productos de la consulta. */
+/** La categoría que comparten los artículos de la consulta. */
 const celulares = new Category("cat-cel", "Celulares", []);
 
-/** Un producto de partida: la consulta solo lee nombres e ids. */
+/** Un artículo de partida: la consulta solo lee nombres e ids. */
 interface Seed {
   id: string;
   name: string;
 }
 
-/** El adaptador real y los productos que ya viven en él. */
+/** El adaptador real y los artículos que ya viven en él. */
 interface Scenario {
-  repository: InMemoryProductRepository;
-  queries: ProductQueries;
-  products: readonly Product[];
+  repository: InMemoryArticleRepository;
+  queries: ArticleQueries;
+  articles: readonly Article[];
 }
 
 const scenario = async (seeds: readonly Seed[]): Promise<Scenario> => {
-  const repository = new InMemoryProductRepository();
-  const products = seeds.map(
-    (seed) => new Product(seed.id, seed.name, celulares),
+  const repository = new InMemoryArticleRepository();
+  const articles = seeds.map(
+    (seed) => new Article(seed.id, seed.name, celulares),
   );
 
-  for (const product of products) {
-    await repository.save(product);
+  for (const article of articles) {
+    await repository.save(article);
   }
 
-  return { repository, queries: new ProductQueries(repository), products };
+  return { repository, queries: new ArticleQueries(repository), articles };
 };
 
-/** 25 productos numerados: alcanzan para dos páginas y para una vacía. */
+/** 25 artículos numerados: alcanzan para dos páginas y para una vacía. */
 const manySeeds = (count: number): readonly Seed[] =>
   Array.from({ length: count }, (_, index) => {
     const number = String(index + 1).padStart(2, "0");
 
-    return { id: `p-${number}`, name: `Producto ${number}` };
+    return { id: `p-${number}`, name: `Artículo ${number}` };
   });
 
 /** Los ids de una página, en el orden en que salieron. */
-const idsOf = (result: ProductSearchResult): readonly string[] =>
-  result.items.map((product) => product.id);
+const idsOf = (result: ArticleSearchResult): readonly string[] =>
+  result.items.map((article) => article.id);
 
 /** Captura el rechazo: la página inválida se distingue por su código. */
 const rejectionOf = async (
@@ -65,7 +65,7 @@ const rejectionOf = async (
   throw new Error("se esperaba un rechazo");
 };
 
-describe("ProductQueries", () => {
+describe("ArticleQueries", () => {
   it("devuelve la primera página por defecto: offset 0 y límite 20", async () => {
     const { queries } = await scenario(manySeeds(25));
 
@@ -246,15 +246,15 @@ describe("ProductQueries", () => {
     expect(limitRejection).toMatchObject({ code: "PAGE_INVALID" });
   });
 
-  it("no muta el repositorio: los productos siguen siendo los mismos", async () => {
-    const { repository, queries, products } = await scenario(manySeeds(25));
+  it("no muta el repositorio: los artículos siguen siendo los mismos", async () => {
+    const { repository, queries, articles } = await scenario(manySeeds(25));
 
-    const first = await queries.search({ text: "producto 1" });
-    const second = await queries.search({ text: "producto 1" });
+    const first = await queries.search({ text: "artículo 1" });
+    const second = await queries.search({ text: "artículo 1" });
 
     expect(idsOf(second)).toEqual(idsOf(first));
-    for (const product of products) {
-      expect(await repository.findById(product.id)).toBe(product);
+    for (const article of articles) {
+      expect(await repository.findById(article.id)).toBe(article);
     }
   });
 });
