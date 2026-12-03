@@ -137,18 +137,20 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 
 ## Tasks
 
-| ID  | Specs   | Qué entrega                                                                                                         | Commit             |
-| --- | ------- | ------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| T1  | S1-S2   | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria                                      | `5e14754`          |
-| T2  | S5-S6   | Nombres coherentes (`attributeIds`), README real, `odd/` al día                                                     | `b967753`          |
-| T3  | S7      | `Product` que deduce sus atributos de la categoría                                                                  | `58cd32e`          |
-| T4a | S9      | Puertos de repositorio asíncronos (dominio intacto)                                                                 | `abcc6bc`          |
-| T4b | S8      | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto                                  | `d7614d3`          |
-| T5  | S10     | Consulta de categorías: búsqueda paginada, `foldText` y README                                                      | `feb2ddf`          |
-| T6  | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                               | `este commit`      |
-| T7  | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions` | `este commit`      |
-| T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | `3666edd..14fd21a` |
-| T9  | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                  | `2091d5f`          |
+| ID  | Specs   | Qué entrega                                                                                                         | Commit              |
+| --- | ------- | ------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| T1  | S1-S2   | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria                                      | `5e14754`           |
+| T2  | S5-S6   | Nombres coherentes (`attributeIds`), README real, `odd/` al día                                                     | `b967753`           |
+| T3  | S7      | `Product` que deduce sus atributos de la categoría                                                                  | `58cd32e`           |
+| T4a | S9      | Puertos de repositorio asíncronos (dominio intacto)                                                                 | `abcc6bc`           |
+| T4b | S8      | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto                                  | `d7614d3`           |
+| T5  | S10     | Consulta de categorías: búsqueda paginada, `foldText` y README                                                      | `feb2ddf`           |
+| T6  | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                               | `este commit`       |
+| T7  | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions` | `este commit`       |
+| T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | `3666edd..14fd21a`  |
+| T9  | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                  | `2091d5f`           |
+| T10 | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                         | `f234f25`+`16c5147` |
+| T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                         | pendiente           |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -359,3 +361,86 @@ L24. "que por cierto debe de devolver tbien la cantidad de productos que hay en 
 contra el contrato vigente: `total` ya existía y cuenta las coincidencias del filtro. Decisión del
 dueño: conservarlo así y sumar `catalogTotal` con el catálogo completo (S14, T9). Unificación del
 contrato de búsqueda con categoría: descartada por ahora, toca `category` y no se pidió.
+
+L25. Dictado del dueño para las variantes, textual: "la varinate vive en producto. es un arreglo
+dentro de prouct. product varian va a tener sus atributos que son los que crean variantes. las
+variantes tienen sku. y añadele tipo al product y cmabia produc por Article es mas generico.
+volviendo con variantes la variante tiene su atributes id name y sku propios en un inicio. como sabe
+el motornque es una variante mediate ateibutevariant si esta en true. tambien tiene uqe ser
+inteligente en create article si se recibe un articulo que es variante lo debe identificar y hacer su
+variante. ppr defecto todo producto tiene al menos una variante."
+
+S15. **`Product` pasa a llamarse `Article` en todo el paquete.** Pedido: "añadele tipo al product y
+cmabia produc por Article es mas generico". Decisión del dueño: "Todo el paquete: Article de punta a
+punta". Contrato:
+
+- Entidad `Article` en `src/core/domain/article/`; `product/` deja de existir y los tests se espejan
+  en `test/core/domain/article/`.
+- Rename completo, sin alias: `ArticleRepository`, `ArticleCommands`, `ArticleQueries`,
+  `ArticleFilter`, `ArticlePage`, `ArticleGuard`, `ArticleSearch*`, `InMemoryArticleRepository`, y
+  todo lo que exportan los barrels de `catalog` y `catalog/in-memory`.
+- Códigos de error: `PRODUCT_NOT_FOUND` → `ARTICLE_NOT_FOUND`, `PRODUCT_ALREADY_EXISTS` →
+  `ARTICLE_ALREADY_EXISTS`, `PRODUCT_INVALID` → `ARTICLE_INVALID`.
+- README y `docs/` actualizados; no sobrevive ninguna mención a `Product` en la superficie pública.
+- Ruptura deliberada de contrato (item 3), decidida por el dueño.
+
+S16. **`Article.type` derivado.** Pedido: "añadele tipo al product". Decisión del dueño: "Derivado:
+simple o variable". Contrato:
+
+- `ArticleType = "simple" | "variable"`.
+- Lo calcula el motor al construir: `variable` si la categoría declara al menos un atributo con
+  `createsVariant: true`; `simple` en caso contrario.
+- No se informa en la entrada y no tiene mutador: se lee por getter.
+
+S17. **La variante vive en el Article.** Pedido: "la varinate vive en producto. es un arreglo dentro
+de prouct". Contrato:
+
+- `ArticleVariant` en `src/core/domain/article/articleVariant.ts`: `id`, `name`, `sku` y
+  `attributes`.
+- `Article` guarda `variants` como arreglo congelado y nunca vacío.
+- Los valores se reparten por `Attribute.createsVariant`: el `Article` guarda los de atributos que no
+  crean variante y cada variante guarda los de atributos que sí, uno por atributo y en el orden de
+  la categoría.
+- `id`, `name` y `sku` de la variante son opcionales en la entrada: "si no lo recibe lo genera" el
+  motor.
+
+S18. **Sku único en el catálogo.** Pedido: "las variantes tienen sku". Decisión del dueño: "Solo
+variantes, sku único en todo el catálogo". Contrato:
+
+- `Article` no tiene sku propio; el identificador comercial vive en cada variante, también en la
+  única variante de un artículo simple.
+- `ArticleVariant.sku` no puede estar vacío y no se repite dentro del mismo artículo (dominio).
+- Único en el catálogo: la aplicación consulta `ArticleRepository.findByVariantSku(sku)`; si devuelve
+  un artículo que no es el que se está guardando, `SKU_ALREADY_EXISTS`. En `update` se excluye el
+  propio artículo, cuyos sku siguen existiendo mientras se reemplaza el juego.
+
+S19. **Variante base automática.** Pedido: "ppr defecto todo producto tiene al menos una variante".
+Decisión del dueño: "Automática: hereda el nombre del artículo". Contrato:
+
+- Sin atributos que creen variante, el motor crea una: id generado, `name` igual al nombre del
+  artículo, `sku` generado y `attributes` vacío.
+- Con atributos que crean variante, el consumidor informa las variantes. Ninguna es
+  `ARTICLE_INVALID`: no se inventan combinaciones.
+
+S20. **`create` identifica variantes y `update` reemplaza el juego.** Pedido: "tiene uqe ser
+inteligente en create article si se recibe un articulo que es variante lo debe identificar y hacer su
+variante". Decisiones del dueño: combinaciones "Solo las que recibe"; update "Reemplaza el juego
+completo". Contrato:
+
+- `create({ id?, name, categoryId, values?, variants? })` y `update(id, { name?, categoryId?, values?,
+variants? })`; lo omitido conserva su valor actual y `variants` reemplaza el juego completo.
+- `variants` es `[{ id?, sku?, name?, values?: [{ attribute, value }] }]` con `attribute` por
+  **nombre**, igual que en `values`: una sola lectura del puerto de atributos para ambos.
+- El motor decide qué es de variante por `Attribute.createsVariant`: un valor de atributo de variante
+  informado en `values` (nivel artículo) es `ARTICLE_INVALID`, y un valor de atributo fijo dentro de
+  una variante también.
+
+L26. T10 entregado en dos slices porque el rename completo (4545 líneas, 46 paths) excedía el
+presupuesto de la review nativa (`lens_context_budget_exceeded`, sin autoridad creada). Decisión del
+dueño: partir. `f234f25` introduce el vocabulario Article en `src/` junto al viejo y `16c5147` borra
+el viejo, suma los tests del artículo y `test/s15Vocabulary.test.ts`. Las dos reviews cerraron
+aprobadas (`review-25ca7551384c7db3`, `review-9a83588c3e6f696f`). `0ec562b` aplica los advisories del
+slice B sobre el test de vocabulario. Pendientes del slice A, informativos y no bloqueantes: el guard
+llama `.trim()` sin comprobar el tipo (TypeError en vez de `ARTICLE_INVALID` desde JS), la copia de
+`values` antes del primer `await` que promete el README no existe, y `docs/issues/002` dice que
+`update` no cambia de categoría.
