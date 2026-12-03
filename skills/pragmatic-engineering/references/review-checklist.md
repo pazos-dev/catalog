@@ -2,8 +2,7 @@
 
 ## Before editing
 
-- [ ] Read existing code and instructions; find reusable implementations.
-- [ ] Identify requirements, invariants and smallest complete solution.
+- [ ] Read existing code, instructions and reusable implementations; identify requirements, invariants and the smallest complete solution.
 - [ ] Obtain approval for new dependencies, public API/schema changes, major refactors or architectural changes.
 
 ## After editing
