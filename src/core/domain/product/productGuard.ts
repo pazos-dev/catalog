@@ -17,10 +17,7 @@ export default class ProductGuard {
     }
   }
 
-  /**
-   * Valida los valores contra los atributos que declara la categoría y los
-   * devuelve en el orden en que la categoría los declara: uno por atributo.
-   */
+  /** Valida los valores contra la categoría y los devuelve en su orden: uno por atributo. */
   static validatedValues(
     category: Category,
     values: readonly ProductAttributeValue[],

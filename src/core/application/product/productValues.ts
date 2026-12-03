@@ -7,14 +7,12 @@ export interface ProductValueInput {
 }
 
 /**
- * Precondición de la lista de valores, antes de cualquier E/S.
+ * Precondición de forma de la lista de valores, antes de cualquier E/S.
  *
- * Solo mira la forma: que sea una lista y que cada entrada traiga texto en sus
- * dos partes. Qué atributos declara la categoría, cuáles faltan y cuáles se
- * repiten los juzga el dominio al construir el producto: acá no se duplica
- * ninguna de esas reglas. El tipo se comprueba en runtime porque el paquete se
- * consume también desde JavaScript: una lista nula no es una lista vacía y una
- * parte que no es texto reventaría al recortarla o al buscar el atributo.
+ * Qué atributos declara la categoría, cuáles faltan y cuáles se repiten los
+ * juzga el dominio al construir el producto. El tipo se comprueba en runtime
+ * porque el paquete se consume también desde JavaScript: una lista nula no es
+ * una lista vacía y una parte que no es texto reventaría al buscar el atributo.
  */
 export const validValueInputs = (
   values: readonly ProductValueInput[],

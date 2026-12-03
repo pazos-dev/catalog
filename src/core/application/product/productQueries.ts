@@ -25,10 +25,9 @@ export interface ProductSearchResult {
 /**
  * Consultas de producto: solo lectura, sin mutar nada.
  *
- * Una sola operación, `search`, que normaliza la página, llama una sola vez al
- * puerto y devuelve la ventana con el total del mismo filtro. No resuelve ni
- * lee categorías ni atributos: la lectura de productos no toca esos puertos.
- * Devuelve entidades `Product`, sin DTO ni mapper.
+ * Normaliza la página, llama una sola vez al puerto y devuelve la ventana con
+ * el total del mismo filtro. No lee categorías ni atributos, y devuelve
+ * entidades `Product`, sin DTO ni mapper.
  */
 export default class ProductQueries {
   private readonly _productRepository: ProductRepository;
@@ -38,7 +37,6 @@ export default class ProductQueries {
   }
 
   async search(input: ProductSearchInput): Promise<ProductSearchResult> {
-    // Se valida la página antes de leer: una página inválida no llega al puerto.
     const page = resolvePage(input.page);
 
     const found = await this._productRepository.search({

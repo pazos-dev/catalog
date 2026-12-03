@@ -18,13 +18,10 @@ export default interface ProductRepository {
   /**
    * Devuelve la ventana pedida más el total del mismo filtro.
    *
-   * El adaptador debe: filtrar por `text` sobre el nombre sin distinguir
-   * mayúsculas ni acentos; ordenar por nombre con la misma regla de plegado y
-   * desempatar por `id` para que las páginas sean estables; devolver `limit`
-   * productos desde `offset` y, aparte, el total del filtro completo —no el de
-   * la ventana—. Una ventana más allá del total devuelve `items` vacío con el
-   * `total` intacto; no es un error. El filtro y la ventana los resuelve el
-   * adaptador: no se lee todo para filtrar en memoria.
+   * El adaptador filtra por `text` sobre el nombre sin distinguir mayúsculas ni
+   * acentos, ordena por nombre plegado y desempata por `id` para que las páginas
+   * sean estables. El total es el del filtro completo, no el de la ventana, y
+   * una ventana más allá del total devuelve `items` vacío: no es un error.
    */
   search(filter: ProductFilter): Promise<ProductPage>;
 }

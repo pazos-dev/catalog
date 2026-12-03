@@ -35,12 +35,11 @@ export interface UpdateProductInput {
 /**
  * Casos de uso de producto: alta, actualización y baja.
  *
- * La aplicación recibe los valores por **nombre** de atributo y los resuelve a
- * ids: el dominio sigue viendo ids. No crea atributos, a diferencia de la
- * categoría: un nombre desconocido es `ATTRIBUTE_NOT_FOUND`. Validar es del
- * dominio y lo hace una sola vez, en el constructor de `Product`; por eso acá
- * no se repiten las reglas sobre qué declara la categoría, qué valor falta o
- * cuál se repite, y la escritura se difiere hasta que el producto validó.
+ * Los valores llegan por nombre de atributo y se resuelven a ids; los atributos
+ * son internos al motor y no se crean acá, así que un nombre desconocido es
+ * `ATTRIBUTE_NOT_FOUND`. Validar es del dominio y ocurre una sola vez, en el
+ * constructor de `Product`: los casos de uso no repiten esas reglas y escriben
+ * recién cuando el producto validó.
  */
 export default class ProductCommands {
   private readonly _productRepository: ProductRepository;
@@ -58,8 +57,6 @@ export default class ProductCommands {
   }
 
   async create(input: CreateProductInput): Promise<Product> {
-    // Se copia la entrada antes de la primera espera: un llamador no puede
-    // cambiarla a mitad del caso de uso.
     const { id: requestedId, name, categoryId, values } = input;
     const id = requestedId === undefined ? newId() : requestedId;
     const category = await this.categoryOf(categoryId);
@@ -67,7 +64,6 @@ export default class ProductCommands {
       values === undefined ? [] : values,
     );
 
-    // El constructor valida una sola vez: un rechazo no deja nada escrito.
     const product = new Product(id, name, category, resolved);
 
     await this.ensureIdIsFree(requestedId);
@@ -78,7 +74,6 @@ export default class ProductCommands {
   }
 
   async update(id: string, input: UpdateProductInput): Promise<Product> {
-    // Mismo copiado que en el alta: la entrada se lee una sola vez, antes de esperar.
     const {
       name: requestedName,
       categoryId: requestedCategoryId,
@@ -87,23 +82,18 @@ export default class ProductCommands {
     const current = await this.existing(id);
     // Omitido es `undefined`, nunca `null`: lo demás lo juzga el dominio.
     const name = requestedName === undefined ? current.name : requestedName;
-    // Sin categoría nueva el producto sigue en la suya; se resuelve igual porque
-    // el dominio necesita la categoría para validar los valores. Se revalida
-    // contra la categoría actual aunque solo cambie el nombre: si esa categoría
-    // sumó un atributo, el renombre falla con `PRODUCT_INVALID` hasta completar
-    // los valores (decisión del dueño, `odd/tasks/reescritura-del-motor.md` L22).
+    // La categoría se revalida aunque solo cambie el nombre: si sumó un atributo,
+    // el renombre falla con `PRODUCT_INVALID` hasta completar los valores (L22).
     const category = await this.categoryOf(
       requestedCategoryId === undefined
         ? current.categoryId
         : requestedCategoryId,
     );
-    // Lo omitido conserva los valores ya resueltos: con valores se lee el puerto.
     const resolved =
       values === undefined
         ? current.attributes
         : await this.resolveValues(values);
 
-    // Instancia nueva: el dominio es inmutable, no hay nada que mutar.
     const product = new Product(current.id, name, category, resolved);
 
     await this._productRepository.save(product);
@@ -130,9 +120,8 @@ export default class ProductCommands {
   /**
    * Corta el alta si el id lo pidió el llamador y ya está usado.
    *
-   * Corre después del constructor, como en categoría: una entrada inválida falla
-   * con el error del dominio sin consultar el repositorio, y un id que generó el
-   * motor no puede colisionar, así que no se mira.
+   * Corre después del constructor para que una entrada inválida falle con el
+   * error del dominio sin consultar el repositorio.
    */
   private async ensureIdIsFree(requestedId: string | undefined): Promise<void> {
     if (requestedId === undefined) {
@@ -147,8 +136,8 @@ export default class ProductCommands {
   /**
    * Devuelve la categoría o corta el caso de uso si no existe.
    *
-   * Un id que no es texto (`null`, por ejemplo) llega acá sin validarse y el
-   * puerto no lo encuentra: se trata como inexistente, igual que en `existing`.
+   * Un id que no es texto llega sin validarse y el puerto no lo encuentra: se
+   * trata como inexistente, igual que en `existing`.
    */
   private async categoryOf(categoryId: string): Promise<Category> {
     const category = await this._categoryRepository.findById(categoryId);
@@ -163,17 +152,15 @@ export default class ProductCommands {
   /**
    * Resuelve nombres de atributo a ids con una sola lectura del puerto.
    *
-   * Reutiliza el atributo que ya existe y no crea ninguno: los atributos son
-   * internos al motor. Un nombre que no está es `ATTRIBUTE_NOT_FOUND`.
+   * Reutiliza el atributo que ya existe y no crea ninguno: un nombre que no
+   * está es `ATTRIBUTE_NOT_FOUND`.
    */
   private async resolveValues(
     values: readonly ProductValueInput[],
   ): Promise<readonly ProductAttributeValue[]> {
-    // Una lista nula no es una lista vacía: se rechaza antes de leer el puerto.
     validValueInputs(values);
 
     if (values.length === 0) {
-      // Sin valores no hay nada que resolver: no se lee el puerto.
       return [];
     }
 

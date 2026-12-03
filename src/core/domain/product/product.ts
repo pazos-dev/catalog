@@ -9,13 +9,11 @@ export type ProductAttributeValue = {
 
 /**
  * Producto del catálogo: pertenece a una categoría y lleva los valores que lo
- * describen.
+ * describen. Los atributos se deducen de los que declara la categoría, así que
+ * siempre quedan completos y en el orden en que ella los declara.
  *
- * Los atributos no se pasan: se deducen de los que declara la categoría, así que
- * siempre quedan completos y en el orden en que la categoría los declara.
- *
- * El constructor es la única puerta: si tenés un Product, es válido.
- * No tiene mutadores: para cambiarlo se construye otro.
+ * El constructor es la única puerta: si tenés un Product, es válido. Sin
+ * mutadores: para cambiarlo se construye otro.
  */
 export default class Product {
   private readonly _id: string;

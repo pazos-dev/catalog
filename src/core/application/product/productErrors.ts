@@ -1,6 +1,5 @@
 import ApplicationError from "../shared/applicationError.js";
 
-/** El producto que pide el caso de uso no existe. */
 export class ProductNotFoundError extends ApplicationError {
   readonly code = "PRODUCT_NOT_FOUND";
 
@@ -9,7 +8,6 @@ export class ProductNotFoundError extends ApplicationError {
   }
 }
 
-/** El producto que se quiere dar de alta ya existe. */
 export class ProductAlreadyExistsError extends ApplicationError {
   readonly code = "PRODUCT_ALREADY_EXISTS";
 
