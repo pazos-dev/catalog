@@ -18,11 +18,5 @@ export class CategoryAlreadyExistsError extends ApplicationError {
   }
 }
 
-/** La página pedida no es válida: el motor no recorta en silencio. */
-export class InvalidPageError extends ApplicationError {
-  readonly code = "PAGE_INVALID";
-
-  constructor(readonly problem: string) {
-    super(`Página inválida: ${problem}`);
-  }
-}
+// La página es una regla compartida por todas las consultas: vive en `shared/`.
+export { InvalidPageError } from "../shared/invalidPageError.js";

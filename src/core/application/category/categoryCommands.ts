@@ -4,6 +4,7 @@ import type AttributeRepository from "../../domain/attribute/attributeRepository
 import Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import { newId } from "../shared/newId.js";
+import { normalizeName } from "../shared/normalizeName.js";
 import {
   CategoryAlreadyExistsError,
   CategoryNotFoundError,
@@ -21,24 +22,6 @@ export interface UpdateCategoryInput {
   name?: string;
   attributes?: readonly string[];
 }
-
-/** Nombre ya normalizado: el recortado para guardar y la clave para comparar. */
-interface NormalizedName {
-  readonly value: string;
-  readonly key: string;
-}
-
-/**
- * Normaliza un nombre una sola vez y deriva de ese recorte la clave.
- *
- * El índice en memoria y el nombre guardado salen del mismo recorte: no se
- * vuelve a recortar ni a pasar a minúsculas en ningún otro lado.
- */
-const normalizeName = (name: string): NormalizedName => {
-  const value = name.trim();
-
-  return { value, key: value.toLowerCase() };
-};
 
 /** Atributos resueltos: ids para la categoría y los nuevos, todavía sin guardar. */
 interface ResolvedAttributes {
