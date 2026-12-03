@@ -8,9 +8,9 @@ The engine owns the catalog only: price and stock belong to inventory. Persisten
 is not part of the engine; it is injected through ports, one per aggregate.
 
 > **The engine is being rebuilt from the domain up.** Today it holds the attribute,
-> the category and the article aggregates, and the paginated category and article
-> queries. Variants do not exist yet; this file describes what is here, not what is
-> planned.
+> the category and the article aggregates — the article with its variants — and the
+> paginated category and article queries. This file describes what is here, not
+> what is planned.
 
 ## Model
 
@@ -19,13 +19,26 @@ is not part of the engine; it is injected through ports, one per aggregate.
   article — `Color` creates variants, `Marca` does not.
 - `Category` groups articles and declares which attributes describe them, as
   `attributeIds`.
-- `Article` belongs to a category and carries the values that describe it. It
-  receives the `Category` and the values `{ attributeId, value }`, and deduces its
-  `attributes` from the attributes the category declares: exactly one value per
-  declared attribute, in the category's order, whatever order the values arrived
-  in. `categoryId` derives from `category.id`. A value for an undeclared
-  attribute, a declared attribute without a value and a repeated attribute are
-  rejected. The article snapshots the category's attribute list when it is built.
+- `Article` belongs to a category and carries the values of the attributes that do
+  not create variants. It receives the `Category`, the attribute definitions the
+  engine resolved from it and the values `{ attributeId, value }`, and deduces its
+  `attributes` from them: exactly one value per fixed declared attribute, in the
+  category's order, whatever order the values arrived in. `categoryId` derives
+  from `category.id`. A value for an undeclared attribute, a declared attribute
+  without a value, a repeated attribute, a variant value among the article values
+  and a fixed value inside a variant are rejected. The article snapshots the
+  category's attribute list when it is built.
+- `Article.type` is derived, never informed: `variable` when the category declares
+  at least one attribute with `createsVariant: true`, `simple` otherwise.
+- `Article.variants` holds the commercial presentations: an `ArticleVariant` has its
+  own `id`, `name`, `sku` and the values of the variant attributes, one per
+  attribute and in the category's order. The list is frozen and never empty: with
+  no variant attributes the engine builds one base variant. The article has no sku
+  of its own; the commercial code lives in each variant, also in the single
+  variant of a simple article.
+- A variant `sku` cannot be empty and cannot repeat inside the same article. Being
+  unique across the whole catalog is an application rule, checked through
+  `ArticleRepository.findByVariantSku`.
 
 All three are immutable once built: every field is read through a getter and none
 has a setter, so an instance already stored in a repository cannot be modified from
@@ -49,14 +62,28 @@ color.setCreatesVariant(false); // the only mutable field
 const celulares = new Category("cat-cel", "Celulares", [color.id, marca.id]);
 celulares.declaresAttribute("a-color"); // true
 
-const article = new Article("p-iphone", "iPhone 14", celulares, [
-  { attributeId: marca.id, value: "Apple" },
-  { attributeId: color.id, value: "Negro" },
-]);
+const article = new Article({
+  id: "p-iphone",
+  name: "iPhone 14",
+  category: celulares,
+  attributes: [marca, color],
+  // The values of the fixed attributes stay in the article.
+  values: [{ attributeId: marca.id, value: "Apple" }],
+  // Every variant carries its own id, name and sku, plus the variant values.
+  variants: [
+    {
+      id: "v-negro",
+      name: "iPhone 14 Negro",
+      sku: "SKU-NEGRO",
+      attributes: [{ attributeId: color.id, value: "Negro" }],
+    },
+  ],
+});
 
-// The category declares color first, so that is the order exposed here.
 article.categoryId; // "cat-cel"
-article.attributes.map((attribute) => attribute.value); // ["Negro", "Apple"]
+article.type; // "variable"
+article.attributes.map((attribute) => attribute.value); // ["Apple"]
+article.variants.map((variant) => variant.sku); // ["SKU-NEGRO"]
 ```
 
 ## Persistence
@@ -66,7 +93,9 @@ A port per aggregate. Every port ships an in-memory implementation under
 
 - `AttributeRepository` — `findById`, `findAll`, `save`, `remove`.
 - `CategoryRepository` — `findById`, `save`, `remove`, `search`.
-- `ArticleRepository` — `findById`, `save`, `remove`, `search`.
+- `ArticleRepository` — `findById`, `findByVariantSku`, `save`, `remove`, `search`.
+  `findByVariantSku` answers which article owns a variant sku, so the application
+  can reject a duplicate; a real adapter also enforces it with a unique index.
 
 A port returns promises: a real adapter (SQL, file, HTTP) does not answer on the
 spot, so every method is `await`ed.
@@ -142,10 +171,19 @@ three cases. The category arrives by **id** — its name is neither unique nor
 stable — and the values arrive as `{ attribute, value }`, where `attribute` is an
 attribute **name**. It never creates attributes: attributes are internal to the
 engine, so a name it does not know is `ATTRIBUTE_NOT_FOUND`. Which attributes the
-category declares, which value is missing and which attribute repeats stay a
-domain rule, rejected with `ARTICLE_INVALID`. Creating an id that already exists
-throws `ARTICLE_ALREADY_EXISTS` and overwrites nothing; as in the category, the
-collision is checked after the article was built and validated.
+category declares, which value is missing, which attribute repeats and which value
+belongs to which side of the article stay a domain rule, rejected with
+`ARTICLE_INVALID`.
+
+When nothing is said about variants, the engine builds the base one: a generated
+id, the article name, a generated sku and no attributes. Selecting the variants is
+the caller's job — the engine never invents combinations — so an article whose
+category has variant attributes fails with `ARTICLE_INVALID` unless the variants
+arrive. Creating an id that already exists throws `ARTICLE_ALREADY_EXISTS`, a sku
+another article already owns throws `SKU_ALREADY_EXISTS`, and neither overwrites
+anything: both collisions are checked after the article was built and validated,
+and the article being updated is excluded from the sku check because its own skus
+still exist while the set is replaced.
 
 ```ts
 import { Attribute, Category, ArticleCommands } from "catalog";
@@ -157,8 +195,10 @@ import {
 
 const attributes = new InMemoryAttributeRepository();
 await attributes.save(new Attribute("a-marca", "Marca"));
+await attributes.save(new Attribute("a-talle", "Talle", true));
 const categories = new InMemoryCategoryRepository();
 await categories.save(new Category("cat-cel", "Celulares", ["a-marca"]));
+await categories.save(new Category("cat-ropa", "Ropa", ["a-marca", "a-talle"]));
 const articles = new ArticleCommands(
   new InMemoryArticleRepository(),
   categories,
@@ -183,17 +223,37 @@ await articles.update("p-1", {
   values: [{ attribute: "Marca", value: "Samsung" }],
 });
 
+// variants arrive by attribute name too; their ids, names and skus are optional
+await articles.create({
+  id: "p-2",
+  name: "Remera",
+  categoryId: "cat-ropa",
+  values: [{ attribute: "Marca", value: "Nike" }],
+  variants: [
+    { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+    { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
+  ],
+});
+
+// `variants` replaces the whole set: one variant is left
+await articles.update("p-2", {
+  variants: [{ sku: "SKU-XL", values: [{ attribute: "Talle", value: "XL" }] }],
+});
+
 await articles.remove("p-1");
 ```
 
 The whole entry is copied before the first `await`, so a caller cannot change it
 mid-flight. `undefined` means omitted and keeps the current value; `null` is not
-an omission and fails with `ARTICLE_INVALID`. Names are matched after trimming
-and lowercasing, with the same rule as the category, and the attribute port is
-read at most once (`findAll()`, indexed in memory) and only when values arrived.
-A missing category is `CATEGORY_NOT_FOUND` and a missing article
-`ARTICLE_NOT_FOUND`. Everything is resolved in memory and the `Article` is built
-— the single validation — before anything is written.
+an omission and fails with `ARTICLE_INVALID`. Names are matched after trimming and
+lowercasing, with the same rule as the category, and the attribute port is read at
+most once per command (`findAll()`, indexed in memory): one read resolves both the
+definitions the category declares and the names of the article and variant values,
+and it is skipped only when there is nothing to resolve. A missing category is
+`CATEGORY_NOT_FOUND` and a missing article `ARTICLE_NOT_FOUND`; an omitted
+`variants` keeps the current set, ids and skus included. Everything is resolved in
+memory and the `Article` is built — the single validation — before anything is
+written.
 
 ## Queries
 
@@ -258,6 +318,7 @@ stable `code`, and the message says what is wrong in Spanish.
 | `ArticleNotFoundError`       | `ARTICLE_NOT_FOUND`       | application |
 | `ArticleAlreadyExistsError`  | `ARTICLE_ALREADY_EXISTS`  | application |
 | `AttributeNotFoundError`     | `ATTRIBUTE_NOT_FOUND`     | application |
+| `SkuAlreadyExistsError`      | `SKU_ALREADY_EXISTS`      | application |
 | `InvalidPageError`           | `PAGE_INVALID`            | application |
 
 ```ts
@@ -276,9 +337,10 @@ new Attribute("a-color", "  ");
 
 ## Pending
 
-- `ArticleVariant`, and with it the rule that a variant carries a `sku` and
-  nothing else.
 - Application commands for attributes; only category and article have them.
+- Variant decisions still open (`docs/issues/005`): the format of a generated sku,
+  how many variants a simple article may hold and whether renaming an article
+  renames its variants.
 - Cross-aggregate referential integrity stays a database concern. A category
   receives attribute names and the application layer resolves or creates them
   with a single read, so a missing attribute is not an error there. An article

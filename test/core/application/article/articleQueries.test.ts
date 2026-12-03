@@ -5,10 +5,16 @@ import ArticleQueries from "../../../../src/core/application/article/articleQuer
 import type { ArticleSearchResult } from "../../../../src/core/application/article/articleQueries.js";
 import Category from "../../../../src/core/domain/category/category.js";
 import Article from "../../../../src/core/domain/article/article.js";
+import type { ArticleVariantData } from "../../../../src/core/domain/article/articleVariant.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
 
 /** La categoría que comparten los artículos de la consulta. */
 const celulares = new Category("cat-cel", "Celulares", []);
+
+/** La variante base que el motor arma para un artículo sin ejes. */
+const varianteBase = (name: string): readonly ArticleVariantData[] => [
+  { id: `v-${name}`, name, sku: `SKU-${name}`, attributes: [] },
+];
 
 /** Un artículo de partida: la consulta solo lee nombres e ids. */
 interface Seed {
@@ -26,7 +32,15 @@ interface Scenario {
 const scenario = async (seeds: readonly Seed[]): Promise<Scenario> => {
   const repository = new InMemoryArticleRepository();
   const articles = seeds.map(
-    (seed) => new Article(seed.id, seed.name, celulares),
+    (seed) =>
+      new Article({
+        id: seed.id,
+        name: seed.name,
+        category: celulares,
+        attributes: [],
+        values: [],
+        variants: varianteBase(seed.name),
+      }),
   );
 
   for (const article of articles) {

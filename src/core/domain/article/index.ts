@@ -1,4 +1,13 @@
-export { default as Article, type ArticleAttributeValue } from "./article.js";
+export {
+  default as Article,
+  type ArticleAttributeValue,
+  type ArticleData,
+  type ArticleType,
+} from "./article.js";
 export { InvalidArticleError } from "./articleErrors.js";
 export type { ArticleFilter, ArticlePage } from "./articleQuery.js";
 export type { default as ArticleRepository } from "./articleRepository.js";
+export {
+  default as ArticleVariant,
+  type ArticleVariantData,
+} from "./articleVariant.js";

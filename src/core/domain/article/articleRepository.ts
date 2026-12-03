@@ -10,6 +10,14 @@ import type { ArticleFilter, ArticlePage } from "./articleQuery.js";
 export default interface ArticleRepository {
   findById(id: string): Promise<Article | null>;
 
+  /**
+   * El artículo que lleva ese sku en alguna de sus variantes, o `null`.
+   *
+   * El sku es único en todo el catálogo: la aplicación lo consulta antes de
+   * guardar y un adaptador real lo refuerza con un índice único.
+   */
+  findByVariantSku(sku: string): Promise<Article | null>;
+
   save(article: Article): Promise<void>;
 
   /** El motor deja de encontrarlo; borrar o marcar la fila es del repositorio. */

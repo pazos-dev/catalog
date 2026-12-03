@@ -1,18 +1,45 @@
 import { describe, expect, it } from "vitest";
 
 import Category from "../../src/core/domain/category/category.js";
+import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Article from "../../src/core/domain/article/article.js";
+import type { ArticleVariantData } from "../../src/core/domain/article/articleVariant.js";
 import InMemoryArticleRepository from "../../src/infrastructure/inMemoryArticleRepository.js";
 
 /** La categoría de los artículos de prueba: declara atributos, no los usa acá. */
 const celulares = new Category("cat-cel", "Celulares", ["a-marca", "a-color"]);
 
+/** Las definiciones que declara `celulares`, en su orden: ninguna crea variante. */
+const atributos = () => [
+  new Attribute("a-marca", "Marca"),
+  new Attribute("a-color", "Color"),
+];
+
+/** La variante base de un artículo simple, con el sku que le toca. */
+const varianteBase = (
+  name: string,
+  sku: string,
+): readonly ArticleVariantData[] => [
+  { id: `v-${sku}`, name, sku, attributes: [] },
+];
+
 /** Un artículo válido: la consulta solo lee nombres, ids y categoría. */
 const articleOf = (id: string, name: string): Article =>
-  new Article(id, name, celulares, [
-    { attributeId: "a-marca", value: "Apple" },
-    { attributeId: "a-color", value: "Negro" },
-  ]);
+  articleConSku(id, name, `SKU-${id}`);
+
+/** Un artículo con el sku pedido, para probar la búsqueda por sku de variante. */
+const articleConSku = (id: string, name: string, sku: string): Article =>
+  new Article({
+    id: id,
+    name: name,
+    category: celulares,
+    attributes: atributos(),
+    values: [
+      { attributeId: "a-marca", value: "Apple" },
+      { attributeId: "a-color", value: "Negro" },
+    ],
+    variants: varianteBase(name, sku),
+  });
 
 /** Guarda los artículos dados y devuelve el adaptador real ya cargado. */
 const repositoryWith = async (
@@ -44,6 +71,25 @@ describe("InMemoryArticleRepository", () => {
 
   it("devuelve null cuando no lo tiene", async () => {
     expect(await new InMemoryArticleRepository().findById("p-1")).toBeNull();
+  });
+
+  it("encuentra el artículo que tiene ese sku en una variante", async () => {
+    const repository = await repositoryWith([
+      articleConSku("p-1", "iPhone 14", "SKU-1"),
+      articleConSku("p-2", "iPhone 15", "SKU-2"),
+    ]);
+
+    expect(await repository.findByVariantSku("SKU-2")).toBe(
+      await repository.findById("p-2"),
+    );
+  });
+
+  it("devuelve null cuando ningún artículo tiene ese sku", async () => {
+    const repository = await repositoryWith([
+      articleConSku("p-1", "iPhone 14", "SKU-1"),
+    ]);
+
+    expect(await repository.findByVariantSku("SKU-9")).toBeNull();
   });
 
   it("reemplaza el artículo que ya tenía ese id", async () => {

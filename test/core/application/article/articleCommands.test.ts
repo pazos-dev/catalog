@@ -8,6 +8,7 @@ import {
   AttributeNotFoundError,
   ArticleAlreadyExistsError,
   ArticleNotFoundError,
+  SkuAlreadyExistsError,
 } from "../../../../src/core/application/article/articleErrors.js";
 import ApplicationError from "../../../../src/core/application/shared/applicationError.js";
 import Attribute from "../../../../src/core/domain/attribute/attribute.js";
@@ -30,6 +31,7 @@ import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryC
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
 
 const CELULARES = "cat-cel";
+const ROPA = "cat-ropa";
 
 /** Los tres adaptadores reales y el motor ya poblado con atributos y categorías. */
 interface Scenario {
@@ -41,10 +43,11 @@ interface Scenario {
 }
 
 /**
- * Atributos `Marca` (a-marca), `Color` (a-color) y `Modelo` (a-modelo).
+ * Atributos `Marca` (a-marca), `Color` (a-color), `Modelo` (a-modelo) y `Talle`
+ * (a-talle, el único que crea variantes).
  *
- * `Celulares` declara marca y color; las demás categorías existen para probar
- * el cambio de categoría y el alta sin valores.
+ * `Celulares` declara marca y color; las demás categorías existen para probar el
+ * cambio de categoría, el alta sin valores y el artículo con variantes.
  */
 const scenario = async (): Promise<Scenario> => {
   const attributes = new InMemoryAttributeRepository();
@@ -55,6 +58,7 @@ const scenario = async (): Promise<Scenario> => {
   await attributes.save(new Attribute("a-marca", "Marca"));
   await attributes.save(new Attribute("a-color", "Color"));
   await attributes.save(new Attribute("a-modelo", "Modelo"));
+  await attributes.save(new Attribute("a-talle", "Talle", true));
   await categories.save(
     new Category(CELULARES, "Celulares", ["a-marca", "a-color"]),
   );
@@ -70,6 +74,7 @@ const scenario = async (): Promise<Scenario> => {
       "a-modelo",
     ]),
   );
+  await categories.save(new Category(ROPA, "Ropa", ["a-marca", "a-talle"]));
 
   return {
     attributes,
@@ -91,6 +96,9 @@ const namesOf = async (
   attributes: InMemoryAttributeRepository,
 ): Promise<readonly string[]> =>
   (await attributes.findAll()).map((attribute) => attribute.name);
+
+/** Los valores de un artículo de `Ropa`: la marca queda en el artículo. */
+const marcaDeRopa = () => [{ attribute: "Marca", value: "Nike" }];
 
 /** Captura el rechazo: hay reglas que exigen distinguir un código de otro. */
 const rejectionOf = async (
@@ -138,6 +146,10 @@ class RecordingArticleRepository implements ArticleRepository {
 
   async remove(id: string): Promise<void> {
     await this._inner.remove(id);
+  }
+
+  async findByVariantSku(sku: string): Promise<Article | null> {
+    return this._inner.findByVariantSku(sku);
   }
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
@@ -355,15 +367,20 @@ describe("ArticleCommands", () => {
         id: "p-1",
         name: "iPhone 14",
         categoryId: CELULARES,
-        values: [{ attribute: "  Talle ", value: "M" }],
+        values: [{ attribute: "  Peso ", value: "200 g" }],
       }),
     );
 
     expect(rejection).toBeInstanceOf(AttributeNotFoundError);
     expect(rejection).toMatchObject({ code: "ATTRIBUTE_NOT_FOUND" });
     // El nombre viaja recortado: el motor no crea atributos por su cuenta.
-    expect(rejection.message).toContain("Talle");
-    expect(await namesOf(attributes)).toEqual(["Marca", "Color", "Modelo"]);
+    expect(rejection.message).toContain("Peso");
+    expect(await namesOf(attributes)).toEqual([
+      "Marca",
+      "Color",
+      "Modelo",
+      "Talle",
+    ]);
     expect(recording.saved).toBe(0);
     expect(await articles.findById("p-1")).toBeNull();
   });
@@ -645,7 +662,7 @@ describe("ArticleCommands", () => {
     expect(await articles.findById("p-1")).toBe(stored);
   });
 
-  it("no lee el puerto de atributos cuando la actualización no trae valores", async () => {
+  it("resuelve las definiciones de la categoría con una sola lectura aunque no traiga valores", async () => {
     const inner = new InMemoryAttributeRepository();
     await inner.save(new Attribute("a-marca", "Marca"));
     await inner.save(new Attribute("a-color", "Color"));
@@ -667,8 +684,10 @@ describe("ArticleCommands", () => {
     const updated = await commands.update("p-1", { name: "iPhone 15" });
 
     expect(updated.name).toBe("iPhone 15");
-    // Los valores ya resueltos se conservan: un cambio de nombre no los resuelve.
-    expect(counting.findAllCalls).toBe(readsAfterCreate);
+    // Los valores ya resueltos se conservan, pero el reparto por variante necesita
+    // las definiciones de la categoría: una lectura más, nunca una por atributo.
+    expect(counting.findAllCalls).toBe(readsAfterCreate + 1);
+    expect(counting.findByIdCalls).toBe(0);
     expect(await articles.findById("p-1")).toBe(updated);
   });
 
@@ -803,7 +822,12 @@ describe("ArticleCommands", () => {
     expect(rejection).toBeInstanceOf(ArticleNotFoundError);
     expect(rejection).toMatchObject({ code: "ARTICLE_NOT_FOUND" });
     expect(await articles.findById("p-9")).toBeNull();
-    expect(await namesOf(attributes)).toEqual(["Marca", "Color", "Modelo"]);
+    expect(await namesOf(attributes)).toEqual([
+      "Marca",
+      "Color",
+      "Modelo",
+      "Talle",
+    ]);
   });
 
   it("reemplaza el artículo guardado en vez de mutarlo", async () => {
@@ -887,5 +911,379 @@ describe("ArticleCommands", () => {
         values: [{ attribute: "Peso", value: "200 g" }],
       }),
     ).rejects.toThrow(expect.objectContaining({ code: "ATTRIBUTE_NOT_FOUND" }));
+  });
+});
+
+describe("ArticleCommands: sku único en el catálogo", () => {
+  it("rechaza un sku que ya usa una variante de otro artículo sin pisarlo", async () => {
+    const { articles, recording, commands } = await scenario();
+    const first = await commands.create({
+      id: "p-1",
+      name: "Remera",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ],
+    });
+    const savedAfterFirst = recording.saved;
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "p-2",
+        name: "Buzo",
+        categoryId: ROPA,
+        values: marcaDeRopa(),
+        variants: [
+          { sku: "SKU-M", values: [{ attribute: "Talle", value: "L" }] },
+        ],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
+    expect(rejection.message).toContain("SKU-M");
+    expect(recording.saved).toBe(savedAfterFirst);
+    expect(await articles.findById("p-1")).toBe(first);
+    expect(await articles.findById("p-2")).toBeNull();
+  });
+
+  it("no choca con los sku del propio artículo cuando se actualiza", async () => {
+    const { articles, commands } = await scenario();
+    const stored = await commands.create({
+      id: "p-1",
+      name: "Remera",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ],
+    });
+
+    // El artículo todavía tiene ese sku mientras se reemplaza el juego: se excluye.
+    const updated = await commands.update("p-1", {
+      name: "Remera manga corta",
+    });
+
+    expect(updated.variants.map((variant) => variant.sku)).toEqual(["SKU-M"]);
+    expect(await articles.findById("p-1")).toBe(updated);
+    expect(stored.variants[0]!.sku).toBe("SKU-M");
+  });
+
+  it("rechaza mover una variante a un sku que ya tiene otro artículo", async () => {
+    const { articles, commands } = await scenario();
+    await commands.create({
+      id: "p-1",
+      name: "Remera",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ],
+    });
+    const stored = await commands.create({
+      id: "p-2",
+      name: "Buzo",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
+      ],
+    });
+
+    const rejection = await rejectionOf(() =>
+      commands.update("p-2", {
+        variants: [
+          { sku: "SKU-M", values: [{ attribute: "Talle", value: "L" }] },
+        ],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
+    expect(await articles.findById("p-2")).toBe(stored);
+  });
+});
+
+describe("ArticleCommands: variante base automática", () => {
+  it("arma una sola variante con el nombre del artículo y su sku generado", async () => {
+    const { articles, commands } = await scenario();
+
+    const article = await commands.create({
+      id: "p-1",
+      name: "Genérico",
+      categoryId: "cat-vacia",
+    });
+
+    expect(article.type).toBe("simple");
+    expect(article.variants).toHaveLength(1);
+    expect(article.variants[0]!.name).toBe("Genérico");
+    expect(article.variants[0]!.id).not.toBe("");
+    expect(article.variants[0]!.sku).not.toBe("");
+    expect(article.variants[0]!.attributes).toEqual([]);
+    expect(await articles.findById("p-1")).toBe(article);
+  });
+
+  it("genera un sku distinto para cada artículo simple", async () => {
+    const { commands } = await scenario();
+
+    const first = await commands.create({
+      name: "Genérico",
+      categoryId: "cat-vacia",
+    });
+    const second = await commands.create({
+      name: "Genérico",
+      categoryId: "cat-vacia",
+    });
+
+    expect(first.variants[0]!.sku).not.toBe(second.variants[0]!.sku);
+    expect(first.variants[0]!.id).not.toBe(second.variants[0]!.id);
+  });
+
+  it("rechaza un artículo con ejes y sin variantes en vez de inventar combinaciones", async () => {
+    const { articles, recording, commands } = await scenario();
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "p-1",
+        name: "Remera",
+        categoryId: ROPA,
+        values: marcaDeRopa(),
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
+    expect(rejection.message).toContain("falta el valor del atributo a-talle");
+    expect(recording.saved).toBe(0);
+    expect(await articles.findById("p-1")).toBeNull();
+  });
+});
+
+describe("ArticleCommands: variantes del artículo", () => {
+  it("identifica las variantes informadas y resuelve sus valores por nombre", async () => {
+    const { articles, commands } = await scenario();
+
+    const article = await commands.create({
+      id: "p-1",
+      name: "Remera",
+      categoryId: ROPA,
+      values: [{ attribute: " marca ", value: "Nike" }],
+      variants: [
+        {
+          id: "v-m",
+          name: "Remera M",
+          sku: "SKU-M",
+          values: [{ attribute: " TALLE ", value: "M" }],
+        },
+        { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
+      ],
+    });
+
+    expect(article.type).toBe("variable");
+    // La marca es fija: se queda en el artículo, no en las variantes.
+    expect(article.attributes).toEqual([
+      { attributeId: "a-marca", value: "Nike" },
+    ]);
+    expect(
+      article.variants.map((variant) => [variant.id, variant.name]),
+    ).toEqual([
+      ["v-m", "Remera M"],
+      // Sin nombre propio, la variante hereda el del artículo; el id se genera.
+      [expect.any(String), "Remera"],
+    ]);
+    expect(article.variants[1]!.id).not.toBe("");
+    expect(article.variants[1]!.attributes).toEqual([
+      { attributeId: "a-talle", value: "L" },
+    ]);
+    expect(await articles.findById("p-1")).toBe(article);
+  });
+
+  it("rechaza un valor de atributo que crea variante entre los valores del artículo", async () => {
+    const { articles, recording, commands } = await scenario();
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "p-1",
+        name: "Remera",
+        categoryId: ROPA,
+        values: [...marcaDeRopa(), { attribute: "Talle", value: "M" }],
+        variants: [
+          { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+        ],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
+    expect(rejection.message).toContain(
+      "el atributo a-talle crea variantes: su valor va en la variante",
+    );
+    expect(recording.saved).toBe(0);
+    expect(await articles.findById("p-1")).toBeNull();
+  });
+
+  it("rechaza un valor de atributo fijo dentro de una variante", async () => {
+    const { articles, recording, commands } = await scenario();
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "p-1",
+        name: "Remera",
+        categoryId: ROPA,
+        values: marcaDeRopa(),
+        variants: [
+          {
+            sku: "SKU-M",
+            values: [
+              { attribute: "Talle", value: "M" },
+              { attribute: "Marca", value: "Nike" },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection.message).toContain(
+      "el atributo a-marca no crea variantes: su valor va en el artículo",
+    );
+    expect(recording.saved).toBe(0);
+    expect(await articles.findById("p-1")).toBeNull();
+  });
+
+  it("rechaza un nombre de atributo desconocido dentro de una variante sin guardar nada", async () => {
+    const { articles, recording, commands } = await scenario();
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "p-1",
+        name: "Remera",
+        categoryId: ROPA,
+        values: marcaDeRopa(),
+        variants: [
+          { sku: "SKU-M", values: [{ attribute: "Peso", value: "200 g" }] },
+        ],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(AttributeNotFoundError);
+    expect(rejection).toMatchObject({ code: "ATTRIBUTE_NOT_FOUND" });
+    expect(recording.saved).toBe(0);
+    expect(await articles.findById("p-1")).toBeNull();
+  });
+
+  it("resuelve los valores del artículo y de las variantes con una sola lectura", async () => {
+    const inner = new InMemoryAttributeRepository();
+    await inner.save(new Attribute("a-marca", "Marca"));
+    await inner.save(new Attribute("a-talle", "Talle", true));
+    const counting = new CountingAttributeRepository(inner);
+    const categories = new InMemoryCategoryRepository();
+    await categories.save(new Category(ROPA, "Ropa", ["a-marca", "a-talle"]));
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository(),
+      categories,
+      counting,
+    );
+
+    await commands.create({
+      name: "Remera",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+        { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
+      ],
+    });
+
+    expect(counting.findAllCalls).toBe(1);
+    expect(counting.findByIdCalls).toBe(0);
+  });
+
+  it("reemplaza el juego completo de variantes en la actualización", async () => {
+    const { articles, commands } = await scenario();
+    await commands.create({
+      id: "p-1",
+      name: "Remera",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+        { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
+      ],
+    });
+
+    const updated = await commands.update("p-1", {
+      variants: [
+        { sku: "SKU-XL", values: [{ attribute: "Talle", value: "XL" }] },
+      ],
+    });
+
+    expect(updated.variants.map((variant) => variant.sku)).toEqual(["SKU-XL"]);
+    expect(updated.variants[0]!.attributes).toEqual([
+      { attributeId: "a-talle", value: "XL" },
+    ]);
+    expect(await articles.findById("p-1")).toBe(updated);
+  });
+
+  it("conserva las variantes actuales cuando la actualización no las informa", async () => {
+    const { commands } = await scenario();
+    const stored = await commands.create({
+      id: "p-1",
+      name: "Remera",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ],
+    });
+
+    const updated = await commands.update("p-1", {
+      values: [{ attribute: "Marca", value: "Adidas" }],
+    });
+
+    expect(updated.variants.map((variant) => variant.id)).toEqual(
+      stored.variants.map((variant) => variant.id),
+    );
+    expect(updated.variants.map((variant) => variant.sku)).toEqual(["SKU-M"]);
+  });
+
+  it("rechaza una lista de variantes nula en vez de tomarla como vacía", async () => {
+    const { articles, recording, commands } = await scenario();
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "p-1",
+        name: "Genérico",
+        categoryId: "cat-vacia",
+        variants: null as unknown as readonly [],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
+    expect(recording.saved).toBe(0);
+    expect(await articles.findById("p-1")).toBeNull();
+  });
+
+  it("rechaza un sku en blanco dentro de una variante", async () => {
+    const { articles, recording, commands } = await scenario();
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "p-1",
+        name: "Remera",
+        categoryId: ROPA,
+        values: marcaDeRopa(),
+        variants: [{ sku: "  ", values: [{ attribute: "Talle", value: "M" }] }],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidArticleError);
+    expect(rejection.message).toContain(
+      "el sku de la variante no puede estar vacío",
+    );
+    expect(recording.saved).toBe(0);
+    expect(await articles.findById("p-1")).toBeNull();
   });
 });

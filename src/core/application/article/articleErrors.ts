@@ -24,3 +24,12 @@ export class AttributeNotFoundError extends ApplicationError {
     super(`No existe el atributo ${attributeName}`);
   }
 }
+
+/** El sku de una variante ya pertenece a otro artículo del catálogo. */
+export class SkuAlreadyExistsError extends ApplicationError {
+  readonly code = "SKU_ALREADY_EXISTS";
+
+  constructor(readonly sku: string) {
+    super(`Ya existe un artículo con el sku ${sku}`);
+  }
+}

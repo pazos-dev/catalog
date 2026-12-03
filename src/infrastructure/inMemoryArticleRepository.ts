@@ -33,6 +33,16 @@ export default class InMemoryArticleRepository implements ArticleRepository {
     return this.stored.get(id) ?? null;
   }
 
+  async findByVariantSku(sku: string): Promise<Article | null> {
+    for (const article of this.stored.values()) {
+      if (article.variants.some((variant) => variant.sku === sku)) {
+        return article;
+      }
+    }
+
+    return null;
+  }
+
   async save(article: Article): Promise<void> {
     this.stored.set(article.id, article);
   }

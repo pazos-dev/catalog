@@ -7,6 +7,7 @@ export {
   AttributeNotFoundError,
   ArticleAlreadyExistsError,
   ArticleNotFoundError,
+  SkuAlreadyExistsError,
 } from "./articleErrors.js";
 export {
   default as ArticleQueries,
@@ -14,4 +15,7 @@ export {
   type ArticleSearchPage,
   type ArticleSearchResult,
 } from "./articleQueries.js";
-export type { ArticleValueInput } from "./articleValues.js";
+export type {
+  ArticleValueInput,
+  ArticleVariantInput,
+} from "./articleValues.js";

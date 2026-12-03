@@ -7,6 +7,20 @@ export interface ArticleValueInput {
 }
 
 /**
+ * Una variante pedida: id, nombre y sku opcionales y los valores de los
+ * atributos que crean variante, también por nombre.
+ *
+ * Lo que no llega lo completa el motor: el id y el sku se generan, y el nombre
+ * hereda el del artículo cuando no se informa.
+ */
+export interface ArticleVariantInput {
+  readonly id?: string;
+  readonly name?: string;
+  readonly sku?: string;
+  readonly values?: readonly ArticleValueInput[];
+}
+
+/**
  * Precondición de forma de la lista de valores, antes de cualquier E/S.
  *
  * Qué atributos declara la categoría, cuáles faltan y cuáles se repiten los
@@ -29,6 +43,42 @@ export const validValueInputs = (
       throw new InvalidArticleError(
         "cada valor debe traer el nombre del atributo y el valor como texto",
       );
+    }
+  }
+};
+
+/** Un texto opcional: ausente lo completa el motor, presente tiene que ser texto. */
+const validOptionalText = (value: string | undefined, what: string): void => {
+  if (value !== undefined && typeof value !== "string") {
+    throw new InvalidArticleError(`${what} debe ser texto`);
+  }
+};
+
+/**
+ * Precondición de forma de la lista de variantes, antes de cualquier E/S.
+ *
+ * Lo opcional solo se mira cuando está: `undefined` es "lo completa el motor" y
+ * un `null` no es una omisión, así que se rechaza antes de generar nada. Los
+ * valores de cada variante se validan con la misma regla que los del artículo.
+ */
+export const validVariantInputs = (
+  variants: readonly ArticleVariantInput[],
+): void => {
+  if (!Array.isArray(variants)) {
+    throw new InvalidArticleError("las variantes deben ser una lista");
+  }
+
+  for (const variant of variants) {
+    if (typeof variant !== "object" || variant === null) {
+      throw new InvalidArticleError("cada variante debe ser un objeto");
+    }
+
+    validOptionalText(variant.id, "el id de la variante");
+    validOptionalText(variant.name, "el nombre de la variante");
+    validOptionalText(variant.sku, "el sku de la variante");
+
+    if (variant.values !== undefined) {
+      validValueInputs(variant.values);
     }
   }
 };
