@@ -147,7 +147,7 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 | T5  | S10     | Consulta de categorías: búsqueda paginada, `foldText` y README                                                      | `feb2ddf`          |
 | T6  | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                               | `este commit`      |
 | T7  | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions` | `este commit`      |
-| T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | `3666edd..a060c88` |
+| T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | `3666edd..14fd21a` |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -335,3 +335,10 @@ L22. Decisión del dueño sobre los dos huecos que dejó T8, sin cambio de compo
 así que falla con `PRODUCT_INVALID` si esa categoría sumó un atributo después. Lo segundo se fija con
 el test de caracterización `rechaza el renombre cuando la categoría sumó un atributo después` y las
 dos decisiones quedan comentadas en `productCommands.ts` para que no se "corrijan" por accidente.
+
+L23. T8 cierra en `14fd21a`: test de caracterización del renombre y las dos decisiones comentadas en
+el código. Fuera del alcance del motor, `ed8905b` optimiza `skills/pragmatic-engineering/`: una sola
+fuente para la política de guards/rules y dos referencias alineadas con convenciones ya decididas.
+Frontera de entrega: la rama acumula ~13k líneas contra `main` porque la reescritura borró el motor
+anterior entero; es una sola unidad de revisión y la forma de publicarla (un PR de reescritura o
+slices encadenados) se decide al publicar, no antes.
