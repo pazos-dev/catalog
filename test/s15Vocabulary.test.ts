@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,10 +9,14 @@ import * as inMemory from "../src/infrastructure/index.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-// El vocabulario anterior se arma por partes para que este archivo no se
-// delate a sí mismo al recorrer el árbol.
-const legacy = new RegExp(["pro", "duct"].join(""), "i");
-const legacyName = new RegExp(["Pro", "duct"].join(""));
+// El vocabulario anterior, sin las palabras que solo lo contienen: "production"
+// o "productivity" no son el concepto y no deben hacer fallar la guarda.
+const legacy = /product(?!ion|ivity)/i;
+
+// Los directorios que el rename borró. Se declaran como path y no se derivan
+// del patrón: un cambio en la expresión no puede dejar la comprobación mirando
+// otro lado.
+const LEGACY_SEGMENT = "product";
 
 const filesUnder = (path: string): string[] =>
   readdirSync(path, { withFileTypes: true }).flatMap((entry) => {
@@ -21,8 +25,14 @@ const filesUnder = (path: string): string[] =>
     return entry.isDirectory() ? filesUnder(full) : [full];
   });
 
-// Los tres directorios que el rename borró, armados igual que el vocabulario.
-const legacyPath = legacy.source;
+/** Un directorio se recorre; un archivo suelto se devuelve; un path ausente no suma. */
+const existingFiles = (path: string): string[] => {
+  if (!existsSync(path)) {
+    return [];
+  }
+
+  return statSync(path).isDirectory() ? filesUnder(path) : [path];
+};
 
 const self = fileURLToPath(import.meta.url);
 
@@ -31,8 +41,8 @@ describe("S15: vocabulario Article sin alias", () => {
     const files = [
       ...filesUnder(join(root, "src")),
       ...filesUnder(join(root, "test")),
-      ...filesUnder(join(root, "docs")),
-      join(root, "README.md"),
+      ...existingFiles(join(root, "docs")),
+      ...existingFiles(join(root, "README.md")),
     ].filter((file) => file !== self);
 
     for (const file of files) {
@@ -40,17 +50,19 @@ describe("S15: vocabulario Article sin alias", () => {
       expect(file, file).not.toMatch(legacy);
     }
 
-    expect(existsSync(join(root, "src/core/domain", legacyPath))).toBe(false);
-    expect(existsSync(join(root, "src/core/application", legacyPath))).toBe(
-      false,
-    );
-    expect(existsSync(join(root, "test/core/domain", legacyPath))).toBe(false);
+    for (const parent of [
+      "src/core/domain",
+      "src/core/application",
+      "test/core/domain",
+    ]) {
+      expect(existsSync(join(root, parent, LEGACY_SEGMENT))).toBe(false);
+    }
   });
 
   it("publica el vocabulario Article por catalog y catalog/in-memory", () => {
-    expect(
-      Object.keys(catalog).filter((name) => legacyName.test(name)),
-    ).toEqual([]);
+    expect(Object.keys(catalog).filter((name) => legacy.test(name))).toEqual(
+      [],
+    );
     expect(catalog.Article).toBeTypeOf("function");
     expect(catalog.ArticleCommands).toBeTypeOf("function");
     expect(catalog.ArticleQueries).toBeTypeOf("function");
