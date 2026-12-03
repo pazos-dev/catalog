@@ -137,20 +137,78 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 
 ## Tasks
 
-| ID  | Specs  | Qué entrega                                                                           | Commit        |
-| --- | ------ | ------------------------------------------------------------------------------------- | ------------- |
-| T1  | S1-S2  | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria        | `5e14754`     |
-| T2  | S5-S6  | Nombres coherentes (`attributeIds`), README real, `odd/` al día                       | `b967753`     |
-| T3  | S7     | `Product` que deduce sus atributos de la categoría                                    | `58cd32e`     |
-| T4a | S9     | Puertos de repositorio asíncronos (dominio intacto)                                   | `abcc6bc`     |
-| T4b | S8     | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto    | `d7614d3`     |
-| T5  | S10    | Consulta de categorías: búsqueda paginada, `foldText` y README                        | `feb2ddf`     |
-| T6  | S8-S10 | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound` | `este commit` |
-| T7  | S1-S6 | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions` | `este commit` |
+| ID  | Specs   | Qué entrega                                                                                                         | Commit        |
+| --- | ------- | ------------------------------------------------------------------------------------------------------------------- | ------------- |
+| T1  | S1-S2   | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria                                      | `5e14754`     |
+| T2  | S5-S6   | Nombres coherentes (`attributeIds`), README real, `odd/` al día                                                     | `b967753`     |
+| T3  | S7      | `Product` que deduce sus atributos de la categoría                                                                  | `58cd32e`     |
+| T4a | S9      | Puertos de repositorio asíncronos (dominio intacto)                                                                 | `abcc6bc`     |
+| T4b | S8      | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto                                  | `d7614d3`     |
+| T5  | S10     | Consulta de categorías: búsqueda paginada, `foldText` y README                                                      | `feb2ddf`     |
+| T6  | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                               | `este commit` |
+| T7  | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions` | `este commit` |
+| T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | pendiente     |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
 porque los tests de comandos usan adaptadores reales y no mocks (S8).
+
+S11. **Puerto de producto y adaptador en memoria.** El producto deja de ser un agregado suelto:
+tiene puerto, igual que la categoría y el atributo. Contrato:
+
+- `ProductRepository` en `src/core/domain/product/productRepository.ts`, asíncrono como los otros
+  (S9): `findById(id)`, `save(product)`, `remove(id)` y `search(filter)`.
+- `ProductFilter` y `ProductPage` en `src/core/domain/product/productQuery.ts`, con la misma forma
+  que los de categoría: el filtro lleva `text?` y la ventana ya resuelta (`offset`, `limit`); la
+  página devuelve `items` y `total` del mismo filtro.
+- `InMemoryProductRepository` en `src/infrastructure/`, exportado por `catalog/in-memory`. El
+  adaptador resuelve filtro, orden y ventana: filtra por nombre con `foldText`, ordena por nombre
+  plegado con desempate por `id` y devuelve la ventana pedida con el total completo.
+
+S12. **Capa de aplicación de producto: alta, actualización y baja.** Pedido: "ahora toca hacer la
+capa de aplicacion de product". Contrato:
+
+- `ProductCommands(productRepository, categoryRepository, attributeRepository)` en
+  `src/core/application/product/productCommands.ts`, con `create(input)`, `update(id, input)` y
+  `remove(id)`. Errores propios en `productErrors.ts`: `ProductNotFoundError`
+  (`PRODUCT_NOT_FOUND`) y `AttributeNotFoundError` (`ATTRIBUTE_NOT_FOUND`), ambos
+  `ApplicationError`.
+- `create({ id?, name, categoryId, values? })`. `id` opcional: si no viene lo genera el motor.
+  `categoryId` es un **id**, no un nombre: el nombre no es único ni estable (`docs/issues/002`).
+  Si la categoría no existe, `CATEGORY_NOT_FOUND`.
+- `values` es una lista de `{ attribute, value }` donde `attribute` es un **nombre** ("Marca"), no
+  un id: la aplicación lo resuelve al id del atributo con **una sola lectura** de
+  `attributeRepository.findAll()`, indexado por nombre normalizado. La normalización (`trim` +
+  minúsculas) sale de un único helper compartido, extraído a
+  `src/core/application/shared/normalizeName.ts` y usado también por categoría: no se duplica.
+- **No crea atributos.** Los atributos son internos al motor (L14). Un nombre que no corresponde a
+  ningún atributo existente es `ATTRIBUTE_NOT_FOUND`. Un atributo que existe pero que la categoría
+  no declara, un atributo declarado sin valor o uno repetido los rechaza el dominio con
+  `PRODUCT_INVALID`: la aplicación no duplica esas reglas.
+- `update(id, { name?, values?, categoryId? })`. Lo omitido conserva su valor actual. `values`
+  reemplaza el juego completo de valores. `categoryId` muda el producto de categoría: la nueva
+  categoría tiene que declarar los atributos que el producto usa, y eso lo valida el dominio al
+  construir el producto nuevo; si faltan valores para los atributos que la nueva categoría declara,
+  también lo rechaza el dominio. Sin valores nuevos, el cambio de categoría solo pasa si la nueva
+  declara exactamente los atributos que el producto ya tiene.
+- Mismas reglas transversales que categoría (S8 L16/L17): la entrada se copia por destructuring
+  **antes** de la primera espera; `undefined` es "omitido" y `null` se rechaza con el error del
+  dominio (`PRODUCT_INVALID`), nunca se toma como omitido; `ProductGuard.validId` y `validName`
+  comprueban el tipo en runtime, como los guards de categoría y atributo.
+- Sin escrituras si algo no valida: se resuelve todo en memoria, se construye el `Product` (única
+  validación) y recién entonces se guarda.
+
+S13. **Consulta de productos: búsqueda paginada.** Mismo contrato que las categorías (S10), sobre el
+puerto de producto:
+
+- `ProductQueries(productRepository)` con una sola operación, `search({ text?, page? })`, sin
+  mutaciones, que devuelve `{ items, total, offset, limit }` con entidades `Product`, sin DTO.
+- `limit` por defecto 20 y válido entre 1 y 100; `offset` >= 0; fuera de rango es `PAGE_INVALID`,
+  nunca recorte silencioso. Una página más allá del total devuelve `items` vacío con `total`
+  intacto.
+- El filtro y la ventana viajan al puerto. `foldText` es la única regla de plegado, y el desempate
+  final es por `id`.
+- No resuelve ni lee categorías ni atributos: la lectura de productos no toca los otros puertos.
 
 ## Log
 
@@ -253,3 +311,20 @@ fija que cada destino de `exports` tenga su fuente en `src/`, que las subrutas p
 Verificación funcional: build a `dist/`, smoke test desde un consumidor temporal
 (`catalog` + `catalog/in-memory`: alta, consulta y `Product`) y `npm pack --dry-run` con 118
 entradas, solo `dist/`, `README.md` y `package.json`.
+
+L20. "ahora toca hacer la capa de aplicacion de product". Decisiones del dueño para esta entrega:
+alcance "Comandos + consulta paginada"; los valores llegan "Por nombre de atributo ("Marca":
+"Samsung")"; la actualización es "Nombre, valores y categoría". La categoría se referencia por id
+(nombre no único ni estable, `docs/issues/002`), y los nombres de atributo no crean atributos.
+
+L21. T8 entregado por el writer (`gentle-ai-worker`), con RED/GREEN por regla: puerto `ProductRepository`
+y consulta paginada (S11, S13), `ProductCommands` con valores por nombre de atributo y categoría por id
+(S12), `PRODUCT_NOT_FOUND`, `ATTRIBUTE_NOT_FOUND` y `PRODUCT_ALREADY_EXISTS`. Extracciones a
+`src/core/application/shared/`: `normalizeName` (usado por categoría y producto) y
+`resolvePage`/`InvalidPageError` (usados por ambas consultas), con verificación diferencial de
+categoría contra `HEAD` (58 campos idénticos). Hueco que el writer marcó y se cerró: un alta con id
+repetido **pisaba** el producto existente; ahora `PRODUCT_ALREADY_EXISTS`, comprobado después del
+constructor (misma regla que categoría). Registrado sin resolver: un `categoryId` nulo llega al
+puerto y da `CATEGORY_NOT_FOUND` (igual que `existing(id)` en categoría, sin chequeo de tipo en el
+handle); y `update` sin `categoryId` vuelve a leer la categoría actual, así que un renombre falla si
+esa categoría sumó un atributo después (consecuencia de la foto de S7).

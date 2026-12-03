@@ -8,8 +8,9 @@ The engine owns the catalog only: price and stock belong to inventory. Persisten
 is not part of the engine; it is injected through ports, one per aggregate.
 
 > **The engine is being rebuilt from the domain up.** Today it holds the attribute,
-> the category and the product aggregates, and the paginated category queries.
-> Variants do not exist yet; this file describes what is here, not what is planned.
+> the category and the product aggregates, and the paginated category and product
+> queries. Variants do not exist yet; this file describes what is here, not what is
+> planned.
 
 ## Model
 
@@ -60,14 +61,12 @@ product.attributes.map((attribute) => attribute.value); // ["Negro", "Apple"]
 
 ## Persistence
 
-A port per aggregate. The in-memory implementation of the attribute port ships
-under `catalog/in-memory`.
+A port per aggregate. Every port ships an in-memory implementation under
+`catalog/in-memory`.
 
 - `AttributeRepository` — `findById`, `findAll`, `save`, `remove`.
 - `CategoryRepository` — `findById`, `save`, `remove`, `search`.
-- `Product` has no port yet.
-
-Both ports ship an in-memory implementation under `catalog/in-memory`.
+- `ProductRepository` — `findById`, `save`, `remove`, `search`.
 
 A port returns promises: a real adapter (SQL, file, HTTP) does not answer on the
 spot, so every method is `await`ed.
@@ -138,6 +137,64 @@ Validation lives in the domain and runs once, in the `Category` constructor:
 the command builds the category first and only then saves the attributes it
 created, so a rejection never leaves half-written attributes behind.
 
+`ProductCommands` is the use-case layer for the product aggregate, with the same
+three cases. The category arrives by **id** — its name is neither unique nor
+stable — and the values arrive as `{ attribute, value }`, where `attribute` is an
+attribute **name**. It never creates attributes: attributes are internal to the
+engine, so a name it does not know is `ATTRIBUTE_NOT_FOUND`. Which attributes the
+category declares, which value is missing and which attribute repeats stay a
+domain rule, rejected with `PRODUCT_INVALID`. Creating an id that already exists
+throws `PRODUCT_ALREADY_EXISTS` and overwrites nothing; as in the category, the
+collision is checked after the product was built and validated.
+
+```ts
+import { Attribute, Category, ProductCommands } from "catalog";
+import {
+  InMemoryAttributeRepository,
+  InMemoryCategoryRepository,
+  InMemoryProductRepository,
+} from "catalog/in-memory";
+
+const attributes = new InMemoryAttributeRepository();
+await attributes.save(new Attribute("a-marca", "Marca"));
+const categories = new InMemoryCategoryRepository();
+await categories.save(new Category("cat-cel", "Celulares", ["a-marca"]));
+const products = new ProductCommands(
+  new InMemoryProductRepository(),
+  categories,
+  attributes,
+);
+
+// the id is optional: without it the engine generates one
+await products.create({
+  id: "p-1",
+  name: "iPhone 14",
+  categoryId: "cat-cel",
+  values: [{ attribute: " marca ", value: "Apple" }],
+});
+
+// the name changes; values and category are kept
+await products.update("p-1", { name: "iPhone 15" });
+
+// `values` replaces the whole set and `categoryId` moves the product, and the
+// domain validates both against the attributes the new category declares
+await products.update("p-1", {
+  categoryId: "cat-cel",
+  values: [{ attribute: "Marca", value: "Samsung" }],
+});
+
+await products.remove("p-1");
+```
+
+The whole entry is copied before the first `await`, so a caller cannot change it
+mid-flight. `undefined` means omitted and keeps the current value; `null` is not
+an omission and fails with `PRODUCT_INVALID`. Names are matched after trimming
+and lowercasing, with the same rule as the category, and the attribute port is
+read at most once (`findAll()`, indexed in memory) and only when values arrived.
+A missing category is `CATEGORY_NOT_FOUND` and a missing product
+`PRODUCT_NOT_FOUND`. Everything is resolved in memory and the `Product` is built
+— the single validation — before anything is written.
+
 ## Queries
 
 `CategoryQueries` is the read side of the category aggregate: one operation,
@@ -169,6 +226,21 @@ reading everything. `foldText` (lowercase, no accents) is the single folding rul
 behind the text filter and the ordering, and ties break by `id` so pages are
 stable.
 
+`ProductQueries` is the read side of the product aggregate with the very same
+contract over the product port: one `search`, `Product` entities, no DTO, and no
+read of the category or the attribute ports.
+
+```ts
+import { ProductQueries } from "catalog";
+import { InMemoryProductRepository } from "catalog/in-memory";
+
+const products = new ProductQueries(new InMemoryProductRepository());
+
+const page = await products.search({ text: "iphone", page: { limit: 10 } });
+page.items; // the matching products, ordered by name, ignoring case and accents
+page.total; // every product of the same filter
+```
+
 ## Errors
 
 Every rejection is a `DomainError` or an `ApplicationError` subclass with a
@@ -181,6 +253,9 @@ stable `code`, and the message says what is wrong in Spanish.
 | `InvalidProductError`        | `PRODUCT_INVALID`         | domain      |
 | `CategoryNotFoundError`      | `CATEGORY_NOT_FOUND`      | application |
 | `CategoryAlreadyExistsError` | `CATEGORY_ALREADY_EXISTS` | application |
+| `ProductNotFoundError`       | `PRODUCT_NOT_FOUND`       | application |
+| `ProductAlreadyExistsError`  | `PRODUCT_ALREADY_EXISTS`  | application |
+| `AttributeNotFoundError`     | `ATTRIBUTE_NOT_FOUND`     | application |
 | `InvalidPageError`           | `PAGE_INVALID`            | application |
 
 ```ts
@@ -201,13 +276,13 @@ new Attribute("a-color", "  ");
 
 - `ProductVariant`, and with it the rule that a variant carries a `sku` and
   nothing else.
-- The `ProductRepository` port.
-- Application commands for attributes and products; only category has them.
-- Neither an attribute nor a product is validated against another aggregate: a
-  product does not check that its attributes exist, and a category no longer
-  does either. It receives attribute names and the application layer resolves
-  or creates them with a single read, so a missing attribute is no longer an
-  error. The real referential integrity remains the database foreign key.
+- Application commands for attributes; only category and product have them.
+- Cross-aggregate referential integrity stays a database concern. A category
+  receives attribute names and the application layer resolves or creates them
+  with a single read, so a missing attribute is not an error there. A product
+  receives attribute names as well, but it never creates them: a name the engine
+  does not know is `ATTRIBUTE_NOT_FOUND`. The real integrity remains the database
+  foreign key.
 - `docs/issues/001` to `004` are open domain requirements; `001` is an owner
   decision: whether the attribute key (`attributeKey`) freezes when a category
   declares it, or a rename has to stay forbidden.
