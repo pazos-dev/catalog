@@ -5,13 +5,14 @@ import { InvalidProductError } from "./productErrors.js";
 /** Precondiciones del producto. */
 export default class ProductGuard {
   static validId(id: string): void {
-    if (id.trim() === "") {
+    // El tipo se comprueba en runtime: un llamador sin tipos puede mandar `null`.
+    if (typeof id !== "string" || id.trim() === "") {
       throw new InvalidProductError("el id no puede estar vacío");
     }
   }
 
   static validName(name: string): void {
-    if (name.trim() === "") {
+    if (typeof name !== "string" || name.trim() === "") {
       throw new InvalidProductError("el nombre no puede estar vacío");
     }
   }
@@ -24,6 +25,11 @@ export default class ProductGuard {
     category: Category,
     values: readonly ProductAttributeValue[],
   ): ProductAttributeValue[] {
+    // Una lista nula no es una lista vacía: el tipo se mira en runtime.
+    if (!Array.isArray(values)) {
+      throw new InvalidProductError("los valores deben ser una lista");
+    }
+
     const valuesByAttribute = new Map<string, string>();
 
     for (const { attributeId, value } of values) {

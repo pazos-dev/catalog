@@ -60,6 +60,25 @@ describe("Product", () => {
     );
   });
 
+  it("rechaza un id nulo en vez de reventar", () => {
+    // Un llamador sin tipos puede mandar `null`: el guard lo mira en runtime.
+    expect(
+      () => new Product(null as unknown as string, "iPhone 14", categoria([])),
+    ).toThrow(InvalidProductError);
+    expect(
+      () => new Product(null as unknown as string, "iPhone 14", categoria([])),
+    ).toThrow(expect.objectContaining({ code: "PRODUCT_INVALID" }));
+  });
+
+  it("rechaza un nombre nulo en vez de reventar", () => {
+    expect(
+      () => new Product("p-1", null as unknown as string, categoria([])),
+    ).toThrow(InvalidProductError);
+    expect(
+      () => new Product("p-1", null as unknown as string, categoria([])),
+    ).toThrow(expect.objectContaining({ code: "PRODUCT_INVALID" }));
+  });
+
   it("rechaza un id de atributo en blanco", () => {
     expect(
       () =>
