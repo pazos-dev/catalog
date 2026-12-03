@@ -226,9 +226,10 @@ reading everything. `foldText` (lowercase, no accents) is the single folding rul
 behind the text filter and the ordering, and ties break by `id` so pages are
 stable.
 
-`ProductQueries` is the read side of the product aggregate with the very same
-contract over the product port: one `search`, `Product` entities, no DTO, and no
-read of the category or the attribute ports.
+`ProductQueries` is the read side of the product aggregate over the product
+port: one `search`, `Product` entities, no DTO, and no read of the category or
+the attribute ports. It reports the filtered total and the catalog total
+separately.
 
 ```ts
 import { ProductQueries } from "catalog";
@@ -239,6 +240,7 @@ const products = new ProductQueries(new InMemoryProductRepository());
 const page = await products.search({ text: "iphone", page: { limit: 10 } });
 page.items; // the matching products, ordered by name, ignoring case and accents
 page.total; // every product of the same filter
+page.catalogTotal; // every product of the catalog, filter aside
 ```
 
 ## Errors

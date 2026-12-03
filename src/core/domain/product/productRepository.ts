@@ -20,8 +20,9 @@ export default interface ProductRepository {
    *
    * El adaptador filtra por `text` sobre el nombre sin distinguir mayúsculas ni
    * acentos, ordena por nombre plegado y desempata por `id` para que las páginas
-   * sean estables. El total es el del filtro completo, no el de la ventana, y
-   * una ventana más allá del total devuelve `items` vacío: no es un error.
+   * sean estables. `total` cuenta el filtro completo, no la ventana, y
+   * `catalogTotal` cuenta el catálogo entero sin filtro. Una ventana más allá
+   * del total devuelve `items` vacío: no es un error.
    */
   search(filter: ProductFilter): Promise<ProductPage>;
 }

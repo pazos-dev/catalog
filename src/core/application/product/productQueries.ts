@@ -14,10 +14,11 @@ export interface ProductSearchInput {
   readonly page?: ProductSearchPage;
 }
 
-/** Lectura resuelta: la ventana devuelta y el total del mismo filtro. */
+/** Lectura resuelta: la ventana, el total del filtro y el del catálogo. */
 export interface ProductSearchResult {
   readonly items: readonly Product[];
   readonly total: number;
+  readonly catalogTotal: number;
   readonly offset: number;
   readonly limit: number;
 }
@@ -26,8 +27,8 @@ export interface ProductSearchResult {
  * Consultas de producto: solo lectura, sin mutar nada.
  *
  * Normaliza la página, llama una sola vez al puerto y devuelve la ventana con
- * el total del mismo filtro. No lee categorías ni atributos, y devuelve
- * entidades `Product`, sin DTO ni mapper.
+ * el total del filtro y el del catálogo entero. No lee categorías ni atributos,
+ * y devuelve entidades `Product`, sin DTO ni mapper.
  */
 export default class ProductQueries {
   private readonly _productRepository: ProductRepository;
@@ -49,6 +50,7 @@ export default class ProductQueries {
     return {
       items: found.items,
       total: found.total,
+      catalogTotal: found.catalogTotal,
       offset: page.offset,
       limit: page.limit,
     };

@@ -60,6 +60,8 @@ export default class InMemoryProductRepository implements ProductRepository {
         .map((entry) => entry.product),
       // Total del filtro completo, no el de la ventana devuelta.
       total: matches.length,
+      // Sin filtro: cuántos productos hay en el catálogo.
+      catalogTotal: this.stored.size,
     };
   }
 }

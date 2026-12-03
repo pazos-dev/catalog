@@ -13,8 +13,11 @@ export interface ProductFilter {
   readonly limit: number;
 }
 
-/** Ventana de productos más el total del mismo filtro, no el de la ventana. */
+/** Ventana de productos con el total del filtro y el del catálogo completo. */
 export interface ProductPage {
   readonly items: readonly Product[];
+  /** Coincidencias del filtro: el total que sirve para paginar. */
   readonly total: number;
+  /** Productos del catálogo, sin aplicar el filtro. */
+  readonly catalogTotal: number;
 }

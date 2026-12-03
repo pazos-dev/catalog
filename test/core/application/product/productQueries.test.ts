@@ -94,6 +94,48 @@ describe("ProductQueries", () => {
     expect(idsOf(result)).toEqual(["p-1", "p-3"]);
   });
 
+  it("informa el total del catálogo aunque el filtro acote la búsqueda", async () => {
+    const { queries } = await scenario([
+      { id: "p-1", name: "Celulares" },
+      { id: "p-2", name: "Carnes" },
+      { id: "p-3", name: "CELULARES baratos" },
+    ]);
+
+    const result = await queries.search({ text: "celu" });
+
+    expect(result.total).toBe(2);
+    expect(result.catalogTotal).toBe(3);
+  });
+
+  it("iguala catalogTotal y total cuando no hay texto", async () => {
+    const { queries } = await scenario([
+      { id: "p-1", name: "Celulares" },
+      { id: "p-2", name: "Carnes" },
+    ]);
+
+    const all = await queries.search({});
+    const windowed = await queries.search({ page: { offset: 1, limit: 1 } });
+
+    expect(all.catalogTotal).toBe(all.total);
+    expect(windowed.catalogTotal).toBe(2);
+    expect(windowed.total).toBe(2);
+    expect(windowed.items).toHaveLength(1);
+  });
+
+  it("mantiene catalogTotal con una página más allá del total", async () => {
+    const { queries } = await scenario([
+      { id: "p-1", name: "Celulares" },
+      { id: "p-2", name: "Carnes" },
+      { id: "p-3", name: "Zapatos" },
+    ]);
+
+    const result = await queries.search({ text: "celu", page: { offset: 10 } });
+
+    expect(result.items).toEqual([]);
+    expect(result.total).toBe(1);
+    expect(result.catalogTotal).toBe(3);
+  });
+
   it("devuelve la página siguiente con el offset pedido", async () => {
     const { queries } = await scenario(manySeeds(25));
 

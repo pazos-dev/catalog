@@ -115,6 +115,74 @@ describe("InMemoryProductRepository", () => {
     expect(page.total).toBe(3);
   });
 
+  it("cuenta el catálogo completo aparte del total del filtro", async () => {
+    const repository = await repositoryWith([
+      productOf("p-1", "Celulares"),
+      productOf("p-2", "Carnes"),
+    ]);
+
+    const page = await repository.search({
+      text: "celu",
+      offset: 0,
+      limit: 20,
+    });
+
+    expect(page.total).toBe(1);
+    expect(page.catalogTotal).toBe(2);
+  });
+
+  it("deja catalogTotal intacto cuando el filtro y la ventana lo acotan", async () => {
+    const repository = await repositoryWith([
+      productOf("p-1", "Celulares"),
+      productOf("p-2", "Carnes"),
+      productOf("p-3", "CELULARES baratos"),
+      productOf("p-4", "Zapatos"),
+    ]);
+
+    const page = await repository.search({ text: "celu", offset: 2, limit: 1 });
+
+    expect(idsOf(page)).toEqual([]);
+    expect(page.total).toBe(2);
+    expect(page.catalogTotal).toBe(4);
+  });
+
+  it("cuenta el catálogo completo y sigue los altos y las bajas", async () => {
+    const repository = await repositoryWith([
+      productOf("p-1", "Celulares"),
+      productOf("p-2", "Carnes"),
+    ]);
+
+    await repository.remove("p-2");
+    const afterRemove = await repository.search({
+      text: "celu",
+      offset: 0,
+      limit: 20,
+    });
+
+    expect(afterRemove.total).toBe(1);
+    expect(afterRemove.catalogTotal).toBe(1);
+
+    await repository.save(productOf("p-3", "Zapatos"));
+    const afterSave = await repository.search({
+      text: "celu",
+      offset: 0,
+      limit: 20,
+    });
+
+    expect(afterSave.total).toBe(1);
+    expect(afterSave.catalogTotal).toBe(2);
+  });
+
+  it("informa catalogTotal cero con el almacén vacío", async () => {
+    const page = await new InMemoryProductRepository().search({
+      offset: 0,
+      limit: 20,
+    });
+
+    expect(page.total).toBe(0);
+    expect(page.catalogTotal).toBe(0);
+  });
+
   it("devuelve la página vacía y el total cuando el offset se pasa del final", async () => {
     const repository = await repositoryWith([
       productOf("p-1", "Carnes"),

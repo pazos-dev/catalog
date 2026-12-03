@@ -148,6 +148,7 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 | T6  | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                               | `este commit`      |
 | T7  | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions` | `este commit`      |
 | T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | `3666edd..14fd21a` |
+| T9  | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                  | este commit        |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -209,6 +210,17 @@ puerto de producto:
 - El filtro y la ventana viajan al puerto. `foldText` es la única regla de plegado, y el desempate
   final es por `id`.
 - No resuelve ni lee categorías ni atributos: la lectura de productos no toca los otros puertos.
+
+S14. **La consulta de producto informa el total del catálogo.** Pedido: "debe de devolver tbien la
+cantidad de productos que hay entotal". Contrato:
+
+- `ProductPage` (dominio) y `ProductSearchResult` (aplicación) suman `catalogTotal`: cuántos productos
+  hay en el catálogo **sin** aplicar el filtro.
+- `total` no cambia de significado: sigue siendo el total de coincidencias del filtro, el que sirve
+  para paginar. Sin `text`, `catalogTotal` y `total` coinciden.
+- El adaptador en memoria lo resuelve con el tamaño del almacén; un adaptador real usaría un
+  `COUNT(*)` sin `WHERE`.
+- Solo producto: la consulta de categoría no lo incorpora porque no se pidió.
 
 ## Log
 
@@ -342,3 +354,8 @@ fuente para la política de guards/rules y dos referencias alineadas con convenc
 Frontera de entrega: la rama acumula ~13k líneas contra `main` porque la reescritura borró el motor
 anterior entero; es una sola unidad de revisión y la forma de publicarla (un PR de reescritura o
 slices encadenados) se decide al publicar, no antes.
+
+L24. "que por cierto debe de devolver tbien la cantidad de productos que hay en total". Aclarado
+contra el contrato vigente: `total` ya existía y cuenta las coincidencias del filtro. Decisión del
+dueño: conservarlo así y sumar `catalogTotal` con el catálogo completo (S14, T9). Unificación del
+contrato de búsqueda con categoría: descartada por ahora, toca `category` y no se pidió.
