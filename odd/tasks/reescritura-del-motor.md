@@ -459,3 +459,11 @@ Pendientes menores registrados: `ensureSkusAreFree` hace una lectura por sku, `v
 toma copia antes del `await`, `ArticleData.attributes` y `article.attributes` nombran conceptos distintos,
 los comentarios de `ArticleVariant` prometen invariantes que el constructor no verifica, y el test de
 `findByVariantSku` usa un solo variante por artículo.
+
+L28. Correcciones del dueño sobre el mapa de huecos del catálogo: `Attribute` no lleva capa de
+aplicación, se administra desde las demás capas; los borrados no son del motor sino de la interfaz, que
+decide entre borrar o `isActive: false`; y la API de lectura (get por id, filtros, orden, conteos) no le
+toca al motor por ahora. Sobre simetría y modelo sí quiere trabajar, y agrega tres conceptos que faltan:
+kit de artículos, compatibilidad entre artículos y hooks de comunicación con otros motores. Quedan sin
+definir: forma del kit, forma de la compatibilidad, dirección del hook y alcance de `isActive` por
+entidad; el dueño canceló la selección de esas decisiones y las dictará cuando corresponda.
