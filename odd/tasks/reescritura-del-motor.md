@@ -466,4 +466,15 @@ decide entre borrar o `isActive: false`; y la API de lectura (get por id, filtro
 toca al motor por ahora. Sobre simetría y modelo sí quiere trabajar, y agrega tres conceptos que faltan:
 kit de artículos, compatibilidad entre artículos y hooks de comunicación con otros motores. Quedan sin
 definir: forma del kit, forma de la compatibilidad, dirección del hook y alcance de `isActive` por
-entidad; el dueño canceló la selección de esas decisiones y las dictará cuando corresponda.
+entidad. Es una lista de intenciones para más adelante, no trabajo a encarar ahora: el dueño avisará
+cuando quiera retomarla, y recién entonces se definen las formas concretas.
+
+Pendientes del catálogo que el dueño dejó anotados, sin especificar todavía:
+
+- Kit de artículos.
+- Compatibilidad entre artículos.
+- Hook de comunicación con otros motores.
+- `isActive` en lugar de borrado físico, con la interfaz decidiendo.
+- Simetría y modelo: la parte que sí quiere tocar más adelante.
+
+Queda fuera por decisión explícita: capa de aplicación de `Attribute` y API de lectura del motor.
