@@ -186,7 +186,7 @@ describe("Article", () => {
       InvalidArticleError,
     );
     expect(() => simple("p-1", "iPhone 14", valores)).toThrow(
-      "falta el valor del atributo a-color",
+      /^Artículo inválido: falta el valor del atributo a-color$/,
     );
   });
 

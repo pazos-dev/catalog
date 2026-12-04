@@ -66,7 +66,7 @@ const article = new Article({
   id: "p-iphone",
   name: "iPhone 14",
   category: celulares,
-  attributes: [marca, color],
+  attributes: [color, marca],
   // The values of the fixed attributes stay in the article.
   values: [{ attributeId: marca.id, value: "Apple" }],
   // Every variant carries its own id, name and sku, plus the variant values.
