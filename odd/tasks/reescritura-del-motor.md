@@ -150,7 +150,7 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 | T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | `3666edd..14fd21a`  |
 | T9  | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                  | `2091d5f`           |
 | T10 | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                         | `f234f25`+`16c5147` |
-| T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                         | pendiente           |
+| T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                         | `003bd78`+`ae8a3c8` |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -444,3 +444,18 @@ slice B sobre el test de vocabulario. Pendientes del slice A, informativos y no 
 llama `.trim()` sin comprobar el tipo (TypeError en vez de `ARTICLE_INVALID` desde JS), la copia de
 `values` antes del primer `await` que promete el README no existe, y `docs/issues/002` dice que
 `update` no cambia de categoría.
+
+L27. T11 entregado en `003bd78` con la suite en 209 tests y el verifier independiente en S16-S20 met. La
+review nativa (`review-289c5c6cd47aacd8`) encontró un CRITICAL determinístico real: el helper `partValues`
+le sumaba "del artículo" al mensaje de valor faltante y cambiaba un mensaje de dominio existente sin que
+ningún test lo notara. Corrección de 3 líneas amendada al mismo commit. El validador dirigido que debía
+cerrar la corrección no arranca: el provider rechaza su propio binding (`capture-binding-rejected,
+missing or stale`) en tres formas distintas, así que la authority queda en `correction_required` sin
+quemar y sin aprobar. Decisión del dueño: arreglar docs y tests primero, sin tocar la authority. `ae8a3c8`
+corrige el ejemplo del README (pasaba los atributos en orden distinto al de la categoría y explotaba),
+ancla el assert del mensaje completo y suma `articleVariantsContract` con los casos que el writer dejó
+sin pinchar, entre ellos que `type` no se puede informar. Suite en 218 tests.
+Pendientes menores registrados: `ensureSkusAreFree` hace una lectura por sku, `validVariantInputs` no
+toma copia antes del `await`, `ArticleData.attributes` y `article.attributes` nombran conceptos distintos,
+los comentarios de `ArticleVariant` prometen invariantes que el constructor no verifica, y el test de
+`findByVariantSku` usa un solo variante por artículo.
