@@ -150,7 +150,7 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 | T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | `3666edd..14fd21a`  |
 | T9  | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                  | `2091d5f`           |
 | T10 | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                         | `f234f25`+`16c5147` |
-| T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                         | `003bd78`+`ae8a3c8` |
+| T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                         | `45edcbf`+`bc20078` |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -445,16 +445,18 @@ llama `.trim()` sin comprobar el tipo (TypeError en vez de `ARTICLE_INVALID` des
 `values` antes del primer `await` que promete el README no existe, y `docs/issues/002` dice que
 `update` no cambia de categoría.
 
-L27. T11 entregado en `003bd78` con la suite en 209 tests y el verifier independiente en S16-S20 met. La
+L27. T11 entregado en `45edcbf` (era `003bd78`; el rebase de L29 reescribió los cinco commits de la
+slice) con la suite en 209 tests y el verifier independiente en S16-S20 met. La
 review nativa (`review-289c5c6cd47aacd8`) encontró un CRITICAL determinístico real: el helper `partValues`
 le sumaba "del artículo" al mensaje de valor faltante y cambiaba un mensaje de dominio existente sin que
 ningún test lo notara. Corrección de 3 líneas amendada al mismo commit. El validador dirigido que debía
 cerrar la corrección no arranca: el provider rechaza su propio binding (`capture-binding-rejected,
 missing or stale`) en tres formas distintas, así que la authority queda en `correction_required` sin
-quemar y sin aprobar. Decisión del dueño: arreglar docs y tests primero, sin tocar la authority. `ae8a3c8`
+quemar y sin aprobar. Decisión del dueño: arreglar docs y tests primero, sin tocar la authority. `bc20078` (era `ae8a3c8`)
 corrige el ejemplo del README (pasaba los atributos en orden distinto al de la categoría y explotaba),
 ancla el assert del mensaje completo y suma `articleVariantsContract` con los casos que el writer dejó
-sin pinchar, entre ellos que `type` no se puede informar. Suite en 218 tests.
+sin pinchar, entre ellos que `type` no se puede informar. Suite en 218 tests al cerrar esa unidad; 220
+al cerrar la review (L29).
 Pendientes menores registrados: `ensureSkusAreFree` hace una lectura por sku, `validVariantInputs` no
 toma copia antes del `await`, `ArticleData.attributes` y `article.attributes` nombran conceptos distintos,
 los comentarios de `ArticleVariant` prometen invariantes que el constructor no verifica, y el test de
@@ -468,6 +470,34 @@ kit de artículos, compatibilidad entre artículos y hooks de comunicación con 
 definir: forma del kit, forma de la compatibilidad, dirección del hook y alcance de `isActive` por
 entidad. Es una lista de intenciones para más adelante, no trabajo a encarar ahora: el dueño avisará
 cuando quiera retomarla, y recién entonces se definen las formas concretas.
+
+L29. La authority trabada se resolvió y la slice de T11 quedó aprobada. `review-289c5c6cd47aacd8`
+estaba en `correction_required` porque el candidato se movió después del freeze (`target_identity`
+`1f49d827` contra `authority_target_identity` `904c678e`), no porque el validador estuviera roto: su STATUS
+ya no ofrecía ningún slot de validador y pedía `recover`, la salida que el provider dictó con
+`disposition=scope_changed`. Con autorización explícita del dueño, `gentle-ai review recover` creó la
+sucesora `review-5d2c1f5f7ec1e023` sobre el mismo rango (base tree `b50b66f1`, el árbol de `198bc5f`,
+committed-only). Ojo con el selector: ese `base-ref` es un **tree**, e `inspect` rechaza un id abreviado o
+no commiteable (`base-ref-unresolvable`); hay que resolverlo a su commit. La review corrió las tres lentes
+sobre 2375 líneas y encontró un CRITICAL determinístico: `R3-001`, el mensaje de lista no-array de
+`partValues` interpolaba la parte (`los valores del artículo deben ser una lista` en vez de
+`los valores deben ser una lista`). El mensaje de valor faltante de L27 era otro; este es el de forma.
+RED con dos tests (lado artículo y lado variante), fix de una línea —el mensaje de forma no nombra la
+parte— y GREEN con 220 tests. La corrección entró amendada al commit de T11 con `--fixup` y
+`rebase --autosquash`, que reescribió los cinco commits de la slice: `003bd78`→`45edcbf`,
+`ae8a3c8`→`bc20078`, `50b1015`→`fd48cd9`, `9857e0f`→`2ad72bc`, `8aee9d0`→`6d9f043`. Plan de corrección
+de 38 líneas de diff (37 altas más una baja), dentro del budget de 200. El validador dirigido arrancó y
+aprobó en 22 s: el `capture-binding-rejected` de L27 era candidato desincronizado, no defecto del
+validador. `authority: burned` con `gentle-ai.review-acknowledged/v1`; la entrega queda bajo política
+ordinaria.
+
+Advisories de la review aprobada, trabajo futuro separado: `R1-001` el chequeo de sku único es
+check-then-act no atómico; `R2-001` `ArticleData.attributes` y `Article.attributes` nombran conceptos
+distintos; `R2-002` los comentarios de `ArticleVariant` prometen invariantes que el constructor no
+verifica; `R2-003` el guard de forma de variante no rechaza arrays; `R3-002` el camino de variantes
+conserva referencias vivas a través del `await`. `docs/issues/002` quedó cerrado: `update` ya acepta
+`categoryId` y revalida contra la categoría destino. El frente documental queda cerrado: lo que sigue es
+funcionalidad y código.
 
 Pendientes del catálogo que el dueño dejó anotados, sin especificar todavía:
 

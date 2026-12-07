@@ -1,10 +1,10 @@
 # Cambiar la categoría de un artículo
 
-**Estado:** pendiente · **Bloquea:** nada hoy · **Decisión:** del dueño
+**Estado:** resuelto · **Entregado en:** T11, commit `45edcbf` · **Decisión:** del dueño
 
 ## Contexto
 
-`ArticleCommands.update` acepta `name` y `values`. No acepta `categoryId`: cambiar la categoría de un artículo no está implementado.
+`ArticleCommands.update` acepta `name`, `values`, `variants` y `categoryId`. El cambio de categoría está implementado: se resuelve la categoría destino **por id** y `resolve` revalida cada valor descriptivo y cada eje de cada variante contra ella.
 
 No es un campo más, porque **invalida todo lo cargado**. La categoría es la que declara qué clasificaciones aplican, y de ahí dependen:
 
@@ -29,3 +29,13 @@ Si el artículo se muda a una categoría que no declara alguna de esas clasifica
 - Acepta la mudanza cuando todas las clasificaciones usadas están declaradas.
 - La categoría vieja queda sin ese artículo y la nueva lo lista.
 - Test que verifique que un rechazo no modificó ni el artículo ni las dos categorías.
+
+## Cómo quedó
+
+Resuelto en T11 (`45edcbf`) sin operación aparte: `UpdateArticleInput` acepta `categoryId?`, `update`
+resuelve la categoría destino por id y `resolve` revalida valores descriptivos y ejes de cada variante
+contra la categoría resultante. Cuando `categoryId` se omite, se conserva el actual y se revalida
+igualmente, porque la categoría pudo sumar un atributo.
+
+Queda fuera, por decisión del dueño: listar los artículos de una categoría. La API de lectura del motor
+está fuera de alcance (L28) y ese listado lo resuelve quien consuma el adaptador.
