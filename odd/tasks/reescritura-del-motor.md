@@ -174,7 +174,7 @@ hace, así que el contrato es falso y dos `create` concurrentes pueden guardar e
 | T9  | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                  | `2091d5f`           |
 | T10 | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                         | `f234f25`+`16c5147` |
 | T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                         | `45edcbf`+`bc20078` |
-| T12 | S21     | Unicidad de sku en el adaptador: error al dominio, indice `sku → id` y sin pre-chequeo en el motor                  | pendiente           |
+| T12 | S21     | Unicidad de sku en el adaptador: error al dominio, indice `sku → id` y sin pre-chequeo en el motor                  | `dc5cdc4`           |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -522,6 +522,20 @@ verifica; `R2-003` el guard de forma de variante no rechaza arrays; `R3-002` el 
 conserva referencias vivas a través del `await`. `docs/issues/002` quedó cerrado: `update` ya acepta
 `categoryId` y revalida contra la categoría destino. El frente documental queda cerrado: lo que sigue es
 funcionalidad y código.
+
+L30. T12 entregado en `dc5cdc4` (`feat(article)!`, breaking: `SkuAlreadyExistsError` deja de ser
+`ApplicationError`). El motor dejó de pre-chequear y la unicidad de sku pasó al adaptador con un índice
+`sku → id`. Un worker lo implementó contra S21; el verificador independiente que pidió assess confirmó
+los seis bullets por mutación y encontró el agujero real: **el orden** `ensureSkusAreFree` →
+`releaseSkus` no estaba pinchado por ningún test, y al invertirlo los 108 tests seguían verdes aunque
+un rechazo en `update` soltaba los skus del artículo guardado. Se cerró con tres tests de regresión en
+el adaptador (rechazo sin registro a medias, rechazo al re-guardar que conserva los skus propios,
+almacén idéntico tras el rechazo) y uno en comandos; la mutación ahora mata el test correcto. Review
+nativa `review-b6e29b8d02182b4d` aprobada sin hallazgos, authority quemada. Suite en 231 tests,
+`tsc` limpio en fuente y tests. Cambio de contrato registrado en el README: la colisión de id la
+chequea el comando, la de sku la rechaza el repositorio dentro de `save`. Queda como advisory
+preexistente, fuera de T12: dos `create` concurrentes con el mismo id explícito todavía pueden pisarse
+(`ensureIdIsFree` es check-then-act entre awaits).
 
 Pendientes del catálogo que el dueño dejó anotados, sin especificar todavía:
 
