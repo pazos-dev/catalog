@@ -8,7 +8,6 @@ import {
   AttributeNotFoundError,
   ArticleAlreadyExistsError,
   ArticleNotFoundError,
-  SkuAlreadyExistsError,
 } from "../../../../src/core/application/article/articleErrors.js";
 import ApplicationError from "../../../../src/core/application/shared/applicationError.js";
 import Attribute from "../../../../src/core/domain/attribute/attribute.js";
@@ -20,7 +19,10 @@ import type {
 } from "../../../../src/core/domain/category/categoryQuery.js";
 import type CategoryRepository from "../../../../src/core/domain/category/categoryRepository.js";
 import type Article from "../../../../src/core/domain/article/article.js";
-import { InvalidArticleError } from "../../../../src/core/domain/article/articleErrors.js";
+import {
+  InvalidArticleError,
+  SkuAlreadyExistsError,
+} from "../../../../src/core/domain/article/articleErrors.js";
 import type {
   ArticleFilter,
   ArticlePage,
@@ -120,8 +122,9 @@ const rejectionOf = async (
 /**
  * Adaptador real que cuenta las escrituras de artículos.
  *
- * Una entrada que no valida no puede llegar al puerto: el contador lo deja en
- * evidencia sin mirar los detalles del adaptador en memoria.
+ * Una entrada que no valida no puede llegar al puerto; un sku repetido sí llega,
+ * porque la unicidad la rechaza el adaptador. `saved` cuenta llamadas a `save`,
+ * incluidas las que el adaptador rechaza.
  */
 class RecordingArticleRepository implements ArticleRepository {
   private readonly _inner: InMemoryArticleRepository;
@@ -943,9 +946,59 @@ describe("ArticleCommands: sku único en el catálogo", () => {
     expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
     expect(rejection).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
     expect(rejection.message).toContain("SKU-M");
-    expect(recording.saved).toBe(savedAfterFirst);
+    // El motor ya no pre-chequea: el intento llega al adaptador, que lo rechaza.
+    expect(recording.saved).toBe(savedAfterFirst + 1);
     expect(await articles.findById("p-1")).toBe(first);
     expect(await articles.findById("p-2")).toBeNull();
+  });
+
+  it("conserva el índice del propio artículo cuando la actualización se rechaza", async () => {
+    const { articles, commands } = await scenario();
+
+    await commands.create({
+      id: "p-1",
+      name: "Remera",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ],
+    });
+    await commands.create({
+      id: "p-2",
+      name: "Buzo",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
+      ],
+    });
+
+    const rejection = await rejectionOf(() =>
+      commands.update("p-2", {
+        variants: [
+          { sku: "SKU-M", values: [{ attribute: "Talle", value: "L" }] },
+        ],
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
+    // El rechazo no puede soltar los skus que el artículo guardado todavía usa.
+    expect((await articles.findByVariantSku("SKU-L"))?.id).toBe("p-2");
+    expect(
+      await rejectionOf(() =>
+        commands.create({
+          id: "p-3",
+          name: "Campera",
+          categoryId: ROPA,
+          values: marcaDeRopa(),
+          variants: [
+            { sku: "SKU-L", values: [{ attribute: "Talle", value: "S" }] },
+          ],
+        }),
+      ),
+    ).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
   });
 
   it("no choca con los sku del propio artículo cuando se actualiza", async () => {
@@ -1002,6 +1055,89 @@ describe("ArticleCommands: sku único en el catálogo", () => {
     expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
     expect(rejection).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
     expect(await articles.findById("p-2")).toBe(stored);
+  });
+});
+
+describe("ArticleCommands: unicidad de sku en el adaptador (S21)", () => {
+  /** Un alta de la categoría con ejes, con el sku pedido. */
+  const altaConSku = (
+    id: string,
+    name: string,
+    sku: string,
+  ): CreateArticleInput => ({
+    id,
+    name,
+    categoryId: ROPA,
+    values: marcaDeRopa(),
+    variants: [{ sku, values: [{ attribute: "Talle", value: "M" }] }],
+  });
+
+  it("dos altas concurrentes del mismo sku dejan exactamente un artículo", async () => {
+    const { articles, commands } = await scenario();
+
+    const results = await Promise.allSettled([
+      commands.create(altaConSku("p-1", "Remera", "SKU-CONC")),
+      commands.create(altaConSku("p-2", "Buzo", "SKU-CONC")),
+    ]);
+    const fulfilled = results.filter(
+      (result): result is PromiseFulfilledResult<Article> =>
+        result.status === "fulfilled",
+    );
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+
+    // La que pierde la carrera la rechaza el adaptador, no el motor.
+    const rejection = rejected[0]?.reason as Error;
+
+    expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
+    expect(rejection.message).toContain("SKU-CONC");
+
+    const page = await articles.search({ offset: 0, limit: 20 });
+
+    expect(page.catalogTotal).toBe(1);
+    expect(page.items[0]).toBe(fulfilled[0]?.value);
+    expect(page.items[0]?.variants[0]?.sku).toBe("SKU-CONC");
+  });
+
+  it("un alta posterior con el sku ya usado también rechaza", async () => {
+    const { articles, commands } = await scenario();
+    const first = await commands.create(
+      altaConSku("p-1", "Remera", "SKU-TARDE"),
+    );
+
+    const rejection = await rejectionOf(() =>
+      commands.create(altaConSku("p-2", "Buzo", "SKU-TARDE")),
+    );
+
+    expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
+    expect(await articles.findById("p-1")).toBe(first);
+    expect(await articles.findById("p-2")).toBeNull();
+    expect((await articles.search({ offset: 0, limit: 20 })).catalogTotal).toBe(
+      1,
+    );
+  });
+
+  it("eliminar libera el sku para un alta posterior", async () => {
+    const { articles, commands } = await scenario();
+    const created = await commands.create(
+      altaConSku("p-1", "Remera", "SKU-REUSA"),
+    );
+
+    await commands.remove(created.id);
+
+    const again = await commands.create(altaConSku("p-2", "Buzo", "SKU-REUSA"));
+
+    expect(again.variants[0]?.sku).toBe("SKU-REUSA");
+    expect(await articles.findById("p-2")).toBe(again);
+    expect((await articles.search({ offset: 0, limit: 20 })).catalogTotal).toBe(
+      1,
+    );
   });
 });
 

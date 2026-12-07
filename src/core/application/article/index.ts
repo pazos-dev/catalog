@@ -7,8 +7,9 @@ export {
   AttributeNotFoundError,
   ArticleAlreadyExistsError,
   ArticleNotFoundError,
-  SkuAlreadyExistsError,
 } from "./articleErrors.js";
+// El error de unicidad es de dominio: lo lanza el adaptador al guardar (S21).
+export { SkuAlreadyExistsError } from "../../domain/article/articleErrors.js";
 export {
   default as ArticleQueries,
   type ArticleSearchInput,

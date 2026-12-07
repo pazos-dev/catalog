@@ -14,7 +14,6 @@ import {
   AttributeNotFoundError,
   ArticleAlreadyExistsError,
   ArticleNotFoundError,
-  SkuAlreadyExistsError,
 } from "./articleErrors.js";
 import {
   type ArticleValueInput,
@@ -97,7 +96,6 @@ export default class ArticleCommands {
     });
 
     await this.ensureIdIsFree(requestedId);
-    await this.ensureSkusAreFree(article);
 
     await this._articleRepository.save(article);
 
@@ -138,8 +136,6 @@ export default class ArticleCommands {
       variants: resolved.variants,
     });
 
-    await this.ensureSkusAreFree(article);
-
     await this._articleRepository.save(article);
 
     return article;
@@ -174,23 +170,6 @@ export default class ArticleCommands {
 
     if ((await this._articleRepository.findById(requestedId)) !== null) {
       throw new ArticleAlreadyExistsError(requestedId);
-    }
-  }
-
-  /**
-   * Corta el comando si algún sku ya lo tiene otro artículo del catálogo.
-   *
-   * El propio artículo se excluye: en la actualización sus skus siguen existiendo
-   * mientras se reemplaza el juego completo. También corre después del constructor:
-   * un artículo inválido no gasta lecturas del repositorio.
-   */
-  private async ensureSkusAreFree(article: Article): Promise<void> {
-    for (const variant of article.variants) {
-      const owner = await this._articleRepository.findByVariantSku(variant.sku);
-
-      if (owner !== null && owner.id !== article.id) {
-        throw new SkuAlreadyExistsError(variant.sku);
-      }
     }
   }
 

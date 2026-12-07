@@ -13,11 +13,20 @@ export default interface ArticleRepository {
   /**
    * El artículo que lleva ese sku en alguna de sus variantes, o `null`.
    *
-   * El sku es único en todo el catálogo: la aplicación lo consulta antes de
-   * guardar y un adaptador real lo refuerza con un índice único.
+   * El sku es único en todo el catálogo: el adaptador lo refuerza con un índice
+   * único en `save` (S21).
    */
   findByVariantSku(sku: string): Promise<Article | null>;
 
+  /**
+   * Guarda el artículo: lo crea o reemplaza el que tiene ese id.
+   *
+   * Puede rechazar con `SkuAlreadyExistsError` (`SKU_ALREADY_EXISTS`) cuando un
+   * sku de sus variantes ya pertenece a **otro** artículo; los skus del propio
+   * artículo no cuentan, porque en la actualización se reemplaza el juego
+   * completo y siguen existiendo mientras se guarda. Rechaza antes de escribir:
+   * un sku repetido no deja el artículo guardado ni pierde el que ya lo tenía.
+   */
   save(article: Article): Promise<void>;
 
   /** El motor deja de encontrarlo; borrar o marcar la fila es del repositorio. */

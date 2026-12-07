@@ -37,8 +37,9 @@ is not part of the engine; it is injected through ports, one per aggregate.
   of its own; the commercial code lives in each variant, also in the single
   variant of a simple article.
 - A variant `sku` cannot be empty and cannot repeat inside the same article. Being
-  unique across the whole catalog is an application rule, checked through
-  `ArticleRepository.findByVariantSku`.
+  unique across the whole catalog is the repository's guarantee: the adapter
+  rejects the save with `SkuAlreadyExistsError` when the sku already belongs to
+  another article.
 
 All three are immutable once built: every field is read through a getter and none
 has a setter, so an instance already stored in a repository cannot be modified from
@@ -94,8 +95,12 @@ A port per aggregate. Every port ships an in-memory implementation under
 - `AttributeRepository` — `findById`, `findAll`, `save`, `remove`.
 - `CategoryRepository` — `findById`, `save`, `remove`, `search`.
 - `ArticleRepository` — `findById`, `findByVariantSku`, `save`, `remove`, `search`.
-  `findByVariantSku` answers which article owns a variant sku, so the application
-  can reject a duplicate; a real adapter also enforces it with a unique index.
+  `save` rejects with `SkuAlreadyExistsError` when a variant sku already belongs to
+  another article, before writing anything; the skus of the article itself do not
+  count, because an update replaces the whole set while they still exist. The
+  in-memory adapter keeps a `sku → id` index, refreshes it on every save and
+  releases it on remove; a real adapter enforces it with a unique index.
+  `findByVariantSku` answers which article owns a variant sku.
 
 A port returns promises: a real adapter (SQL, file, HTTP) does not answer on the
 spot, so every method is `await`ed.
@@ -181,9 +186,11 @@ the caller's job — the engine never invents combinations — so an article who
 category has variant attributes fails with `ARTICLE_INVALID` unless the variants
 arrive. Creating an id that already exists throws `ARTICLE_ALREADY_EXISTS`, a sku
 another article already owns throws `SKU_ALREADY_EXISTS`, and neither overwrites
-anything: both collisions are checked after the article was built and validated,
-and the article being updated is excluded from the sku check because its own skus
-still exist while the set is replaced.
+anything. The id collision is checked by the command after the article was built
+and validated; the sku collision is refused by the repository inside `save`, which
+is the only place where a catalog-wide index exists. The article being updated is
+excluded from the sku check because its own skus still exist while the set is
+replaced.
 
 ```ts
 import { Attribute, Category, ArticleCommands } from "catalog";
@@ -318,7 +325,7 @@ stable `code`, and the message says what is wrong in Spanish.
 | `ArticleNotFoundError`       | `ARTICLE_NOT_FOUND`       | application |
 | `ArticleAlreadyExistsError`  | `ARTICLE_ALREADY_EXISTS`  | application |
 | `AttributeNotFoundError`     | `ATTRIBUTE_NOT_FOUND`     | application |
-| `SkuAlreadyExistsError`      | `SKU_ALREADY_EXISTS`      | application |
+| `SkuAlreadyExistsError`      | `SKU_ALREADY_EXISTS`      | domain      |
 | `InvalidPageError`           | `PAGE_INVALID`            | application |
 
 ```ts

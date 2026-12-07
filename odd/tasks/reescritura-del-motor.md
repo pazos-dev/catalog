@@ -135,6 +135,29 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 - Devuelve entidades `Category`, sin DTO ni mapper: la lectura no cambia la forma del dato.
 - Los atributos no se tocan: la consulta no los resuelve ni los crea.
 
+S21. **La unicidad de sku la garantiza el adaptador (R1-001).** Decisión del dueño: opción A. El motor
+no puede garantizar unicidad cruzada entre artículos sin estado compartido, y el puerto ya promete por
+escrito que "un adaptador real lo refuerza con un índice único". Hoy el adaptador en memoria no lo
+hace, así que el contrato es falso y dos `create` concurrentes pueden guardar el mismo sku. Contrato:
+
+- El error de unicidad es de **dominio**: `SkuAlreadyExistsError` (`SKU_ALREADY_EXISTS`) pasa a
+  `src/core/domain/article/articleErrors.ts`, para que un adaptador pueda lanzarlo sin importar la capa
+  de aplicación. `src/core/application/article/index.ts` lo reexporta: el `code` y la superficie
+  pública no cambian.
+- `ArticleRepository.save` documenta que puede rechazar con ese error cuando un sku ya pertenece a
+  **otro** artículo. Los skus del propio artículo no cuentan: en `update` se reemplaza el juego
+  completo y siguen existiendo mientras se guarda.
+- `InMemoryArticleRepository` mantiene un índice `sku → id de artículo`, lo refresca en `save`
+  liberando los skus que el artículo dejó de usar, y lo libera en `remove`.
+- `ArticleCommands` deja de pre-chequear: `ensureSkusAreFree` se elimina junto con su lectura por sku.
+  Un sku repetido lo rechaza el adaptador en `save`, antes de escribir. Un sku repetido **dentro del
+  mismo artículo** sigue siendo `ARTICLE_INVALID` por `ArticleGuard.distinctSkus`: esa regla no se
+  muda.
+- Tests: dos altas concurrentes del mismo sku (promesas en vuelo simultáneas) dejan exactamente un
+  artículo guardado, la otra rechaza con `SKU_ALREADY_EXISTS`, y un alta posterior con ese mismo sku
+  también rechaza. `update` que reusa sus propios skus no falla. `remove` libera el sku para un alta
+  posterior.
+
 ## Tasks
 
 | ID  | Specs   | Qué entrega                                                                                                         | Commit              |
@@ -151,6 +174,7 @@ paginación": "falta el consultarla pero eso es para query". Contrato:
 | T9  | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                  | `2091d5f`           |
 | T10 | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                         | `f234f25`+`16c5147` |
 | T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                         | `45edcbf`+`bc20078` |
+| T12 | S21     | Unicidad de sku en el adaptador: error al dominio, indice `sku → id` y sin pre-chequeo en el motor                  | pendiente           |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
