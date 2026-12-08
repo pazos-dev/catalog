@@ -11,9 +11,14 @@ import { CategoryNotFoundError } from "../category/categoryErrors.js";
 import { newId } from "../shared/newId.js";
 import { normalizeName } from "../shared/normalizeName.js";
 import {
+  ArticleAlreadyExistsError,
   AttributeNotFoundError,
   ArticleNotFoundError,
 } from "./articleErrors.js";
+import {
+  copyInformedInput,
+  representsSameRequest,
+} from "./articleIdempotency.js";
 import {
   type ArticleValueInput,
   type ArticleVariantInput,
@@ -63,6 +68,10 @@ interface AttributeIndex {
  * desconocido es `ATTRIBUTE_NOT_FOUND`. Validar es del dominio y ocurre una sola
  * vez, en el constructor de `Article`: los casos de uso no repiten esas reglas y
  * escriben recién cuando el artículo validó.
+ *
+ * El alta con id explícito es idempotente por contenido: un reintento idéntico
+ * devuelve el artículo guardado sin escribir, y solo un contenido distinto es
+ * `ARTICLE_ALREADY_EXISTS` (S23).
  */
 export default class ArticleCommands {
   private readonly _articleRepository: ArticleRepository;
@@ -82,8 +91,18 @@ export default class ArticleCommands {
   async create(input: CreateArticleInput): Promise<Article> {
     const { id: requestedId, name, categoryId, values, variants } = input;
     const id = requestedId === undefined ? newId() : requestedId;
+    // La entrada informada se copia antes de la primera espera: `resolve` y el
+    // predicado de idempotencia corren después de dos `await` y no pueden leer
+    // los objetos del llamador, que sigue vivo y puede mutarlos (S23).
+    const informed = copyInformedInput({ values, variants });
     const category = await this.categoryOf(categoryId);
-    const resolved = await this.resolve(category, name, values, variants, null);
+    const resolved = await this.resolve(
+      category,
+      name,
+      informed.values,
+      informed.variants,
+      null,
+    );
 
     const article = new Article({
       id,
@@ -94,11 +113,30 @@ export default class ArticleCommands {
       variants: resolved.variants,
     });
 
-    // El id repetido lo rechaza el adaptador, no el motor: `insert` chequea y
-    // escribe en el mismo tick (S22).
-    await this._articleRepository.insert(article);
+    // Sin id no hay reintento que reconocer: cada llamada es un artículo nuevo.
+    const stored =
+      requestedId === undefined
+        ? null
+        : await this._articleRepository.findById(requestedId);
 
-    return article;
+    if (stored === null) {
+      // Un id tomado por un alta simultánea lo rechaza el adaptador, que chequea
+      // y escribe en el mismo tick (S22).
+      await this._articleRepository.insert(article);
+
+      return article;
+    }
+
+    // Reintento del mismo alta: lo guardado manda y no se escribe nada (S23).
+    // La lectura y la escritura quedan en llamadas distintas a propósito: la
+    // garantía dura la sigue dando `insert`, y la idempotencia cubre reintentos,
+    // no arribos simultáneos.
+    if (representsSameRequest(stored, article, informed.variants ?? [])) {
+      return stored;
+    }
+
+    // El id está tomado y el contenido difiere: el alta es un conflicto real.
+    throw new ArticleAlreadyExistsError(article.id);
   }
 
   async update(id: string, input: UpdateArticleInput): Promise<Article> {

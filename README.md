@@ -199,6 +199,30 @@ stored article before writing, because it needs it to keep the omitted fields, a
 the adapter demands it again. The article being updated is excluded from the sku
 check because its own skus still exist while the set is replaced.
 
+Creating with an explicit id is **idempotent by content**: a retry of the same
+request returns the stored article and writes nothing, while the same id with a
+different content keeps failing with `ARTICLE_ALREADY_EXISTS`. "Same request"
+compares what the caller informed — name, category, the article values and every
+variant's values, per attribute and as a multiset, on the article already resolved
+— and never what the engine generated: a variant id or sku counts only when the
+input carried one, because the engine generates a new one on every call, so
+comparing them would turn every retry into a conflict. Those fields are also not
+judged as loose sets: each informed variant is paired, by its resolved values,
+with the stored variant that carries them, and the informed id, sku and name are
+demanded on that same stored variant, so crossing them between two variants of the
+article is still a conflict. One stored variant satisfies at most one informed
+variant, and the ones carrying more identity pick first. The predicate lives in
+`articleIdempotency.ts`, next to the command, because judging a retry needs the
+caller's input as well as the stored and the freshly built article; the command
+copies what the caller informed — the article values and every variant's values,
+not just the variant identity — before its first `await`, so a caller mutating its
+own input while the command waits cannot turn a real conflict into a retry.
+Declared limit:
+two **simultaneous** identical creates are not idempotent
+between them — one wins and the other gets `ARTICLE_ALREADY_EXISTS`; idempotency
+covers retries, and `insert` still gives the hard guarantee. Without an id nothing
+is a retry: every call is a new article.
+
 ```ts
 import { Attribute, Category, ArticleCommands } from "catalog";
 import {
@@ -225,6 +249,15 @@ await articles.create({
   name: "iPhone 14",
   categoryId: "cat-cel",
   values: [{ attribute: " marca ", value: "Apple" }],
+});
+
+// the same create again is a retry of the same request: it returns the stored
+// article and writes nothing, even with the values in another order
+await articles.create({
+  id: "p-1",
+  name: "iPhone 14",
+  categoryId: "cat-cel",
+  values: [{ attribute: "Marca", value: "Apple" }],
 });
 
 // the name changes; values and category are kept

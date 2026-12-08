@@ -209,6 +209,123 @@ class RacingArticleRepository implements ArticleRepository {
 }
 
 /**
+ * Adaptador real que retiene la respuesta de la lectura de artículos.
+ *
+ * Abre la ventana exacta de S23: cuando el motor ya armó el artículo y espera la
+ * lectura, el llamador todavía tiene su entrada viva y puede mutarla.
+ */
+class GatedArticleRepository implements ArticleRepository {
+  private readonly _inner: InMemoryArticleRepository;
+  private readonly _reading: Promise<void>;
+  private _asked: () => void = () => {};
+  private _release: () => void = () => {};
+
+  constructor(inner: InMemoryArticleRepository) {
+    this._inner = inner;
+    this._reading = new Promise((resolve) => {
+      this._asked = resolve;
+    });
+  }
+
+  /** Resuelve cuando el caso de uso ya pidió la lectura y quedó esperándola. */
+  get reading(): Promise<void> {
+    return this._reading;
+  }
+
+  /** Libera la lectura retenida. */
+  release(): void {
+    this._release();
+  }
+
+  async findById(id: string): Promise<Article | null> {
+    const found = await this._inner.findById(id);
+    const gate = new Promise<void>((resolve) => {
+      this._release = resolve;
+    });
+
+    this._asked();
+    await gate;
+
+    return found;
+  }
+
+  async insert(article: Article): Promise<void> {
+    await this._inner.insert(article);
+  }
+
+  async update(article: Article): Promise<void> {
+    await this._inner.update(article);
+  }
+
+  async remove(id: string): Promise<void> {
+    await this._inner.remove(id);
+  }
+
+  async findByVariantSku(sku: string): Promise<Article | null> {
+    return this._inner.findByVariantSku(sku);
+  }
+
+  async search(filter: ArticleFilter): Promise<ArticlePage> {
+    return this._inner.search(filter);
+  }
+}
+
+/**
+ * Adaptador real que retiene la respuesta de la lectura de categorías.
+ *
+ * Abre la ventana del primer `await` del alta: cuando el motor ya copió su
+ * entrada y espera la categoría, el llamador todavía tiene su entrada viva y
+ * puede mutarla antes de que el motor resuelva los valores.
+ */
+class GatedCategoryRepository implements CategoryRepository {
+  private readonly _inner: InMemoryCategoryRepository;
+  private readonly _reading: Promise<void>;
+  private _asked: () => void = () => {};
+  private _release: () => void = () => {};
+
+  constructor(inner: InMemoryCategoryRepository) {
+    this._inner = inner;
+    this._reading = new Promise((resolve) => {
+      this._asked = resolve;
+    });
+  }
+
+  /** Resuelve cuando el caso de uso ya pidió la lectura y quedó esperándola. */
+  get reading(): Promise<void> {
+    return this._reading;
+  }
+
+  /** Libera la lectura retenida. */
+  release(): void {
+    this._release();
+  }
+
+  async findById(id: string): Promise<Category | null> {
+    const found = await this._inner.findById(id);
+    const gate = new Promise<void>((resolve) => {
+      this._release = resolve;
+    });
+
+    this._asked();
+    await gate;
+
+    return found;
+  }
+
+  async save(category: Category): Promise<void> {
+    await this._inner.save(category);
+  }
+
+  async remove(id: string): Promise<void> {
+    await this._inner.remove(id);
+  }
+
+  async search(filter: CategoryFilter): Promise<CategoryPage> {
+    return this._inner.search(filter);
+  }
+}
+
+/**
  * Cuenta las lecturas del puerto de atributos y delega en el adaptador real.
  *
  * La optimización es parte del contrato: una sola lectura por comando.
@@ -1507,6 +1624,50 @@ describe("ArticleCommands: variantes del artículo", () => {
     expect(await articles.findById("p-1")).toBeNull();
   });
 
+  it("conserva las listas y los valores nulos hasta que el guard los rechaza", async () => {
+    const { articles, recording, commands } = await scenario();
+
+    const listaDeValoresNula = await rejectionOf(() =>
+      commands.create({
+        id: "p-1",
+        name: "Genérico",
+        categoryId: "cat-vacia",
+        values: null as unknown as readonly [],
+      }),
+    );
+    const listaDeVariantesNula = await rejectionOf(() =>
+      commands.create({
+        id: "p-1",
+        name: "Remera",
+        categoryId: ROPA,
+        values: marcaDeRopa(),
+        variants: null as unknown as readonly [],
+      }),
+    );
+    const valoresDeVarianteNulos = await rejectionOf(() =>
+      commands.create({
+        id: "p-1",
+        name: "Remera",
+        categoryId: ROPA,
+        values: marcaDeRopa(),
+        variants: [{ values: null as unknown as readonly [] }],
+      }),
+    );
+
+    for (const rejection of [
+      listaDeValoresNula,
+      listaDeVariantesNula,
+      valoresDeVarianteNulos,
+    ]) {
+      expect(rejection).toBeInstanceOf(InvalidArticleError);
+      expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
+    }
+
+    // Ninguna forma inválida llega al puerto ni deja un artículo escrito.
+    expect(recording.saved).toBe(0);
+    expect(await articles.findById("p-1")).toBeNull();
+  });
+
   it("rechaza un sku en blanco dentro de una variante", async () => {
     const { articles, recording, commands } = await scenario();
 
@@ -1526,5 +1687,497 @@ describe("ArticleCommands: variantes del artículo", () => {
     );
     expect(recording.saved).toBe(0);
     expect(await articles.findById("p-1")).toBeNull();
+  });
+});
+
+describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
+  /** Un alta de la categoría sin ejes: el contenido es lo único que cambia. */
+  const alta = (
+    extra: Partial<CreateArticleInput> = {},
+  ): CreateArticleInput => ({
+    id: "p-1",
+    name: "iPhone 14",
+    categoryId: CELULARES,
+    values: valores(),
+    ...extra,
+  });
+
+  /** Las variantes de `Ropa` sin sku: el motor genera uno en cada alta. */
+  const variantesSinSku = () => [
+    { values: [{ attribute: "Talle", value: "M" }] },
+    { values: [{ attribute: "Talle", value: "L" }] },
+  ];
+
+  /** Un alta de `Ropa` con las variantes pedidas. */
+  const altaConVariantes = (
+    variants: NonNullable<CreateArticleInput["variants"]>,
+  ): CreateArticleInput => ({
+    id: "p-1",
+    name: "Remera",
+    categoryId: ROPA,
+    values: marcaDeRopa(),
+    variants,
+  });
+
+  it("devuelve el guardado en un reintento idéntico sin escribir de nuevo", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await commands.create(alta());
+    const writesAfterFirst = recording.saved;
+    const pageAfterFirst = await articles.search({ offset: 0, limit: 20 });
+
+    // El mismo contenido con los valores al revés: la request es un multiconjunto.
+    const retry = await commands.create(alta({ values: valores().reverse() }));
+
+    expect(writesAfterFirst).toBe(1);
+    // El reintento no llega a `insert`: la idempotencia se resuelve en el motor.
+    expect(recording.saved).toBe(writesAfterFirst);
+    expect(retry.name).toBe("iPhone 14");
+    expect(await articles.findById("p-1")).toBe(stored);
+    const pageAfterRetry = await articles.search({ offset: 0, limit: 20 });
+
+    expect(pageAfterRetry.catalogTotal).toBe(1);
+    expect(pageAfterRetry.items).toEqual(pageAfterFirst.items);
+  });
+
+  it("devuelve la instancia guardada en vez de armar un artículo nuevo", async () => {
+    const { articles, commands } = await scenario();
+    const stored = await commands.create(alta());
+
+    const retry = await commands.create(alta());
+
+    expect(retry).toBe(stored);
+    // Ni el id ni el sku generados se renuevan: son los del artículo guardado.
+    expect(retry.variants[0]!.id).toBe(stored.variants[0]!.id);
+    expect(retry.variants[0]!.sku).toBe(stored.variants[0]!.sku);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("rechaza el mismo id cuando cambia el nombre informado de una variante", async () => {
+    const { commands } = await scenario();
+
+    await commands.create(
+      altaConVariantes([
+        { name: "Remera M", values: [{ attribute: "Talle", value: "M" }] },
+      ]),
+    );
+
+    // El nombre de la variante lo informó el llamador: cambiarlo cambia la request.
+    const rejection = await rejectionOf(() =>
+      commands.create(
+        altaConVariantes([
+          { name: "Remera L", values: [{ attribute: "Talle", value: "M" }] },
+        ]),
+      ),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+  });
+
+  it("rechaza cuando dos variantes informadas reclaman la misma guardada", async () => {
+    const { commands } = await scenario();
+
+    await commands.create(
+      altaConVariantes([
+        { id: "v-1", values: [{ attribute: "Talle", value: "M" }] },
+        { id: "v-2", values: [{ attribute: "Talle", value: "M" }] },
+      ]),
+    );
+
+    // Una guardada satisface a una sola informada: la segunda no tiene con qué.
+    const rejection = await rejectionOf(() =>
+      commands.create(
+        altaConVariantes([
+          { id: "v-1", values: [{ attribute: "Talle", value: "M" }] },
+          { id: "v-1", values: [{ attribute: "Talle", value: "M" }] },
+        ]),
+      ),
+    );
+
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+  });
+
+  it("sigue siendo idempotente cuando el nombre de la variante no cambia", async () => {
+    const { recording, commands } = await scenario();
+    const stored = await commands.create(
+      altaConVariantes([
+        { name: "Remera M", values: [{ attribute: "Talle", value: "M" }] },
+      ]),
+    );
+    const writesAfterFirst = recording.saved;
+
+    const retry = await commands.create(
+      altaConVariantes([
+        { name: "Remera M", values: [{ attribute: "Talle", value: "M" }] },
+      ]),
+    );
+
+    expect(retry).toBe(stored);
+    expect(recording.saved).toBe(writesAfterFirst);
+  });
+
+  it("sigue rechazando el mismo id con otro nombre", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await commands.create(alta());
+
+    const rejection = await rejectionOf(() =>
+      commands.create(alta({ name: "iPhone 15" })),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(rejection.message).toContain("p-1");
+    // Un contenido distinto no se escribe: el artículo guardado queda intacto.
+    expect(recording.saved).toBe(1);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("sigue rechazando el mismo id con otro valor de atributo", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await commands.create(alta());
+
+    const rejection = await rejectionOf(() =>
+      commands.create(
+        alta({
+          values: [
+            { attribute: "Marca", value: "Samsung" },
+            { attribute: "Color", value: "Negro" },
+          ],
+        }),
+      ),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(recording.saved).toBe(1);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("es idempotente con las mismas variantes sin sku informado", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await commands.create(altaConVariantes(variantesSinSku()));
+    const writesAfterFirst = recording.saved;
+
+    // Las variantes al revés y sin sku: los skus generados no se comparan.
+    const retry = await commands.create(
+      altaConVariantes([...variantesSinSku()].reverse()),
+    );
+
+    expect(retry).toBe(stored);
+    expect(recording.saved).toBe(writesAfterFirst);
+    expect(retry.variants.map((variant) => variant.sku)).toEqual(
+      stored.variants.map((variant) => variant.sku),
+    );
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("sigue rechazando el mismo id con skus informados distintos", async () => {
+    const { articles, commands } = await scenario();
+    const stored = await commands.create(
+      altaConVariantes([
+        {
+          sku: "SKU-M",
+          values: [{ attribute: "Talle", value: "M" }],
+        },
+      ]),
+    );
+
+    const rejection = await rejectionOf(() =>
+      commands.create(
+        altaConVariantes([
+          {
+            sku: "SKU-M2",
+            values: [{ attribute: "Talle", value: "M" }],
+          },
+        ]),
+      ),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("no aplica sin id: dos altas idénticas guardan dos artículos", async () => {
+    const { articles, commands } = await scenario();
+    const input: CreateArticleInput = {
+      name: "iPhone 14",
+      categoryId: CELULARES,
+      values: valores(),
+    };
+
+    const first = await commands.create(input);
+    const second = await commands.create(input);
+
+    expect(second).not.toBe(first);
+    expect(second.id).not.toBe(first.id);
+    expect((await articles.search({ offset: 0, limit: 20 })).catalogTotal).toBe(
+      2,
+    );
+  });
+
+  it("devuelve el guardado en un reintento idéntico con el sku de la variante informado", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await commands.create(
+      altaConVariantes([
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ]),
+    );
+    const writesAfterFirst = recording.saved;
+
+    // El sku informado coincide con el guardado: la request es la misma.
+    const retry = await commands.create(
+      altaConVariantes([
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ]),
+    );
+
+    expect(retry).toBe(stored);
+    expect(recording.saved).toBe(writesAfterFirst);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("rechaza el reintento que cruza los skus informados entre variantes", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await commands.create(
+      altaConVariantes([
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+        { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
+      ]),
+    );
+    const writesAfterFirst = recording.saved;
+
+    // Los mismos valores y los mismos skus, pero cada sku en la otra variante.
+    const rejection = await rejectionOf(() =>
+      commands.create(
+        altaConVariantes([
+          { sku: "SKU-L", values: [{ attribute: "Talle", value: "M" }] },
+          { sku: "SKU-M", values: [{ attribute: "Talle", value: "L" }] },
+        ]),
+      ),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(recording.saved).toBe(writesAfterFirst);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("rechaza el reintento que cruza los nombres informados entre variantes", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await commands.create(
+      altaConVariantes([
+        { name: "Remera M", values: [{ attribute: "Talle", value: "M" }] },
+        { name: "Remera L", values: [{ attribute: "Talle", value: "L" }] },
+      ]),
+    );
+    const writesAfterFirst = recording.saved;
+
+    const rejection = await rejectionOf(() =>
+      commands.create(
+        altaConVariantes([
+          { name: "Remera L", values: [{ attribute: "Talle", value: "M" }] },
+          { name: "Remera M", values: [{ attribute: "Talle", value: "L" }] },
+        ]),
+      ),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(recording.saved).toBe(writesAfterFirst);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("rechaza el reintento que cruza los ids informados entre variantes", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await commands.create(
+      altaConVariantes([
+        { id: "v-m", values: [{ attribute: "Talle", value: "M" }] },
+        { id: "v-l", values: [{ attribute: "Talle", value: "L" }] },
+      ]),
+    );
+    const writesAfterFirst = recording.saved;
+
+    const rejection = await rejectionOf(() =>
+      commands.create(
+        altaConVariantes([
+          { id: "v-l", values: [{ attribute: "Talle", value: "M" }] },
+          { id: "v-m", values: [{ attribute: "Talle", value: "L" }] },
+        ]),
+      ),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(recording.saved).toBe(writesAfterFirst);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("rechaza el reintento con una sola variante cuando el guardado tiene dos del mismo valor", async () => {
+    const { articles, recording, commands } = await scenario();
+    // Dos variantes con el mismo juego de valores: solo las distingue el sku.
+    const stored = await commands.create(
+      altaConVariantes([
+        { sku: "SKU-1", values: [{ attribute: "Talle", value: "M" }] },
+        { sku: "SKU-2", values: [{ attribute: "Talle", value: "M" }] },
+      ]),
+    );
+    const writesAfterFirst = recording.saved;
+
+    const rejection = await rejectionOf(() =>
+      commands.create(
+        altaConVariantes([
+          { sku: "SKU-1", values: [{ attribute: "Talle", value: "M" }] },
+        ]),
+      ),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(recording.saved).toBe(writesAfterFirst);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("rechaza el mismo contenido en otra categoría", async () => {
+    const { articles, recording, commands } = await scenario();
+    // `Celulares` y `Tablets` declaran los mismos atributos: lo resuelto es igual
+    // y lo único que cambia es la categoría informada.
+    const stored = await commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: CELULARES,
+      values: valores(),
+    });
+    const writesAfterFirst = recording.saved;
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "p-1",
+        name: "iPhone 14",
+        categoryId: "cat-tablets",
+        values: valores(),
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(recording.saved).toBe(writesAfterFirst);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("no lee la variante del llamador después de esperar al repositorio", async () => {
+    const { articles, categories, attributes } = await scenario();
+    const plain = new ArticleCommands(articles, categories, attributes);
+    const stored = await plain.create(
+      altaConVariantes([
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ]),
+    );
+    const gated = new GatedArticleRepository(articles);
+    const commands = new ArticleCommands(gated, categories, attributes);
+    const informada = {
+      sku: "OTRO",
+      values: [{ attribute: "Talle", value: "M" }],
+    };
+    const pending = commands.create(altaConVariantes([informada]));
+
+    await gated.reading;
+    // El llamador muta su variante mientras el caso de uso espera la lectura.
+    informada.sku = "SKU-M";
+    gated.release();
+
+    const rejection = await rejectionOf(() => pending);
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("no lee los valores del llamador después de esperar a la categoría", async () => {
+    const { articles, categories, attributes } = await scenario();
+    const plain = new ArticleCommands(articles, categories, attributes);
+    const stored = await plain.create(alta());
+    const gated = new GatedCategoryRepository(categories);
+    const commands = new ArticleCommands(articles, gated, attributes);
+    const informados = [
+      { attribute: "Marca", value: "Samsung" },
+      { attribute: "Color", value: "Negro" },
+    ];
+    const pending = commands.create(alta({ values: informados }));
+
+    await gated.reading;
+    // El llamador muta su valor mientras el caso de uso espera la categoría:
+    // la request mutada parece idéntica a la guardada.
+    informados[0]!.value = "Apple";
+    gated.release();
+
+    const rejection = await rejectionOf(() => pending);
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("no lee los valores de la variante del llamador después de esperar a la categoría", async () => {
+    const { articles, categories, attributes } = await scenario();
+    const plain = new ArticleCommands(articles, categories, attributes);
+    const stored = await plain.create(
+      altaConVariantes([
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ]),
+    );
+    const gated = new GatedCategoryRepository(categories);
+    const commands = new ArticleCommands(articles, gated, attributes);
+    const informada = {
+      sku: "SKU-M",
+      values: [{ attribute: "Talle", value: "L" }],
+    };
+    const pending = commands.create(altaConVariantes([informada]));
+
+    await gated.reading;
+    // El llamador muta su variante mientras el caso de uso espera la categoría.
+    informada.values[0]!.value = "M";
+    gated.release();
+
+    const rejection = await rejectionOf(() => pending);
+
+    expect(rejection).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("dos altas simultáneas e idénticas dejan un artículo y un rechazo", async () => {
+    const { articles, categories, attributes } = await scenario();
+    const commands = new ArticleCommands(
+      new RacingArticleRepository(articles),
+      categories,
+      attributes,
+    );
+    const input = altaConVariantes(variantesSinSku());
+
+    const results = await Promise.allSettled([
+      commands.create(input),
+      commands.create(input),
+    ]);
+    const fulfilled = results.filter(
+      (result): result is PromiseFulfilledResult<Article> =>
+        result.status === "fulfilled",
+    );
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    // Límite declarado de S23: la idempotencia cubre reintentos, no arribos
+    // simultáneos; la garantía dura la sigue dando `insert`.
+    expect(rejected[0]?.reason).toBeInstanceOf(ArticleAlreadyExistsError);
+    expect(rejected[0]?.reason).toMatchObject({
+      code: "ARTICLE_ALREADY_EXISTS",
+    });
+    const page = await articles.search({ offset: 0, limit: 20 });
+
+    expect(page.catalogTotal).toBe(1);
+    expect(page.items[0]).toBe(fulfilled[0]?.value);
   });
 });
