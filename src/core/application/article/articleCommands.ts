@@ -12,7 +12,6 @@ import { newId } from "../shared/newId.js";
 import { normalizeName } from "../shared/normalizeName.js";
 import {
   AttributeNotFoundError,
-  ArticleAlreadyExistsError,
   ArticleNotFoundError,
 } from "./articleErrors.js";
 import {
@@ -95,9 +94,9 @@ export default class ArticleCommands {
       variants: resolved.variants,
     });
 
-    await this.ensureIdIsFree(requestedId);
-
-    await this._articleRepository.save(article);
+    // El id repetido lo rechaza el adaptador, no el motor: `insert` chequea y
+    // escribe en el mismo tick (S22).
+    await this._articleRepository.insert(article);
 
     return article;
   }
@@ -136,7 +135,9 @@ export default class ArticleCommands {
       variants: resolved.variants,
     });
 
-    await this._articleRepository.save(article);
+    // El artículo existe porque `existing` lo encontró; el adaptador lo exige de
+    // nuevo en el mismo tick, así que un borrado en el medio rechaza (S22).
+    await this._articleRepository.update(article);
 
     return article;
   }
@@ -155,22 +156,6 @@ export default class ArticleCommands {
     }
 
     return article;
-  }
-
-  /**
-   * Corta el alta si el id lo pidió el llamador y ya está usado.
-   *
-   * Corre después del constructor para que una entrada inválida falle con el
-   * error del dominio sin consultar el repositorio.
-   */
-  private async ensureIdIsFree(requestedId: string | undefined): Promise<void> {
-    if (requestedId === undefined) {
-      return;
-    }
-
-    if ((await this._articleRepository.findById(requestedId)) !== null) {
-      throw new ArticleAlreadyExistsError(requestedId);
-    }
   }
 
   /**

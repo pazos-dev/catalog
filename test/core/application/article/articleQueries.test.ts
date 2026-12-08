@@ -44,7 +44,7 @@ const scenario = async (seeds: readonly Seed[]): Promise<Scenario> => {
   );
 
   for (const article of articles) {
-    await repository.save(article);
+    await repository.insert(article);
   }
 
   return { repository, queries: new ArticleQueries(repository), articles };

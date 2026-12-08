@@ -1,3 +1,10 @@
+// Decisión del dueño (B, S22): el adaptador importa los dos errores de id de la capa
+// de aplicación para poder lanzarlos. Se acepta esta dependencia antes que mover las
+// clases y romper la jerarquía pública por segunda vez.
+import {
+  ArticleAlreadyExistsError,
+  ArticleNotFoundError,
+} from "../core/application/article/articleErrors.js";
 import type Article from "../core/domain/article/article.js";
 import { SkuAlreadyExistsError } from "../core/domain/article/articleErrors.js";
 import type {
@@ -46,8 +53,37 @@ export default class InMemoryArticleRepository implements ArticleRepository {
     return this.stored.get(articleId) ?? null;
   }
 
-  async save(article: Article): Promise<void> {
-    // Primero se comprueba: un rechazo no puede dejar el índice a medio tocar.
+  async insert(article: Article): Promise<void> {
+    // El chequeo y la escritura corren en el mismo tick: sin `await` en el medio,
+    // dos altas concurrentes del mismo id no pueden pasar las dos (S22).
+    if (this.stored.has(article.id)) {
+      throw new ArticleAlreadyExistsError(article.id);
+    }
+
+    this.write(article);
+  }
+
+  async update(article: Article): Promise<void> {
+    if (!this.stored.has(article.id)) {
+      throw new ArticleNotFoundError(article.id);
+    }
+
+    this.write(article);
+  }
+
+  async remove(id: string): Promise<void> {
+    this.releaseSkus(id);
+    this.stored.delete(id);
+  }
+
+  /**
+   * Chequea el sku y escribe, todo en el mismo tick.
+   *
+   * La existencia del id la miró la operación que lo llama, así que acá solo
+   * falta el índice de sku: primero se comprueba, porque un rechazo no puede
+   * dejar el índice a medio tocar.
+   */
+  private write(article: Article): void {
     this.ensureSkusAreFree(article);
 
     // El artículo pudo dejar de usar skus: se liberan antes de reclamar los nuevos.
@@ -58,11 +94,6 @@ export default class InMemoryArticleRepository implements ArticleRepository {
     }
 
     this.stored.set(article.id, article);
-  }
-
-  async remove(id: string): Promise<void> {
-    this.releaseSkus(id);
-    this.stored.delete(id);
   }
 
   /** El sku es único en todo el catálogo: el de otro artículo es un rechazo. */

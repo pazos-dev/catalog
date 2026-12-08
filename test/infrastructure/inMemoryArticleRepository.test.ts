@@ -49,7 +49,7 @@ const repositoryWith = async (
   const repository = new InMemoryArticleRepository();
 
   for (const article of articles) {
-    await repository.save(article);
+    await repository.insert(article);
   }
 
   return repository;
@@ -82,7 +82,7 @@ describe("InMemoryArticleRepository", () => {
     const repository = new InMemoryArticleRepository();
     const article = articleOf("p-1", "iPhone 14");
 
-    await repository.save(article);
+    await repository.insert(article);
 
     expect(await repository.findById("p-1")).toBe(article);
   });
@@ -112,17 +112,17 @@ describe("InMemoryArticleRepository", () => {
 
   it("reemplaza el artículo que ya tenía ese id", async () => {
     const repository = new InMemoryArticleRepository();
-    await repository.save(articleOf("p-1", "iPhone 14"));
+    await repository.insert(articleOf("p-1", "iPhone 14"));
 
     const updated = articleOf("p-1", "iPhone 15");
-    await repository.save(updated);
+    await repository.update(updated);
 
     expect(await repository.findById("p-1")).toBe(updated);
   });
 
   it("deja de encontrar el artículo eliminado", async () => {
     const repository = new InMemoryArticleRepository();
-    await repository.save(articleOf("p-1", "iPhone 14"));
+    await repository.insert(articleOf("p-1", "iPhone 14"));
 
     await repository.remove("p-1");
 
@@ -226,7 +226,7 @@ describe("InMemoryArticleRepository", () => {
     expect(afterRemove.total).toBe(1);
     expect(afterRemove.catalogTotal).toBe(1);
 
-    await repository.save(articleOf("p-3", "Zapatos"));
+    await repository.insert(articleOf("p-3", "Zapatos"));
     const afterSave = await repository.search({
       text: "celu",
       offset: 0,
@@ -266,7 +266,7 @@ describe("InMemoryArticleRepository: unicidad de sku (S21)", () => {
     const repository = await repositoryWith([first]);
 
     const rejection = await rejectionOf(() =>
-      repository.save(articleConSku("p-2", "iPhone 15", "SKU-1")),
+      repository.insert(articleConSku("p-2", "iPhone 15", "SKU-1")),
     );
 
     expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
@@ -282,10 +282,10 @@ describe("InMemoryArticleRepository: unicidad de sku (S21)", () => {
 
   it("acepta volver a guardar el artículo con sus propios skus", async () => {
     const repository = new InMemoryArticleRepository();
-    await repository.save(articleConSku("p-1", "iPhone 14", "SKU-1"));
+    await repository.insert(articleConSku("p-1", "iPhone 14", "SKU-1"));
 
     const updated = articleConSku("p-1", "iPhone 15", "SKU-1");
-    await repository.save(updated);
+    await repository.update(updated);
 
     expect(await repository.findById("p-1")).toBe(updated);
     expect(await repository.findByVariantSku("SKU-1")).toBe(updated);
@@ -293,13 +293,13 @@ describe("InMemoryArticleRepository: unicidad de sku (S21)", () => {
 
   it("libera al guardar los skus que el artículo dejó de usar", async () => {
     const repository = new InMemoryArticleRepository();
-    await repository.save(articleConSku("p-1", "iPhone 14", "SKU-1"));
-    await repository.save(articleConSku("p-1", "iPhone 15", "SKU-2"));
+    await repository.insert(articleConSku("p-1", "iPhone 14", "SKU-1"));
+    await repository.update(articleConSku("p-1", "iPhone 15", "SKU-2"));
 
     expect(await repository.findByVariantSku("SKU-1")).toBeNull();
 
     // El sku liberado se puede reusar desde otro artículo.
-    await repository.save(articleConSku("p-2", "iPhone 16", "SKU-1"));
+    await repository.insert(articleConSku("p-2", "iPhone 16", "SKU-1"));
 
     expect((await repository.findByVariantSku("SKU-1"))?.id).toBe("p-2");
     expect((await repository.findByVariantSku("SKU-2"))?.id).toBe("p-1");
@@ -314,9 +314,81 @@ describe("InMemoryArticleRepository: unicidad de sku (S21)", () => {
 
     expect(await repository.findByVariantSku("SKU-1")).toBeNull();
 
-    await repository.save(articleConSku("p-2", "iPhone 15", "SKU-1"));
+    await repository.insert(articleConSku("p-2", "iPhone 15", "SKU-1"));
 
     expect((await repository.findByVariantSku("SKU-1"))?.id).toBe("p-2");
+  });
+});
+
+describe("InMemoryArticleRepository: colisión de id (S22)", () => {
+  it("rechaza con ARTICLE_ALREADY_EXISTS un id que ya está sin pisarlo", async () => {
+    const first = articleOf("p-1", "iPhone 14");
+    const repository = await repositoryWith([first]);
+
+    const rejection = await rejectionOf(() =>
+      repository.insert(articleOf("p-1", "iPhone 15")),
+    );
+
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(rejection.message).toContain("p-1");
+    expect(await repository.findById("p-1")).toBe(first);
+    expect(
+      (await repository.search({ offset: 0, limit: 20 })).catalogTotal,
+    ).toBe(1);
+  });
+
+  it("no registra el sku del alta rechazada por id repetido", async () => {
+    const repository = await repositoryWith([
+      articleConSku("p-1", "iPhone 14", "SKU-1"),
+    ]);
+
+    const rejection = await rejectionOf(() =>
+      repository.insert(articleConSku("p-1", "iPhone 15", "SKU-2")),
+    );
+
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(await repository.findByVariantSku("SKU-2")).toBeNull();
+
+    await repository.insert(articleConSku("p-2", "iPhone 15", "SKU-2"));
+
+    expect((await repository.findByVariantSku("SKU-2"))?.id).toBe("p-2");
+  });
+
+  it("rechaza con ARTICLE_NOT_FOUND la actualización de un id ausente", async () => {
+    const repository = await repositoryWith([articleOf("p-1", "iPhone 14")]);
+
+    const rejection = await rejectionOf(() =>
+      repository.update(articleConSku("p-9", "iPhone 15", "SKU-9")),
+    );
+
+    expect(rejection).toMatchObject({ code: "ARTICLE_NOT_FOUND" });
+    expect(rejection.message).toContain("p-9");
+    expect(await repository.findById("p-9")).toBeNull();
+    // Ni el almacén ni el índice de sku se tocan.
+    expect(await repository.findByVariantSku("SKU-9")).toBeNull();
+    expect(
+      (await repository.search({ offset: 0, limit: 20 })).catalogTotal,
+    ).toBe(1);
+  });
+
+  it("mantiene la unicidad de sku en insert y en update", async () => {
+    const repository = await repositoryWith([
+      articleConSku("p-1", "iPhone 14", "SKU-1"),
+      articleConSku("p-2", "iPhone 15", "SKU-2"),
+    ]);
+
+    expect(
+      await rejectionOf(() =>
+        repository.insert(articleConSku("p-3", "iPhone 16", "SKU-1")),
+      ),
+    ).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
+    expect(
+      await rejectionOf(() =>
+        repository.update(articleConSku("p-2", "iPhone 15", "SKU-1")),
+      ),
+    ).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
+
+    expect((await repository.findByVariantSku("SKU-2"))?.id).toBe("p-2");
   });
 });
 
@@ -355,7 +427,7 @@ describe("InMemoryArticleRepository: el rechazo no toca el índice", () => {
     ]);
 
     const rejection = await rejectionOf(() =>
-      repository.save(articleConSkus("p-2", ["SKU-NUEVO", "SKU-1"])),
+      repository.insert(articleConSkus("p-2", ["SKU-NUEVO", "SKU-1"])),
     );
 
     expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
@@ -363,7 +435,7 @@ describe("InMemoryArticleRepository: el rechazo no toca el índice", () => {
     expect(rejection.message).toBe("Ya existe un artículo con el sku SKU-1");
     // El primer sku del artículo rechazado no puede quedar registrado.
     expect(await repository.findByVariantSku("SKU-NUEVO")).toBeNull();
-    await repository.save(articleConSkus("p-3", ["SKU-NUEVO"]));
+    await repository.insert(articleConSkus("p-3", ["SKU-NUEVO"]));
     expect((await repository.findByVariantSku("SKU-NUEVO"))?.id).toBe("p-3");
   });
 
@@ -374,7 +446,7 @@ describe("InMemoryArticleRepository: el rechazo no toca el índice", () => {
     ]);
 
     const rejection = await rejectionOf(() =>
-      repository.save(articleConSkus("p-2", ["SKU-1"])),
+      repository.update(articleConSkus("p-2", ["SKU-1"])),
     );
 
     expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
@@ -382,7 +454,7 @@ describe("InMemoryArticleRepository: el rechazo no toca el índice", () => {
     // Si el índice hubiera perdido SKU-2, este alta duplicaría el sku.
     expect(
       await rejectionOf(() =>
-        repository.save(articleConSkus("p-3", ["SKU-2"])),
+        repository.insert(articleConSkus("p-3", ["SKU-2"])),
       ),
     ).toBeInstanceOf(SkuAlreadyExistsError);
   });
@@ -393,7 +465,9 @@ describe("InMemoryArticleRepository: el rechazo no toca el índice", () => {
     ]);
     const before = await repository.search({ offset: 0, limit: 20 });
 
-    await rejectionOf(() => repository.save(articleConSkus("p-2", ["SKU-1"])));
+    await rejectionOf(() =>
+      repository.insert(articleConSkus("p-2", ["SKU-1"])),
+    );
 
     const after = await repository.search({ offset: 0, limit: 20 });
 

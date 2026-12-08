@@ -122,9 +122,9 @@ const rejectionOf = async (
 /**
  * Adaptador real que cuenta las escrituras de artículos.
  *
- * Una entrada que no valida no puede llegar al puerto; un sku repetido sí llega,
- * porque la unicidad la rechaza el adaptador. `saved` cuenta llamadas a `save`,
- * incluidas las que el adaptador rechaza.
+ * Una entrada que no valida no puede llegar al puerto; un id o un sku repetido sí
+ * llegan, porque el rechazo lo da el adaptador. `saved` cuenta llamadas a `insert`
+ * y a `update`, incluidas las que el adaptador rechaza.
  */
 class RecordingArticleRepository implements ArticleRepository {
   private readonly _inner: InMemoryArticleRepository;
@@ -142,9 +142,57 @@ class RecordingArticleRepository implements ArticleRepository {
     return this._inner.findById(id);
   }
 
-  async save(article: Article): Promise<void> {
+  async insert(article: Article): Promise<void> {
     this._saved += 1;
-    await this._inner.save(article);
+    await this._inner.insert(article);
+  }
+
+  async update(article: Article): Promise<void> {
+    this._saved += 1;
+    await this._inner.update(article);
+  }
+
+  async remove(id: string): Promise<void> {
+    await this._inner.remove(id);
+  }
+
+  async findByVariantSku(sku: string): Promise<Article | null> {
+    return this._inner.findByVariantSku(sku);
+  }
+
+  async search(filter: ArticleFilter): Promise<ArticlePage> {
+    return this._inner.search(filter);
+  }
+}
+
+/**
+ * Adaptador real que contesta la lectura y recién después cede el turno.
+ *
+ * Modela el repositorio de S22: el `await` entre una lectura y la escritura abre
+ * la ventana en la que dos altas del mismo id pasan las dos. La escritura no cede:
+ * el chequeo y la escritura del adaptador corren en el mismo tick.
+ */
+class RacingArticleRepository implements ArticleRepository {
+  private readonly _inner: InMemoryArticleRepository;
+
+  constructor(inner: InMemoryArticleRepository) {
+    this._inner = inner;
+  }
+
+  async findById(id: string): Promise<Article | null> {
+    // Lee ahora y cede después: la ventana del bug queda abierta.
+    const found = await this._inner.findById(id);
+    await Promise.resolve();
+
+    return found;
+  }
+
+  async insert(article: Article): Promise<void> {
+    await this._inner.insert(article);
+  }
+
+  async update(article: Article): Promise<void> {
+    await this._inner.update(article);
   }
 
   async remove(id: string): Promise<void> {
@@ -1137,6 +1185,63 @@ describe("ArticleCommands: unicidad de sku en el adaptador (S21)", () => {
     expect(await articles.findById("p-2")).toBe(again);
     expect((await articles.search({ offset: 0, limit: 20 })).catalogTotal).toBe(
       1,
+    );
+  });
+});
+
+describe("ArticleCommands: la colisión de id la rechaza el adaptador (S22)", () => {
+  /** El motor con el adaptador de lectura diferida: la ventana del bug, abierta. */
+  const racingCommands = async () => {
+    const { articles, categories, attributes } = await scenario();
+
+    return {
+      articles,
+      commands: new ArticleCommands(
+        new RacingArticleRepository(articles),
+        categories,
+        attributes,
+      ),
+    };
+  };
+
+  /** Un alta de la categoría sin atributos: acá solo importa el id. */
+  const alta = (name: string): CreateArticleInput => ({
+    id: "p-1",
+    name,
+    categoryId: "cat-vacia",
+  });
+
+  it("dos altas concurrentes del mismo id dejan exactamente un artículo", async () => {
+    const { articles, commands } = await racingCommands();
+
+    const results = await Promise.allSettled([
+      commands.create(alta("Celular X")),
+      commands.create(alta("Otro")),
+    ]);
+    const fulfilled = results.filter(
+      (result): result is PromiseFulfilledResult<Article> =>
+        result.status === "fulfilled",
+    );
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+
+    // La que pierde la carrera la rechaza el adaptador, no el motor.
+    const rejection = rejected[0]?.reason as Error;
+
+    expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
+    expect(rejection.message).toContain("p-1");
+
+    const page = await articles.search({ offset: 0, limit: 20 });
+
+    // Lo guardado es el de la ganadora: la segunda no pisa nada.
+    expect(page.catalogTotal).toBe(1);
+    expect(page.items[0]).toBe(fulfilled[0]?.value);
+    expect((await articles.findById("p-1"))?.name).toBe(
+      fulfilled[0]?.value.name,
     );
   });
 });

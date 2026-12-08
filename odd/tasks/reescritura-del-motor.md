@@ -158,6 +158,48 @@ hace, así que el contrato es falso y dos `create` concurrentes pueden guardar e
   también rechaza. `update` que reusa sus propios skus no falla. `remove` libera el sku para un alta
   posterior.
 
+S22. **La colisión de id la rechaza el adaptador.** Mismo reparto que el sku en S21. Hoy
+`ensureIdIsFree` pregunta si el id existe y guarda después: entre la lectura y la escritura el control
+cede en el `await`, así que dos altas concurrentes del mismo id pasan las dos y la segunda **pisa** la
+primera sin error, porque el adaptador hace `Map.set`. Contrato:
+
+- El puerto reemplaza `save(article)` por dos operaciones con intención: `insert(article)` rechaza con
+  `ArticleAlreadyExistsError` si el id ya está, y `update(article)` rechaza con
+  `ArticleNotFoundError` si el id no está. Las dos mantienen el refuerzo de unicidad de sku de S21.
+- El adaptador en memoria verifica y escribe **sin `await` en el medio**: el par completo corre en el
+  mismo tick, igual que el chequeo de sku.
+- `ArticleCommands.create` usa `insert` y pierde `ensureIdIsFree`. `update` sigue leyendo el artículo
+  actual, porque lo necesita para conservar lo omitido, y escribe con `update`.
+- Tests: dos altas concurrentes del mismo id dejan exactamente un artículo, la otra rechaza con
+  `ARTICLE_ALREADY_EXISTS` y lo guardado es el de la ganadora; un alta posterior con ese id también
+  rechaza; `update` sobre un id ausente rechaza con `ARTICLE_NOT_FOUND` desde el adaptador.
+- Decisión del dueño (B): los dos errores **siguen viviendo en la capa de aplicación** y el adaptador
+  los importa para lanzarlos. Se acepta que infraestructura dependa de aplicación para esos dos
+  errores antes que romper la jerarquía pública por segunda vez. Costo asumido: el puerto documenta la
+  intención por `code`, no por tipo, porque el dominio no puede nombrar un error de aplicación.
+
+S23. **Alta idempotente por contenido.** Pedido del dueño: un reintento del mismo alta no puede fallar
+ni duplicar. Contrato:
+
+- `create` con id explícito: si el id ya existe y el contenido **representa la misma request**,
+  devuelve el artículo guardado sin escribir nada. Si el id existe y el contenido difiere, sigue siendo
+  `ArticleAlreadyExistsError`. Sin id no aplica: cada llamada es un artículo nuevo.
+- "Misma request" compara lo que el llamador informó, no lo que el motor generó: nombre, categoría, los
+  valores del artículo y los valores de cada variante, por **nombre de atributo** y como multiconjunto.
+  El id y el sku de una variante se comparan **solo si el input los informó**: un sku generado en el
+  alta anterior nunca se compara contra el generado en el reintento. Sin esa regla, todo reintento
+  daría conflicto, porque el motor genera ids y skus nuevos en cada llamada.
+- La comparación vive en la capa de aplicación, que es la que conoce los nombres de atributo:
+  `src/core/application/article/articleIdempotency.ts`, con un predicado que recibe el artículo
+  guardado, el construido y el input.
+- Límite declarado: dos altas **simultáneas** e idénticas no son idempotentes entre sí; una gana y la
+  otra recibe `ARTICLE_ALREADY_EXISTS`. La idempotencia cubre reintentos, que es el caso real; la
+  garantía dura la sigue dando `insert`.
+- Tests: un reintento idéntico devuelve el guardado, el repositorio no recibe escritura y el catálogo
+  queda igual; lo devuelto es el guardado, no un objeto nuevo; mismo id con otro nombre es
+  `ARTICLE_ALREADY_EXISTS`; mismo id con otro valor de atributo también; mismas variantes sin sku
+  informado es idempotente; mismo id con skus informados distintos es `ARTICLE_ALREADY_EXISTS`.
+
 ## Tasks
 
 | ID  | Specs   | Qué entrega                                                                                                         | Commit              |
@@ -175,6 +217,8 @@ hace, así que el contrato es falso y dos `create` concurrentes pueden guardar e
 | T10 | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                         | `f234f25`+`16c5147` |
 | T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                         | `45edcbf`+`bc20078` |
 | T12 | S21     | Unicidad de sku en el adaptador: error al dominio, indice `sku → id` y sin pre-chequeo en el motor                  | `dc5cdc4`           |
+| T13 | S22     | La colision de id la rechaza el adaptador: `insert`/`update` en el puerto y sin `ensureIdIsFree`                    | pendiente           |
+| T14 | S23     | Alta idempotente por contenido: reintento identico devuelve el guardado, contenido distinto sigue siendo error      | pendiente           |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
