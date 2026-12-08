@@ -217,8 +217,8 @@ ni duplicar. Contrato:
 | T10 | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                         | `f234f25`+`16c5147` |
 | T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                         | `45edcbf`+`bc20078` |
 | T12 | S21     | Unicidad de sku en el adaptador: error al dominio, indice `sku → id` y sin pre-chequeo en el motor                  | `dc5cdc4`           |
-| T13 | S22     | La colision de id la rechaza el adaptador: `insert`/`update` en el puerto y sin `ensureIdIsFree`                    | pendiente           |
-| T14 | S23     | Alta idempotente por contenido: reintento identico devuelve el guardado, contenido distinto sigue siendo error      | pendiente           |
+| T13 | S22     | La colision de id la rechaza el adaptador: `insert`/`update` en el puerto y sin `ensureIdIsFree`                    | `8d545e4`           |
+| T14 | S23     | Alta idempotente por contenido: reintento identico devuelve el guardado, contenido distinto sigue siendo error      | `0ff0cbd`           |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -580,6 +580,34 @@ nativa `review-b6e29b8d02182b4d` aprobada sin hallazgos, authority quemada. Suit
 chequea el comando, la de sku la rechaza el repositorio dentro de `save`. Queda como advisory
 preexistente, fuera de T12: dos `create` concurrentes con el mismo id explícito todavía pueden pisarse
 (`ensureIdIsFree` es check-then-act entre awaits).
+
+L31. T13 y T14 entregados. `8d545e4` (`feat(article)!`) cerró la carrera del id: el puerto cambió
+`save` por `insert`/`update`, el adaptador chequea y escribe en el mismo tick y `create` perdió
+`ensureIdIsFree`. Decisión del dueño (B): `ArticleNotFoundError` y `ArticleAlreadyExistsError`
+**quedan en application** y el adaptador los importa, aceptando la dependencia de capas antes que
+romper la jerarquía pública otra vez. `0ff0cbd` (`feat(article)!`) hizo idempotente el alta por
+contenido: un reintento idéntico devuelve el guardado sin escribir, contenido distinto sigue siendo
+`ARTICLE_ALREADY_EXISTS`, y sin id no aplica.
+
+El verificador independiente encontró dos defectos y se corrigieron antes de la review: el
+emparejamiento comparaba los ids, skus y nombres informados contra el **conjunto** de todas las
+variantes guardadas, así que cruzar los skus entre dos variantes devolvía el guardado (falso
+idempotente), y el predicado leía objetos del llamador después de dos `await` (TOCTOU). Quedaron
+pinchados por tests, igual que la regla de consumir una guardada por variante informada.
+
+La review nativa (`review-a843512507751368`) reportó un CRITICAL **falso**: `R4-001` afirmaba que
+`resolve` chequea unicidad de sku y que por eso un reintento con sku informado revienta antes del
+bloque de idempotencia. Tal chequeo no existe desde T12: vive en el adaptador, dentro de `write`, que
+el camino idempotente no llama. Se reprodujo por ejecución — un reintento idéntico con sku informado
+devuelve el guardado — y el refuter lo había corroborado sin ejecutar. Con autorización del dueño se
+ejecutó `review abandon` con `reason: operator_disposition` y la lineage quedó en cuarentena. Su
+hallazgo no bloqueante `R3-001` sí era real y se corrigió antes de commitear: la copia previa al primer
+`await` ahora cubre los `values` del artículo y de cada variante, preservando `null` para que los
+guards sigan rechazando. Suite en 257 tests.
+
+Queda registrado, fuera de este alcance: `update` sigue pasando `values` y `variants` del llamador por
+referencia a `resolve` después de sus dos `await`, la misma clase de lectura viva, sin veredicto de
+idempotencia en ese camino.
 
 Pendientes del catálogo que el dueño dejó anotados, sin especificar todavía:
 
