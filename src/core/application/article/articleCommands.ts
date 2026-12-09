@@ -146,6 +146,10 @@ export default class ArticleCommands {
       values,
       variants,
     } = input;
+    // La entrada informada se copia antes de la primera espera, igual que en el
+    // alta: `resolve` corre después de dos `await` y no puede leer los objetos
+    // del llamador, que sigue vivo y puede mutarlos (S23).
+    const informed = copyInformedInput({ values, variants });
     const current = await this.existing(id);
     // Omitido es `undefined`, nunca `null`: lo demás lo juzga el dominio.
     const name = requestedName === undefined ? current.name : requestedName;
@@ -159,8 +163,8 @@ export default class ArticleCommands {
     const resolved = await this.resolve(
       category,
       name,
-      values,
-      variants,
+      informed.values,
+      informed.variants,
       current,
     );
 

@@ -2181,3 +2181,130 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
     expect(page.items[0]).toBe(fulfilled[0]?.value);
   });
 });
+
+describe("ArticleCommands: la entrada de la actualización se copia antes de esperar", () => {
+  /** Guarda un artículo de `Celulares` con el caso de uso simple. */
+  const celular = async (
+    articles: InMemoryArticleRepository,
+    categories: InMemoryCategoryRepository,
+    attributes: InMemoryAttributeRepository,
+  ): Promise<Article> =>
+    new ArticleCommands(articles, categories, attributes).create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: CELULARES,
+      values: valores(),
+    });
+
+  /** Guarda una remera de `Ropa` con una sola variante. */
+  const remera = async (
+    articles: InMemoryArticleRepository,
+    categories: InMemoryCategoryRepository,
+    attributes: InMemoryAttributeRepository,
+  ): Promise<Article> =>
+    new ArticleCommands(articles, categories, attributes).create({
+      id: "p-1",
+      name: "Remera",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ],
+    });
+
+  it("no lee los valores del llamador después de esperar al artículo", async () => {
+    const { articles, categories, attributes } = await scenario();
+    const stored = await celular(articles, categories, attributes);
+    const gated = new GatedArticleRepository(articles);
+    const commands = new ArticleCommands(gated, categories, attributes);
+    const informados = [
+      { attribute: "Marca", value: "Samsung" },
+      { attribute: "Color", value: "Blanco" },
+    ];
+    const pending = commands.update("p-1", { values: informados });
+
+    await gated.reading;
+    // El llamador muta sus valores mientras el caso de uso espera la lectura.
+    informados[0]!.value = "Apple";
+    informados[1]!.value = "Negro";
+    gated.release();
+
+    const updated = await pending;
+
+    // Se valida y se guarda lo que llegó, no lo que el llamador dejó después.
+    expect(updated.attributes).toEqual([
+      { attributeId: "a-marca", value: "Samsung" },
+      { attributeId: "a-color", value: "Blanco" },
+    ]);
+    expect((await articles.findById("p-1"))?.attributes).toEqual(
+      updated.attributes,
+    );
+    expect(updated).not.toBe(stored);
+  });
+
+  it("no lee los valores de la variante del llamador después de esperar a la categoría", async () => {
+    const { articles, categories, attributes } = await scenario();
+    const stored = await remera(articles, categories, attributes);
+    const gated = new GatedCategoryRepository(categories);
+    const commands = new ArticleCommands(articles, gated, attributes);
+    const informada = {
+      sku: "SKU-L",
+      values: [{ attribute: "Talle", value: "L" }],
+    };
+    const pending = commands.update("p-1", { variants: [informada] });
+
+    await gated.reading;
+    // El llamador muta su variante mientras el caso de uso espera la categoría.
+    informada.sku = "OTRO";
+    informada.values[0]!.value = "XL";
+    gated.release();
+
+    const updated = await pending;
+
+    expect(updated.variants.map((variant) => variant.sku)).toEqual(["SKU-L"]);
+    expect(updated.variants[0]!.attributes).toEqual([
+      { attributeId: "a-talle", value: "L" },
+    ]);
+    expect(await articles.findById("p-1")).toBe(updated);
+    expect(stored.variants[0]!.sku).toBe("SKU-M");
+  });
+
+  it("conserva las listas y los valores nulos hasta que el guard los rechaza", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await commands.create({
+      id: "p-1",
+      name: "Remera",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+      ],
+    });
+    const writesAfterCreate = recording.saved;
+
+    const listaDeValoresNula = await rejectionOf(() =>
+      commands.update("p-1", { values: null as unknown as readonly [] }),
+    );
+    const listaDeVariantesNula = await rejectionOf(() =>
+      commands.update("p-1", { variants: null as unknown as readonly [] }),
+    );
+    const valoresDeVarianteNulos = await rejectionOf(() =>
+      commands.update("p-1", {
+        variants: [{ values: null as unknown as readonly [] }],
+      }),
+    );
+
+    for (const rejection of [
+      listaDeValoresNula,
+      listaDeVariantesNula,
+      valoresDeVarianteNulos,
+    ]) {
+      expect(rejection).toBeInstanceOf(InvalidArticleError);
+      expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });
+    }
+
+    // Ningún nulo llega al puerto: no se toma como omitido ni deja otra escritura.
+    expect(recording.saved).toBe(writesAfterCreate);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+});
