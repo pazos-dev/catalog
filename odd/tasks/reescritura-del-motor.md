@@ -279,7 +279,9 @@ puerto de producto:
   intacto.
 - El filtro y la ventana viajan al puerto. `foldText` es la única regla de plegado, y el desempate
   final es por `id`.
-- No resuelve ni lee categorías ni atributos: la lectura de productos no toca los otros puertos.
+- No resuelve ni lee categorías ni atributos. Desde `odd/tasks/compatibilidad.md` S24 la
+  consulta de artículo sí puede leer el puerto de compatibilidad, y sólo cuando el llamador pide
+  las compatibilidades; sin ese pedido la lectura no toca los otros puertos.
 
 S14. **La consulta de producto informa el total del catálogo.** Pedido: "debe de devolver tbien la
 cantidad de productos que hay entotal". Contrato:
@@ -618,3 +620,8 @@ Pendientes del catálogo que el dueño dejó anotados, sin especificar todavía:
 - Simetría y modelo: la parte que sí quiere tocar más adelante.
 
 Queda fuera por decisión explícita: capa de aplicación de `Attribute` y API de lectura del motor.
+
+L32. Corrección de S13 por una funcionalidad posterior: "ok ahroa el comand y query de compatibility y
+anadir cuando se consulta un articulo que devuelva sus compatibilidades sis e pide". La consulta de
+artículo puede leer el puerto de compatibilidad, sólo bajo pedido, para devolver los enunciados que
+cubren el equipo y su veredicto (`odd/tasks/compatibilidad.md` S24).

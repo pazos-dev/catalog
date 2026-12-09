@@ -12,7 +12,10 @@ export {
 export { SkuAlreadyExistsError } from "../../domain/article/articleErrors.js";
 export {
   default as ArticleQueries,
+  type ArticleCompatibility,
+  type ArticleCompatibilityRequest,
   type ArticleSearchInput,
+  type ArticleSearchItem,
   type ArticleSearchPage,
   type ArticleSearchResult,
 } from "./articleQueries.js";

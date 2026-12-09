@@ -9,6 +9,7 @@ import {
   type CompatibilityVerdict,
 } from "../../domain/compatibility/compatibilityVerdict.js";
 import { resolvePage } from "../shared/searchPage.js";
+import { groupStatementsByArticle } from "../shared/compatibilityGroups.js";
 
 /** Página pedida por el llamador: las dos partes son opcionales. */
 export interface CompatibilitySearchPage {
@@ -39,26 +40,6 @@ export interface CompatibilitySearchResult {
 /** Entrada de la ventana: el id del artículo y el veredicto ya resuelto. */
 type VerdictEntry = readonly [articleId: string, verdict: CompatibilityVerdict];
 
-/** Agrupa los enunciados que devolvió el puerto por el artículo que los declara. */
-const groupByArticle = (
-  statements: readonly Compatibility[],
-): Map<string, Compatibility[]> => {
-  const grouped = new Map<string, Compatibility[]>();
-
-  for (const statement of statements) {
-    const group = grouped.get(statement.articleId);
-
-    if (group === undefined) {
-      grouped.set(statement.articleId, [statement]);
-      continue;
-    }
-
-    group.push(statement);
-  }
-
-  return grouped;
-};
-
 /**
  * Resuelve el veredicto de cada artículo que declaró sobre el equipo (S8).
  *
@@ -72,7 +53,7 @@ const verdictsOf = (
 ): Map<string, CompatibilityVerdict> => {
   const verdicts = new Map<string, CompatibilityVerdict>();
 
-  for (const [articleId, group] of groupByArticle(statements)) {
+  for (const [articleId, group] of groupStatementsByArticle(statements)) {
     const verdict = resolveVerdict(group, equipment);
 
     if (verdict !== null) {

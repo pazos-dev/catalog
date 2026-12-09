@@ -354,19 +354,49 @@ stable.
 `ArticleQueries` is the read side of the article aggregate over the article
 port: one `search`, `Article` entities, no DTO, and no read of the category or
 the attribute ports. It reports the filtered total and the catalog total
-separately.
+separately. It also receives the compatibility port, because the caller asked for
+a single answer with the article and what it serves: the alternative is one read
+per article, which is exactly the cost the spec avoids.
 
 ```ts
 import { ArticleQueries } from "catalog";
-import { InMemoryArticleRepository } from "catalog/in-memory";
+import {
+  InMemoryArticleRepository,
+  InMemoryCompatibilityRepository,
+} from "catalog/in-memory";
 
-const articles = new ArticleQueries(new InMemoryArticleRepository());
+const articles = new ArticleQueries(
+  new InMemoryArticleRepository(),
+  new InMemoryCompatibilityRepository(),
+);
 
 const page = await articles.search({ text: "iphone", page: { limit: 10 } });
-page.items; // the matching articles, ordered by name, ignoring case and accents
+page.items; // [{ article }], ordered by name, ignoring case and accents
 page.total; // every article of the same filter
 page.catalogTotal; // every article of the catalog, filter aside
+
+// with the optional request the item also carries what the article states
+const withCompatibilities = await articles.search({
+  text: "iphone",
+  compatibilities: { values: [{ attributeId: "a-marca", value: "Samsung" }] },
+});
+withCompatibilities.items;
+// [{ article, compatibilities: { verdict: "included" | "excluded", statements } }]
 ```
+
+Without the request the item is `{ article }` and the compatibility port is not
+read at all. With it, the equipment is resolved **before** any read — a repeated
+attribute fails with `COMPATIBILITY_INVALID` and nothing is read — and then one
+`findMatching` covers the whole page: statements are grouped by article and the
+verdict is resolved per article with the same rule as the compatibility query.
+Only the statements that cover the requested equipment come back, not every
+statement of the article: the rest say nothing about the device the caller is
+looking at. An article that states nothing about that equipment carries no
+`compatibilities` field, because not stating something is not the same as stating
+that it does not fit.
+
+> The item shape is a package contract change: `items` used to be
+> `readonly Article[]` and is now `readonly { article, compatibilities? }[]`.
 
 ## Compatibility
 

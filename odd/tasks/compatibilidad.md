@@ -67,12 +67,31 @@ explícito —`CompatibilityCommands.removeForArticle(articleId)` antes de borra
 consulta de compatibilidad ignora los enunciados cuyo artículo ya no existe, para que un corte entre
 las dos escrituras no invente compatibilidades.
 
+S24. **La consulta de artículo devuelve las compatibilidades si se piden.** Pedido del dueño: "y
+anadir cuando se consulta un articulo que devuelva sus compatibilidades sis e pide". Decisiones del
+dueño: "Flag opcional en ArticleQueries.search" y "Enunciados con veredicto".
+
+- `ArticleQueries` recibe también el puerto de compatibilidad. Con el pedido, el ítem de la ventana
+  trae los enunciados del artículo que **cubren el equipo pedido** y el veredicto que el motor resuelve
+  con la regla de S8. Sin el pedido, el ítem no trae compatibilidades.
+- El pedido lleva el equipo: `compatibilities: { values }`. Sin equipo no hay veredicto, y el motor no
+  inventa uno.
+- Sólo vuelven los enunciados que coinciden con ese equipo, no todos los del artículo: los demás no
+  dicen nada sobre el aparato que el llamador está mirando.
+- Un artículo que no declara nada sobre ese equipo no trae el campo: no pronunciarse no es lo mismo
+  que declararse incompatible.
+- El costo es una sola lectura por página (`findMatching` del puerto de compatibilidad), no una lectura
+  por artículo.
+- El ítem pasa a ser `{ article, compatibilities? }`, así que cambia la forma actual de `items`: es un
+  cambio de contrato del paquete y se anota como tal en el README.
+
 ## Tasks
 
 | ID  | Specs          | Qué entrega                                                                                                                  | Commit    |
 | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------- |
 | T1  | S1-S7, S10-S11 | Agregado `Compatibility`, errores, guards, puerto, comandos de alta y baja, adaptador en memoria con índice y baja explícita | `0676ec9` |
 | T2  | S8-S9          | Regla de veredicto en el dominio, consulta paginada con veredicto y README                                                   | `3e4eaa2` |
+| T3  | S24            | La consulta de artículo devuelve los enunciados que cubren el equipo pedido, con su veredicto                                | pendiente |
 
 ## Log
 
@@ -109,3 +128,10 @@ y chocaba con la regla de duplicado (S7); una aserción esperaba que el enunciad
 `art-2` no coincidiera con un equipo, cuando «vacío significa todos» (S4); y un test intentaba mutar
 un campo `readonly` sin castear, lo que rompía `tsc`. Evidencia de la entrega: 319 tests en 20
 archivos, `npm run typecheck` limpio en fuente y tests, y `prettier --check .` limpio.
+
+L7. Pedido del dueño sobre el agregado ya entregado: "ok ahroa el comand y query de compatibility y
+anadir cuando se consulta un articulo que devuelva sus compatibilidades sis e pide". Decisiones del
+dueño: el pedido entra por un flag de `ArticleQueries.search` y cada artículo devuelve los enunciados
+que cubren el equipo más el veredicto. Consecuencia de arquitectura, anotada para no esconderla: la
+lectura de artículo pasa a leer el puerto de compatibilidad —es la única forma de una sola respuesta
+con todo— y el ítem de la página cambia de forma a `{ article, compatibilities? }`.
