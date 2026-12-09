@@ -40,8 +40,16 @@ is not part of the engine; it is injected through ports, one per aggregate.
   unique across the whole catalog is the repository's guarantee: the adapter
   rejects the write with `SkuAlreadyExistsError` when the sku already belongs to
   another article.
+- `Compatibility` states which equipment an article serves. `effect` is
+  `"include"` or `"exclude"` and `target` is a list of `{ attributeId, value }`
+  pairs that must **all** match, so `[{Marca, Samsung}, {Modelo, A02}]` does not
+  cover the Xiaomi A02. An empty `target` means every equipment, which is how
+  "serves almost all" becomes a couple of statements instead of a list of two
+  hundred. It is not a field of the article: it has its own port, its own use
+  cases and its own lifecycle, and an article holds as many statements as
+  equipment it wants to cover.
 
-All three are immutable once built: every field is read through a getter and none
+All four are immutable once built: every field is read through a getter and none
 has a setter, so an instance already stored in a repository cannot be modified from
 the outside. The single mutator in the whole domain is
 `Attribute.setCreatesVariant`, because whether an attribute opens variants can
@@ -105,6 +113,16 @@ A port per aggregate. Every port ships an in-memory implementation under
   `sku → id` index, refreshes it on every write and releases it on remove; a real
   adapter enforces both guarantees with unique indexes. `findByVariantSku` answers
   which article owns a variant sku.
+- `CompatibilityRepository` — `findById`, `findByArticleId`, `findMatching`,
+  `insert`, `remove`, `removeByArticleId`. `insert` rejects a repeated statement
+  with `COMPATIBILITY_ALREADY_EXISTS` — the same article and effect over the same
+  folded target, in any order — before touching an index, and `remove` rejects an
+  absent id with `COMPATIBILITY_NOT_FOUND`. `findMatching` answers which
+  statements cover an equipment; it takes no window, because the verdict is a
+  domain rule and the window cannot be cut before it is resolved. The in-memory
+  adapter keeps an `article → ids` index, a `pair → ids` index, a `signature → id`
+  index for the duplicate and the set of empty targets, so no read walks the whole
+  catalog.
 
 A port returns promises: a real adapter (SQL, file, HTTP) does not answer on the
 spot, so every method is `await`ed.
@@ -350,23 +368,100 @@ page.total; // every article of the same filter
 page.catalogTotal; // every article of the catalog, filter aside
 ```
 
+## Compatibility
+
+`CompatibilityCommands` declares and removes statements, one at a time: there is
+no set to replace. The statement is built and validated before the first `await`,
+then the article must exist (`ARTICLE_NOT_FOUND`) and every attribute of the target
+must exist (`ATTRIBUTE_NOT_FOUND`, read once with `findAll()` and skipped when the
+target is empty). The value itself is free text and is not checked against the
+catalog: only the attribute is. `remove` hands the id to the adapter, which is the
+authority on whether it exists, so there is no window between looking and deleting.
+`removeForArticle` deletes every statement of an article, which is what a caller
+does when it deletes the article.
+
+`CompatibilityQueries.search` answers the counter question — what serves this
+equipment — with the verdict already resolved.
+
+```ts
+import { CompatibilityCommands, CompatibilityQueries } from "catalog";
+import {
+  InMemoryArticleRepository,
+  InMemoryAttributeRepository,
+  InMemoryCompatibilityRepository,
+} from "catalog/in-memory";
+
+const compatibilities = new InMemoryCompatibilityRepository();
+const commands = new CompatibilityCommands(
+  compatibilities,
+  articles,
+  attributes,
+);
+const queries = new CompatibilityQueries(compatibilities, articles);
+
+// a screen that fits the Samsung A02 only
+await commands.declare({
+  articleId: "p-1",
+  effect: "include",
+  target: [
+    { attributeId: "a-marca", value: "Samsung" },
+    { attributeId: "a-modelo", value: "A02" },
+  ],
+});
+
+// a charging connector that serves everything but that pair
+await commands.declare({ articleId: "p-2", effect: "include", target: [] });
+await commands.declare({
+  articleId: "p-2",
+  effect: "exclude",
+  target: [
+    { attributeId: "a-marca", value: "Samsung" },
+    { attributeId: "a-modelo", value: "A02" },
+  ],
+});
+
+const page = await queries.search({
+  values: [
+    { attributeId: "a-marca", value: "Samsung" },
+    { attributeId: "a-modelo", value: "A02" },
+  ],
+});
+page.items; // [{ article, verdict: "included" | "excluded" }]
+page.total; // how many articles state something about this equipment
+```
+
+The verdict goes to the statement that requires more pairs, because a longer
+target is more precise; on a tie `exclude` wins, so the result does not depend on
+the order the statements were declared. Values are compared folded and trimmed
+(`foldText`), so casing, accents and a stray space never create an incompatibility.
+An article that declared nothing does not appear: not stating something is not the
+same as stating that it does not fit. `limit` defaults to 20 and is valid from 1 to
+100, `offset` cannot be negative, and anything else fails with `PAGE_INVALID`. The
+window is cut in the application and the order is by article id — the only stable
+order that does not read every candidate; `ofArticle` returns the statements an
+article declared, without a verdict.
+
 ## Errors
 
 Every rejection is a `DomainError` or an `ApplicationError` subclass with a
 stable `code`, and the message says what is wrong in Spanish.
 
-| Error                        | `code`                    | Layer       |
-| ---------------------------- | ------------------------- | ----------- |
-| `InvalidAttributeError`      | `ATTRIBUTE_INVALID`       | domain      |
-| `InvalidCategoryError`       | `CATEGORY_INVALID`        | domain      |
-| `InvalidArticleError`        | `ARTICLE_INVALID`         | domain      |
-| `CategoryNotFoundError`      | `CATEGORY_NOT_FOUND`      | application |
-| `CategoryAlreadyExistsError` | `CATEGORY_ALREADY_EXISTS` | application |
-| `ArticleNotFoundError`       | `ARTICLE_NOT_FOUND`       | application |
-| `ArticleAlreadyExistsError`  | `ARTICLE_ALREADY_EXISTS`  | application |
-| `AttributeNotFoundError`     | `ATTRIBUTE_NOT_FOUND`     | application |
-| `SkuAlreadyExistsError`      | `SKU_ALREADY_EXISTS`      | domain      |
-| `InvalidPageError`           | `PAGE_INVALID`            | application |
+| Error                                 | `code`                         | Layer       |
+| ------------------------------------- | ------------------------------ | ----------- |
+| `InvalidAttributeError`               | `ATTRIBUTE_INVALID`            | domain      |
+| `InvalidCategoryError`                | `CATEGORY_INVALID`             | domain      |
+| `InvalidArticleError`                 | `ARTICLE_INVALID`              | domain      |
+| `CategoryNotFoundError`               | `CATEGORY_NOT_FOUND`           | application |
+| `CategoryAlreadyExistsError`          | `CATEGORY_ALREADY_EXISTS`      | application |
+| `ArticleNotFoundError`                | `ARTICLE_NOT_FOUND`            | application |
+| `ArticleAlreadyExistsError`           | `ARTICLE_ALREADY_EXISTS`       | application |
+| `AttributeNotFoundError`              | `ATTRIBUTE_NOT_FOUND`          | application |
+| `SkuAlreadyExistsError`               | `SKU_ALREADY_EXISTS`           | domain      |
+| `InvalidPageError`                    | `PAGE_INVALID`                 | application |
+| `InvalidCompatibilityError`           | `COMPATIBILITY_INVALID`        | domain      |
+| `CompatibilityNotFoundError`          | `COMPATIBILITY_NOT_FOUND`      | application |
+| `CompatibilityAlreadyExistsError`     | `COMPATIBILITY_ALREADY_EXISTS` | application |
+| `CompatibilityAttributeNotFoundError` | `ATTRIBUTE_NOT_FOUND`          | application |
 
 The in-memory article adapter imports the two id errors from the application layer
 to throw them: the owner accepted that dependency rather than moving the classes
@@ -388,6 +483,13 @@ new Attribute("a-color", "  ");
 `pnpm lint` does not run yet: ESLint is not wired.
 
 ## Pending
+
+- Deleting an article does not clean its statements by itself: the engine has no
+  unit of work across aggregates, so the caller removes them with
+  `CompatibilityCommands.removeForArticle` before deleting the article. The
+  compatibility query ignores a statement whose article is gone, so a crash
+  between the two writes cannot invent an article, and an article deleted without
+  that cleanup stays counted in `total`.
 
 - Application commands for attributes; only category and article have them.
 - Variant decisions still open (`docs/issues/005`): the format of a generated sku,
