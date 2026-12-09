@@ -91,7 +91,7 @@ dueño: "Flag opcional en ArticleQueries.search" y "Enunciados con veredicto".
 | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------- |
 | T1  | S1-S7, S10-S11 | Agregado `Compatibility`, errores, guards, puerto, comandos de alta y baja, adaptador en memoria con índice y baja explícita | `0676ec9` |
 | T2  | S8-S9          | Regla de veredicto en el dominio, consulta paginada con veredicto y README                                                   | `3e4eaa2` |
-| T3  | S24            | La consulta de artículo devuelve los enunciados que cubren el equipo pedido, con su veredicto                                | pendiente |
+| T3  | S24            | La consulta de artículo devuelve los enunciados que cubren el equipo pedido, con su veredicto                                | `b7547f0` |
 
 ## Log
 
