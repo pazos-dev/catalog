@@ -58,11 +58,11 @@ reproducirla fallando con un error técnico, no con un error del catálogo.
 
 ## Tasks
 
-| ID  | Specs     | Qué entrega                                                                                                          | Commit |
-| --- | --------- | -------------------------------------------------------------------------------------------------------------------- | ------ |
-| T1  | S2-S4, S6 | Revisión en el puerto y el adaptador en memoria, `stateOf`, `update` con revisión esperada y precedencia de rechazos |        |
-| T2  | S5        | Reintento reconocido por contenido, reusando el predicado del alta                                                   |        |
-| T3  | S3, S7    | README con el flujo de edición y la limitación del traspaso de variante                                              |        |
+| ID  | Specs     | Qué entrega                                                                                                          | Commit    |
+| --- | --------- | -------------------------------------------------------------------------------------------------------------------- | --------- |
+| T1  | S2-S4, S6 | Revisión en el puerto y el adaptador en memoria, `stateOf`, `update` con revisión esperada y precedencia de rechazos | `3ba53e8` |
+| T2  | S5        | Reintento reconocido por contenido, reusando el predicado del alta                                                   | `3ba53e8` |
+| T3  | S3, S7    | README con el flujo de edición y la limitación del traspaso de variante                                              | `3ba53e8` |
 
 ## Log
 
