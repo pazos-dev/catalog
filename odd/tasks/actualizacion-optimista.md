@@ -92,3 +92,10 @@ en memoria aceptaría el mismo id en dos artículos, mientras una base real lo r
 primaria. El dueño cerró la discusión: "el id es unico y listo asi es como tinee que ser ssi no es
 unico es un error de infraestructura". Queda como S9: el motor no lo valida, la garantía es del
 almacén y un duplicado se trata como falla técnica.
+
+L7. Decisión del dueño: "ok dale con la revision" → T1-T3 se implementan ahora sobre el adaptador en
+memoria; el adaptador persistente (issue #2) heredará la revisión como columna. Refinamiento del
+agente al implementar S5: la comparación del reintento no puede ser campo a campo contra lo informado
+—el `update` es parcial y lo omitido conserva—, así que se reconoce reconstruyendo el candidato desde
+el estado nuevo y comparándolo con ese estado: si son iguales, la actualización ya está aplicada y se
+devuelve sin escribir; si no, es conflicto real.
