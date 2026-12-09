@@ -625,3 +625,8 @@ L32. Corrección de S13 por una funcionalidad posterior: "ok ahroa el comand y q
 anadir cuando se consulta un articulo que devuelva sus compatibilidades sis e pide". La consulta de
 artículo puede leer el puerto de compatibilidad, sólo bajo pedido, para devolver los enunciados que
 cubren el equipo y su veredicto (`odd/tasks/compatibilidad.md` S24).
+
+L33. Cerrado el pendiente que dejó L31: `update` copia la entrada informada antes de la primera espera
+con `copyInformedInput`, igual que el alta, así que mutar `values` o `variants` mientras el caso de uso
+espera no cambia lo que se valida ni lo que se guarda. La copia conserva `null`, que sigue fallando con
+`ARTICLE_INVALID`. Issue #1. `update` sigue sin veredicto de idempotencia, que es otra decisión.
