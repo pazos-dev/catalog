@@ -202,28 +202,27 @@ ni duplicar. Contrato:
 
 ## Tasks
 
-| ID  | Specs   | Qué entrega                                                                                                                             | Commit              |
-| --- | ------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| T1  | S1-S2   | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria                                                          | `5e14754`           |
-| T2  | S5-S6   | Nombres coherentes (`attributeIds`), README real, `odd/` al día                                                                         | `b967753`           |
-| T3  | S7      | `Product` que deduce sus atributos de la categoría                                                                                      | `58cd32e`           |
-| T4a | S9      | Puertos de repositorio asíncronos (dominio intacto)                                                                                     | `abcc6bc`           |
-| T4b | S8      | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto                                                      | `d7614d3`           |
-| T5  | S10     | Consulta de categorías: búsqueda paginada, `foldText` y README                                                                          | `feb2ddf`           |
-| T6  | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                                                   | `este commit`       |
-| T7  | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions`                     | `este commit`       |
-| T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                                        | `3666edd..14fd21a`  |
-| T9  | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                                      | `2091d5f`           |
-| T10 | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                                             | `f234f25`+`16c5147` |
-| T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                                             | `45edcbf`+`bc20078` |
-| T12 | S21     | Unicidad de sku en el adaptador: error al dominio, indice `sku → id` y sin pre-chequeo en el motor                                      | `dc5cdc4`           |
-| T13 | S22     | La colision de id la rechaza el adaptador: `insert`/`update` en el puerto y sin `ensureIdIsFree`                                        | `8d545e4`           |
-| T14 | S23     | Alta idempotente por contenido: reintento identico devuelve el guardado, contenido distinto sigue siendo error                          | `0ff0cbd`           |
-| T15 | S20     | `update` conserva la identidad de la variante: id obligatorio para actualizar, `VARIANT_NOT_FOUND` si es ajena, sin regenerar id ni sku |                     |
-
-T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
-solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
-porque los tests de comandos usan adaptadores reales y no mocks (S8).
+| ID                                                                                      | Specs   | Qué entrega                                                                                                                             | Commit              |
+| --------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| T1                                                                                      | S1-S2   | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria                                                          | `5e14754`           |
+| T2                                                                                      | S5-S6   | Nombres coherentes (`attributeIds`), README real, `odd/` al día                                                                         | `b967753`           |
+| T3                                                                                      | S7      | `Product` que deduce sus atributos de la categoría                                                                                      | `58cd32e`           |
+| T4a                                                                                     | S9      | Puertos de repositorio asíncronos (dominio intacto)                                                                                     | `abcc6bc`           |
+| T4b                                                                                     | S8      | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto                                                      | `d7614d3`           |
+| T5                                                                                      | S10     | Consulta de categorías: búsqueda paginada, `foldText` y README                                                                          | `feb2ddf`           |
+| T6                                                                                      | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                                                   | `este commit`       |
+| T7                                                                                      | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions`                     | `este commit`       |
+| T8                                                                                      | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                                        | `3666edd..14fd21a`  |
+| T9                                                                                      | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                                      | `2091d5f`           |
+| T10                                                                                     | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                                             | `f234f25`+`16c5147` |
+| T11                                                                                     | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                                             | `45edcbf`+`bc20078` |
+| T12                                                                                     | S21     | Unicidad de sku en el adaptador: error al dominio, indice `sku → id` y sin pre-chequeo en el motor                                      | `dc5cdc4`           |
+| T13                                                                                     | S22     | La colision de id la rechaza el adaptador: `insert`/`update` en el puerto y sin `ensureIdIsFree`                                        | `8d545e4`           |
+| T14                                                                                     | S23     | Alta idempotente por contenido: reintento identico devuelve el guardado, contenido distinto sigue siendo error                          | `0ff0cbd`           |
+| T15                                                                                     | S20     | `update` conserva la identidad de la variante: id obligatorio para actualizar, `VARIANT_NOT_FOUND` si es ajena, sin regenerar id ni sku | `acdf177`           |
+| T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa |
+| solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`   |
+| porque los tests de comandos usan adaptadores reales y no mocks (S8).                   |
 
 S11. **Puerto de producto y adaptador en memoria.** El producto deja de ser un agregado suelto:
 tiene puerto, igual que la categoría y el atributo. Contrato:
