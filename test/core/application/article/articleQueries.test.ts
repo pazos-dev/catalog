@@ -6,6 +6,7 @@ import type { ArticleSearchResult } from "../../../../src/core/application/artic
 import Category from "../../../../src/core/domain/category/category.js";
 import Article from "../../../../src/core/domain/article/article.js";
 import type ArticleRepository from "../../../../src/core/domain/article/articleRepository.js";
+import type { ArticleState } from "../../../../src/core/domain/article/articleRepository.js";
 import type {
   ArticleFilter,
   ArticlePage,
@@ -219,8 +220,12 @@ class CountingArticleRepository implements ArticleRepository {
     await this._inner.insert(article);
   }
 
-  async update(article: Article): Promise<void> {
-    await this._inner.update(article);
+  async update(article: Article, expectedRevision: number): Promise<void> {
+    await this._inner.update(article, expectedRevision);
+  }
+
+  async stateOf(id: string): Promise<ArticleState | null> {
+    return this._inner.stateOf(id);
   }
 
   async remove(id: string): Promise<void> {

@@ -24,6 +24,20 @@ const base = (): ArticleVariantData[] => [
   { id: "v-base", name: "Base", sku: "SKU-BASE", attributes: [] },
 ];
 
+/** La revisión guardada del artículo: la actualización la exige (S4). */
+const revisionOf = async (
+  articles: InMemoryArticleRepository,
+  articleId: string,
+): Promise<number> => {
+  const state = await articles.stateOf(articleId);
+
+  if (state === null) {
+    throw new Error(`no existe el artículo ${articleId}`);
+  }
+
+  return state.revision;
+};
+
 const scenario = async () => {
   const attributes = new InMemoryAttributeRepository();
   const categories = new InMemoryCategoryRepository();
@@ -127,11 +141,15 @@ describe("Article: contrato de variantes", () => {
       ],
     });
 
-    const replaced = await commands.update(created.id, {
-      variants: [
-        { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
-      ],
-    });
+    const replaced = await commands.update(
+      created.id,
+      {
+        variants: [
+          { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
+        ],
+      },
+      { expectedRevision: await revisionOf(articles, created.id) },
+    );
 
     expect(replaced.variants.map((variant) => variant.sku)).toEqual(["SKU-L"]);
     expect(await articles.findByVariantSku("SKU-M")).toBeNull();
@@ -195,7 +213,7 @@ describe("Article: contrato de variantes", () => {
   });
 
   it("una lista vacía de variantes en la actualización es ARTICLE_INVALID", async () => {
-    const { commands } = await scenario();
+    const { articles, commands } = await scenario();
     const created = await commands.create({
       name: "Remera",
       categoryId: "cat-ejes",
@@ -206,7 +224,7 @@ describe("Article: contrato de variantes", () => {
     });
 
     const rejection = await rejectionOf(() =>
-      commands.update(created.id, { variants: [] }),
+      commands.update(created.id, { variants: [] }, { expectedRevision: 1 }),
     );
 
     expect(rejection).toMatchObject({ code: "ARTICLE_INVALID" });

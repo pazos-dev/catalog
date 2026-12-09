@@ -4,6 +4,7 @@
 import {
   ArticleAlreadyExistsError,
   ArticleNotFoundError,
+  ArticleStaleError,
 } from "../core/application/article/articleErrors.js";
 import type Article from "../core/domain/article/article.js";
 import { SkuAlreadyExistsError } from "../core/domain/article/articleErrors.js";
@@ -12,6 +13,7 @@ import type {
   ArticlePage,
 } from "../core/domain/article/articleQuery.js";
 import type ArticleRepository from "../core/domain/article/articleRepository.js";
+import type { ArticleState } from "../core/domain/article/articleRepository.js";
 import { foldText } from "../core/domain/shared/foldText.js";
 
 /** Artículo con su nombre ya plegado: se pliega una vez y se reusa. */
@@ -33,13 +35,21 @@ const byFoldedName = (left: FoldedArticle, right: FoldedArticle): number => {
   return left.article.id < right.article.id ? -1 : 1;
 };
 
+/** La revisión del alta: el primer guardado de un artículo (S2). */
+const FIRST_REVISION = 1;
+
 /** Guarda los artículos en memoria: sirve para probar el motor sin base de datos. */
 export default class InMemoryArticleRepository implements ArticleRepository {
-  private readonly stored = new Map<string, Article>();
+  /** Índice `id → artículo con su revisión`: la fila y su columna de revisión. */
+  private readonly stored = new Map<string, ArticleState>();
   /** Índice `sku → id`: el equivalente en memoria del índice único del catálogo. */
   private readonly skuOwner = new Map<string, string>();
 
   async findById(id: string): Promise<Article | null> {
+    return (await this.stateOf(id))?.article ?? null;
+  }
+
+  async stateOf(id: string): Promise<ArticleState | null> {
     return this.stored.get(id) ?? null;
   }
 
@@ -50,7 +60,7 @@ export default class InMemoryArticleRepository implements ArticleRepository {
       return null;
     }
 
-    return this.stored.get(articleId) ?? null;
+    return this.findById(articleId);
   }
 
   async insert(article: Article): Promise<void> {
@@ -60,15 +70,25 @@ export default class InMemoryArticleRepository implements ArticleRepository {
       throw new ArticleAlreadyExistsError(article.id);
     }
 
-    this.write(article);
+    this.write(article, FIRST_REVISION);
   }
 
-  async update(article: Article): Promise<void> {
-    if (!this.stored.has(article.id)) {
+  async update(article: Article, expectedRevision: number): Promise<void> {
+    // Orden de los rechazos (S6): sin artículo no hay revisión que juzgar, y con
+    // la foto vencida el sku se juzga después —puede estar tomado justamente por
+    // el cambio del otro escritor, así que mirarlo primero confunde—. Todo en el
+    // mismo tick: entre el chequeo y la escritura no entra ningún otro escritor.
+    const state = this.stored.get(article.id);
+
+    if (state === undefined) {
       throw new ArticleNotFoundError(article.id);
     }
 
-    this.write(article);
+    if (state.revision !== expectedRevision) {
+      throw new ArticleStaleError(article.id, expectedRevision);
+    }
+
+    this.write(article, state.revision + 1);
   }
 
   async remove(id: string): Promise<void> {
@@ -77,13 +97,13 @@ export default class InMemoryArticleRepository implements ArticleRepository {
   }
 
   /**
-   * Chequea el sku y escribe, todo en el mismo tick.
+   * Chequea el sku y escribe, todo en el mismo tick, con la revisión ya decidida.
    *
-   * La existencia del id la miró la operación que lo llama, así que acá solo
-   * falta el índice de sku: primero se comprueba, porque un rechazo no puede
+   * La existencia del id y la revisión las miró la operación que llama, así que acá
+   * solo falta el índice de sku: primero se comprueba, porque un rechazo no puede
    * dejar el índice a medio tocar.
    */
-  private write(article: Article): void {
+  private write(article: Article, revision: number): void {
     this.ensureSkusAreFree(article);
 
     // El artículo pudo dejar de usar skus: se liberan antes de reclamar los nuevos.
@@ -93,7 +113,7 @@ export default class InMemoryArticleRepository implements ArticleRepository {
       this.skuOwner.set(variant.sku, article.id);
     }
 
-    this.stored.set(article.id, article);
+    this.stored.set(article.id, { article, revision });
   }
 
   /** El sku es único en todo el catálogo: el de otro artículo es un rechazo. */
@@ -121,7 +141,7 @@ export default class InMemoryArticleRepository implements ArticleRepository {
 
     // Un solo plegado por artículo: el filtro y el orden reusan la misma clave.
     const entries: FoldedArticle[] = [...this.stored.values()].map(
-      (article) => ({ article, key: foldText(article.name) }),
+      ({ article }) => ({ article, key: foldText(article.name) }),
     );
 
     // Copia ordenada: el orden guardado no cambia por consultar.

@@ -247,3 +247,48 @@ export const representsSameRequest = (
   valuesKey(stored.attributes) === valuesKey(candidate.attributes) &&
   variantsKey(stored.variants) === variantsKey(candidate.variants) &&
   keptInformedPlaces(stored, candidate, informedVariants);
+
+/** Los valores en el orden guardado, como par comparable. */
+const orderedValuesKey = (values: readonly ArticleAttributeValue[]): string =>
+  JSON.stringify(
+    values.map(({ attributeId, value }): ValuePair => [attributeId, value]),
+  );
+
+/**
+ * Indica si el candidato reconstruido desde el estado nuevo ya está guardado (S5).
+ *
+ * Es el predicado del reintento de una actualización, no el del alta: acá la
+ * entrada puede ser parcial, así que el candidato se reconstruye **desde la foto
+ * nueva** con la misma entrada (L7) y se compara entero con ella — nombre,
+ * categoría, los valores del artículo en su orden y las variantes en su orden con
+ * nombre y valores.
+ *
+ * El id y el sku se comparan **sólo cuando el llamador los informó**: si el motor
+ * los generó, cambian en cada reconstrucción y compararlos convertiría todo
+ * reintento en conflicto (S5). Si el llamador los informó, en cambio, son parte de
+ * lo pedido: un cambio de sku que no llegó a guardarse tiene que verse como
+ * conflicto y no como reintento aplicado.
+ */
+export const representsAppliedUpdate = (
+  stored: Article,
+  candidate: Article,
+  informedVariants: readonly ArticleVariantInput[],
+): boolean =>
+  stored.name === candidate.name &&
+  stored.categoryId === candidate.categoryId &&
+  orderedValuesKey(stored.attributes) ===
+    orderedValuesKey(candidate.attributes) &&
+  stored.variants.length === candidate.variants.length &&
+  stored.variants.every((variant, index) => {
+    const rebuilt = candidate.variants[index];
+    const informed = informedVariants[index];
+
+    return (
+      rebuilt !== undefined &&
+      variant.name === rebuilt.name &&
+      orderedValuesKey(variant.attributes) ===
+        orderedValuesKey(rebuilt.attributes) &&
+      (informed?.id === undefined || variant.id === rebuilt.id) &&
+      (informed?.sku === undefined || variant.sku === rebuilt.sku)
+    );
+  });

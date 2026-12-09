@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { ArticleStaleError } from "../../src/core/application/article/articleErrors.js";
 import Category from "../../src/core/domain/category/category.js";
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Article from "../../src/core/domain/article/article.js";
@@ -115,7 +116,7 @@ describe("InMemoryArticleRepository", () => {
     await repository.insert(articleOf("p-1", "iPhone 14"));
 
     const updated = articleOf("p-1", "iPhone 15");
-    await repository.update(updated);
+    await repository.update(updated, 1);
 
     expect(await repository.findById("p-1")).toBe(updated);
   });
@@ -285,7 +286,7 @@ describe("InMemoryArticleRepository: unicidad de sku (S21)", () => {
     await repository.insert(articleConSku("p-1", "iPhone 14", "SKU-1"));
 
     const updated = articleConSku("p-1", "iPhone 15", "SKU-1");
-    await repository.update(updated);
+    await repository.update(updated, 1);
 
     expect(await repository.findById("p-1")).toBe(updated);
     expect(await repository.findByVariantSku("SKU-1")).toBe(updated);
@@ -294,7 +295,7 @@ describe("InMemoryArticleRepository: unicidad de sku (S21)", () => {
   it("libera al guardar los skus que el artículo dejó de usar", async () => {
     const repository = new InMemoryArticleRepository();
     await repository.insert(articleConSku("p-1", "iPhone 14", "SKU-1"));
-    await repository.update(articleConSku("p-1", "iPhone 15", "SKU-2"));
+    await repository.update(articleConSku("p-1", "iPhone 15", "SKU-2"), 1);
 
     expect(await repository.findByVariantSku("SKU-1")).toBeNull();
 
@@ -358,7 +359,7 @@ describe("InMemoryArticleRepository: colisión de id (S22)", () => {
     const repository = await repositoryWith([articleOf("p-1", "iPhone 14")]);
 
     const rejection = await rejectionOf(() =>
-      repository.update(articleConSku("p-9", "iPhone 15", "SKU-9")),
+      repository.update(articleConSku("p-9", "iPhone 15", "SKU-9"), 1),
     );
 
     expect(rejection).toMatchObject({ code: "ARTICLE_NOT_FOUND" });
@@ -384,7 +385,7 @@ describe("InMemoryArticleRepository: colisión de id (S22)", () => {
     ).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
     expect(
       await rejectionOf(() =>
-        repository.update(articleConSku("p-2", "iPhone 15", "SKU-1")),
+        repository.update(articleConSku("p-2", "iPhone 15", "SKU-1"), 1),
       ),
     ).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
 
@@ -446,7 +447,7 @@ describe("InMemoryArticleRepository: el rechazo no toca el índice", () => {
     ]);
 
     const rejection = await rejectionOf(() =>
-      repository.update(articleConSkus("p-2", ["SKU-1"])),
+      repository.update(articleConSkus("p-2", ["SKU-1"]), 1),
     );
 
     expect(rejection).toBeInstanceOf(SkuAlreadyExistsError);
@@ -475,5 +476,83 @@ describe("InMemoryArticleRepository: el rechazo no toca el índice", () => {
     expect(after.items.map((article) => article.id)).toEqual(["p-1"]);
     expect((await repository.findByVariantSku("SKU-9"))?.id).toBe("p-1");
     expect(await repository.findById("p-2")).toBeNull();
+  });
+});
+
+describe("InMemoryArticleRepository: revisión por artículo (S2-S4, S6)", () => {
+  it("guarda la revisión 1 en el alta y la sube a 2 en la actualización", async () => {
+    const repository = new InMemoryArticleRepository();
+    await repository.insert(articleConSku("p-1", "iPhone 14", "SKU-1"));
+
+    expect((await repository.stateOf("p-1"))?.revision).toBe(1);
+
+    const updated = articleConSku("p-1", "iPhone 15", "SKU-2");
+    await repository.update(updated, 1);
+
+    expect(await repository.stateOf("p-1")).toEqual({
+      article: updated,
+      revision: 2,
+    });
+    expect(await repository.findById("p-1")).toBe(updated);
+    // El índice acompaña a la revisión: el sku viejo se libera y el nuevo se toma.
+    expect(await repository.findByVariantSku("SKU-1")).toBeNull();
+    expect((await repository.findByVariantSku("SKU-2"))?.id).toBe("p-1");
+  });
+
+  it("devuelve null en stateOf cuando no tiene el artículo", async () => {
+    const repository = await repositoryWith([articleOf("p-1", "iPhone 14")]);
+
+    expect(await repository.stateOf("p-9")).toBeNull();
+  });
+
+  it("rechaza con ARTICLE_STALE una revisión que no es la guardada sin escribir", async () => {
+    const stored = articleConSku("p-1", "iPhone 14", "SKU-1");
+    const repository = await repositoryWith([stored]);
+    const before = await repository.search({ offset: 0, limit: 20 });
+
+    const rejection = await rejectionOf(() =>
+      repository.update(articleConSku("p-1", "iPhone 15", "SKU-2"), 2),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleStaleError);
+    expect(rejection).toMatchObject({
+      code: "ARTICLE_STALE",
+      articleId: "p-1",
+      expectedRevision: 2,
+    });
+    expect(rejection.message).toContain("p-1");
+    // Ni el artículo ni el índice de sku se tocan: la foto vieja no escribe.
+    expect(await repository.stateOf("p-1")).toEqual({
+      article: stored,
+      revision: 1,
+    });
+    expect(await repository.findByVariantSku("SKU-1")).toBe(stored);
+    expect(await repository.findByVariantSku("SKU-2")).toBeNull();
+    expect(await repository.search({ offset: 0, limit: 20 })).toEqual(before);
+  });
+
+  it("rechaza con ARTICLE_STALE antes que con SKU_ALREADY_EXISTS y deja el índice intacto", async () => {
+    const first = articleConSku("p-1", "iPhone 14", "SKU-1");
+    const second = articleConSku("p-2", "iPhone 15", "SKU-2");
+    const repository = await repositoryWith([first, second]);
+
+    // Revisión vencida **y** un sku que ya es de otro artículo: la foto vieja gana,
+    // porque el sku puede estar tomado justamente por el cambio del otro (S6).
+    const rejection = await rejectionOf(() =>
+      repository.update(articleConSku("p-2", "iPhone 16", "SKU-1"), 2),
+    );
+
+    expect(rejection).toBeInstanceOf(ArticleStaleError);
+    expect(rejection).toMatchObject({
+      code: "ARTICLE_STALE",
+      articleId: "p-2",
+      expectedRevision: 2,
+    });
+    expect(await repository.stateOf("p-2")).toEqual({
+      article: second,
+      revision: 1,
+    });
+    expect((await repository.findByVariantSku("SKU-1"))?.id).toBe("p-1");
+    expect((await repository.findByVariantSku("SKU-2"))?.id).toBe("p-2");
   });
 });

@@ -102,17 +102,24 @@ A port per aggregate. Every port ships an in-memory implementation under
 
 - `AttributeRepository` — `findById`, `findAll`, `save`, `remove`.
 - `CategoryRepository` — `findById`, `save`, `remove`, `search`.
-- `ArticleRepository` — `findById`, `findByVariantSku`, `insert`, `update`,
-  `remove`, `search`. The two writes carry their intent: `insert` rejects a taken
-  id with `ARTICLE_ALREADY_EXISTS`, `update` rejects an absent one with
-  `ARTICLE_NOT_FOUND`, and both check and write in the same tick, before touching a
-  single index, so two concurrent creates of the same id cannot both pass. Both
-  also reject with `SkuAlreadyExistsError` when a variant sku already belongs to
-  another article; the skus of the article itself do not count, because an update
-  replaces the whole set while they still exist. The in-memory adapter keeps a
-  `sku → id` index, refreshes it on every write and releases it on remove; a real
-  adapter enforces both guarantees with unique indexes. `findByVariantSku` answers
-  which article owns a variant sku.
+- `ArticleRepository` — `findById`, `stateOf`, `findByVariantSku`, `insert`,
+  `update`, `remove`, `search`. Every stored article carries a **revision**: `insert`
+  stores it at 1 and `update` writes the next one. `stateOf` answers the article
+  plus its revision, for whoever is about to write; `findById` stays for readers,
+  and the article query does not need a revision. `update` demands the revision the
+  writer read, `expectedRevision`, and refuses before writing in a fixed order: an
+  absent id is `ARTICLE_NOT_FOUND`, a revision that is not the stored one is
+  `ARTICLE_STALE`, and only then a sku that already belongs to another article is
+  `SkuAlreadyExistsError`. A stale snapshot is judged first because that sku may be
+  taken precisely by the change the other writer made, so judging the content of an
+  old snapshot would confuse (S6). With the revision up to date the sku is judged
+  as before, and the skus of the article itself do not count, because an update
+  replaces the whole set while they still exist. Every write checks and writes in
+  the same tick, before touching a single index, so two concurrent creates of the
+  same id cannot both pass. The in-memory adapter keeps a `sku → id` index,
+  refreshes it on every write and releases it on remove; a real adapter enforces
+  both guarantees with unique indexes. `findByVariantSku` answers which article
+  owns a variant sku.
 - `CompatibilityRepository` — `findById`, `findByArticleId`, `findMatching`,
   `insert`, `remove`, `removeByArticleId`. `insert` rejects a repeated statement
   with `COMPATIBILITY_ALREADY_EXISTS` — the same article and effect over the same
@@ -225,6 +232,35 @@ unless the input informs them, and an `id` the article does not have is
 its sku, and its name defaults to the article name. The informed list fixes the
 resulting set, so the stored variants left out are removed.
 
+`update` demands the revision the editor read. The editor calls
+`stateOf(id)` — the article **and** its revision — shows the form with that
+snapshot, and sends `{ expectedRevision }` together with the changes: the adapter
+compares it with the stored revision in the same tick that it writes, so two
+writers never overwrite each other. A revision that is no longer the stored one
+throws `ARTICLE_STALE` and nothing is written; the caller re-reads the state and
+shows the new snapshot. The revision belongs to the **whole article**, not to a
+field or a variant, so any other change in between — a rename, a variant added,
+removed, renamed or moved to another sku — invalidates the snapshot just the same.
+
+A retry of an update that already landed is **not** a conflict: when the adapter
+reports `ARTICLE_STALE`, the command re-reads the state and rebuilds the candidate
+from that fresh article with the same input — the update is partial, so what the
+input omits keeps what is stored — and compares it with the stored article: same
+name, same category, the same values in order, and the same variants in order with
+their names and values. Equal means that same update is already applied, so it
+returns the stored article and writes nothing; different is a real conflict and the
+`ARTICLE_STALE` stands. Generated variant identity is never compared: a variant
+informed without id or sku gets a new one on every rebuild, which would turn every
+retry into a conflict. If the fresh snapshot no longer accepts the input — the
+variant it moved is gone — the stale error also stands.
+
+Declared limit (S7): moving a variant from one article to another is **not
+atomic**. There is no transfer operation: it is two updates — remove it from one
+article, add it to the other — and in between the sku is free, so another writer
+can take it. The engine has no unit of work across writes and the revision does not
+fix that; a transfer, when needed, goes as an explicit operation with the same
+warning.
+
 Creating with an explicit id is **idempotent by content**: a retry of the same
 request returns the stored article and writes nothing, while the same id with a
 different content keeps failing with `ARTICLE_ALREADY_EXISTS`. "Same request"
@@ -251,6 +287,7 @@ is a retry: every call is a new article.
 
 ```ts
 import { Attribute, Category, ArticleCommands } from "catalog";
+import type { UpdateArticleInput } from "catalog";
 import {
   InMemoryAttributeRepository,
   InMemoryCategoryRepository,
@@ -263,11 +300,23 @@ await attributes.save(new Attribute("a-talle", "Talle", true));
 const categories = new InMemoryCategoryRepository();
 await categories.save(new Category("cat-cel", "Celulares", ["a-marca"]));
 await categories.save(new Category("cat-ropa", "Ropa", ["a-marca", "a-talle"]));
-const articles = new ArticleCommands(
-  new InMemoryArticleRepository(),
-  categories,
-  attributes,
-);
+const articleRepository = new InMemoryArticleRepository();
+const articles = new ArticleCommands(articleRepository, categories, attributes);
+
+/**
+ * What an editor does: read the state — the article and its revision — and then
+ * demand that revision, so a snapshot from before someone else's change is
+ * rejected with `ARTICLE_STALE` instead of overwriting it.
+ */
+const edit = async (id: string, input: UpdateArticleInput) => {
+  const state = await articleRepository.stateOf(id);
+
+  if (state === null) {
+    throw new Error(`no existe el artículo ${id}`);
+  }
+
+  return articles.update(id, input, { expectedRevision: state.revision });
+};
 
 // the id is optional: without it the engine generates one
 await articles.create({
@@ -287,11 +336,11 @@ await articles.create({
 });
 
 // the name changes; values and category are kept
-await articles.update("p-1", { name: "iPhone 15" });
+await edit("p-1", { name: "iPhone 15" });
 
 // `values` replaces the whole set and `categoryId` moves the article, and the
 // domain validates both against the attributes the new category declares
-await articles.update("p-1", {
+await edit("p-1", {
   categoryId: "cat-cel",
   values: [{ attribute: "Marca", value: "Samsung" }],
 });
@@ -312,7 +361,7 @@ await articles.create({
 // an informed `id` is the variant that already exists: it is moved, not deleted
 // and created again, so it keeps its sku and name; the stored variants left out
 // of the list are removed, and an unknown id is `VARIANT_NOT_FOUND`
-await articles.update("p-2", {
+await edit("p-2", {
   variants: [{ id: "v-m", values: [{ attribute: "Talle", value: "XL" }] }],
 });
 
@@ -496,6 +545,7 @@ stable `code`, and the message says what is wrong in Spanish.
 | `CategoryAlreadyExistsError`          | `CATEGORY_ALREADY_EXISTS`      | application |
 | `ArticleNotFoundError`                | `ARTICLE_NOT_FOUND`            | application |
 | `ArticleAlreadyExistsError`           | `ARTICLE_ALREADY_EXISTS`       | application |
+| `ArticleStaleError`                   | `ARTICLE_STALE`                | application |
 | `AttributeNotFoundError`              | `ATTRIBUTE_NOT_FOUND`          | application |
 | `VariantNotFoundError`                | `VARIANT_NOT_FOUND`            | application |
 | `SkuAlreadyExistsError`               | `SKU_ALREADY_EXISTS`           | domain      |

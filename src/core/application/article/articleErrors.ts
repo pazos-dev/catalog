@@ -16,6 +16,26 @@ export class ArticleAlreadyExistsError extends ApplicationError {
   }
 }
 
+/**
+ * La revisión esperada no es la guardada: otro escritor tocó el artículo (S4).
+ *
+ * La revisión es del artículo entero, así que una variante agregada, quitada,
+ * renombrada o con otro sku la sube igual que un cambio de nombre (S2). Cuando el
+ * rechazo llega de una escritura, no se escribió nada.
+ */
+export class ArticleStaleError extends ApplicationError {
+  readonly code = "ARTICLE_STALE";
+
+  constructor(
+    readonly articleId: string,
+    readonly expectedRevision: number,
+  ) {
+    super(
+      `El artículo ${articleId} cambió: se esperaba la revisión ${expectedRevision}`,
+    );
+  }
+}
+
 /** Un valor pide un atributo por nombre y ese atributo no existe en el motor. */
 export class AttributeNotFoundError extends ApplicationError {
   readonly code = "ATTRIBUTE_NOT_FOUND";

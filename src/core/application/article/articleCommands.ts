@@ -13,12 +13,15 @@ import { newId } from "../shared/newId.js";
 import { normalizeName } from "../shared/normalizeName.js";
 import {
   ArticleAlreadyExistsError,
+  ArticleStaleError,
   AttributeNotFoundError,
   ArticleNotFoundError,
   VariantNotFoundError,
 } from "./articleErrors.js";
 import {
   copyInformedInput,
+  type InformedInput,
+  representsAppliedUpdate,
   representsSameRequest,
 } from "./articleIdempotency.js";
 import {
@@ -53,6 +56,11 @@ export interface UpdateArticleInput {
   variants?: readonly ArticleVariantInput[];
 }
 
+/** Lo que el que escribe exige del artículo guardado (S4). */
+export interface UpdateArticleExpectation {
+  readonly expectedRevision: number;
+}
+
 /** Resuelve los valores pedidos por nombre al id del atributo que existe. */
 type ResolveValues = (
   requested: readonly ArticleValueInput[],
@@ -83,6 +91,11 @@ interface AttributeIndex {
  * El alta con id explícito es idempotente por contenido: un reintento idéntico
  * devuelve el artículo guardado sin escribir, y solo un contenido distinto es
  * `ARTICLE_ALREADY_EXISTS` (S23).
+ *
+ * La actualización exige la revisión que el escritor leyó del almacén: una foto
+ * vieja es `ARTICLE_STALE` y no escribe nada (S4). Un reintento de la misma
+ * actualización no es un conflicto: se reconoce por contenido y devuelve lo
+ * guardado sin escribir (S5).
  */
 export default class ArticleCommands {
   private readonly _articleRepository: ArticleRepository;
@@ -150,18 +163,111 @@ export default class ArticleCommands {
     throw new ArticleAlreadyExistsError(article.id);
   }
 
-  async update(id: string, input: UpdateArticleInput): Promise<Article> {
-    const {
-      name: requestedName,
-      categoryId: requestedCategoryId,
-      values,
-      variants,
-    } = input;
+  async update(
+    id: string,
+    input: UpdateArticleInput,
+    expectation: UpdateArticleExpectation,
+  ): Promise<Article> {
+    const { values, variants } = input;
     // La entrada informada se copia antes de la primera espera, igual que en el
     // alta: `resolve` corre después de dos `await` y no puede leer los objetos
     // del llamador, que sigue vivo y puede mutarlos (S23).
     const informed = copyInformedInput({ values, variants });
     const current = await this.existing(id);
+    // El candidato se arma y se valida antes de tocar el almacén: lo inválido
+    // nunca llega al adaptador.
+    const article = await this.updated(current, input, informed);
+
+    // La revisión esperada viaja al adaptador, que chequea y escribe en el mismo
+    // tick: una foto vieja no escribe nada (S4).
+    try {
+      await this._articleRepository.update(
+        article,
+        expectation.expectedRevision,
+      );
+    } catch (error) {
+      if (!(error instanceof ArticleStaleError)) {
+        throw error;
+      }
+
+      return this.appliedOrConflict(id, input, informed, error);
+    }
+
+    return article;
+  }
+
+  /**
+   * Devuelve el artículo cuando la actualización ya estaba aplicada, o el rechazo.
+   *
+   * Con la revisión vencida no se sabe si otro escritor cambió el artículo o si
+   * esta misma actualización se guardó y se perdió la respuesta. Se relee el
+   * estado y se reconstruye el candidato **desde esa foto** con la misma entrada:
+   * si coincide con lo guardado, la actualización ya está aplicada y se devuelve
+   * sin escribir. Un candidato distinto es un conflicto real y el rechazo original
+   * sigue en pie (S5, L7).
+   */
+  private async appliedOrConflict(
+    id: string,
+    input: UpdateArticleInput,
+    informed: InformedInput,
+    stale: ArticleStaleError,
+  ): Promise<Article> {
+    const state = await this._articleRepository.stateOf(id);
+
+    if (state === null) {
+      throw new ArticleNotFoundError(id);
+    }
+
+    const candidate = await this.rebuiltOrNull(state.article, input, informed);
+
+    if (
+      candidate === null ||
+      !representsAppliedUpdate(
+        state.article,
+        candidate,
+        informed.variants ?? [],
+      )
+    ) {
+      throw stale;
+    }
+
+    return state.article;
+  }
+
+  /**
+   * El candidato reconstruido desde lo guardado, o `null` si esa foto no lo admite.
+   *
+   * Lo que la foto vieja aceptaba puede no existir en la nueva —la variante que se
+   * movía, la categoría o un atributo—: la reconstrucción revienta y la
+   * actualización no está aplicada, así que el caso de uso conserva el rechazo de
+   * la revisión en vez de reportar el error del contenido.
+   */
+  private async rebuiltOrNull(
+    current: Article,
+    input: UpdateArticleInput,
+    informed: InformedInput,
+  ): Promise<Article | null> {
+    try {
+      return await this.updated(current, input, informed);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Arma el artículo que resulta de aplicar la entrada sobre el guardado.
+   *
+   * Es el mismo armado en la primera escritura y en el reintento: el candidato
+   * del reintento se reconstruye desde la foto nueva, no desde la vieja que trajo
+   * la entrada; el `update` es parcial, así que lo omitido conserva lo guardado
+   * (S5, L7).
+   */
+  private async updated(
+    current: Article,
+    input: UpdateArticleInput,
+    informed: InformedInput,
+  ): Promise<Article> {
+    const { name: requestedName, categoryId: requestedCategoryId } = input;
     // Omitido es `undefined`, nunca `null`: lo demás lo juzga el dominio.
     const name = requestedName === undefined ? current.name : requestedName;
     // La categoría se revalida aunque solo cambie el nombre: si sumó un atributo,
@@ -179,7 +285,7 @@ export default class ArticleCommands {
       current,
     );
 
-    const article = new Article({
+    return new Article({
       id: current.id,
       name,
       category,
@@ -187,12 +293,6 @@ export default class ArticleCommands {
       values: resolved.values,
       variants: resolved.variants,
     });
-
-    // El artículo existe porque `existing` lo encontró; el adaptador lo exige de
-    // nuevo en el mismo tick, así que un borrado en el medio rechaza (S22).
-    await this._articleRepository.update(article);
-
-    return article;
   }
 
   async remove(id: string): Promise<void> {
