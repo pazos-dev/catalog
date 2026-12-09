@@ -202,23 +202,24 @@ ni duplicar. Contrato:
 
 ## Tasks
 
-| ID  | Specs   | Qué entrega                                                                                                         | Commit              |
-| --- | ------- | ------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| T1  | S1-S2   | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria                                      | `5e14754`           |
-| T2  | S5-S6   | Nombres coherentes (`attributeIds`), README real, `odd/` al día                                                     | `b967753`           |
-| T3  | S7      | `Product` que deduce sus atributos de la categoría                                                                  | `58cd32e`           |
-| T4a | S9      | Puertos de repositorio asíncronos (dominio intacto)                                                                 | `abcc6bc`           |
-| T4b | S8      | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto                                  | `d7614d3`           |
-| T5  | S10     | Consulta de categorías: búsqueda paginada, `foldText` y README                                                      | `feb2ddf`           |
-| T6  | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                               | `este commit`       |
-| T7  | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions` | `este commit`       |
-| T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                    | `3666edd..14fd21a`  |
-| T9  | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                  | `2091d5f`           |
-| T10 | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                         | `f234f25`+`16c5147` |
-| T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                         | `45edcbf`+`bc20078` |
-| T12 | S21     | Unicidad de sku en el adaptador: error al dominio, indice `sku → id` y sin pre-chequeo en el motor                  | `dc5cdc4`           |
-| T13 | S22     | La colision de id la rechaza el adaptador: `insert`/`update` en el puerto y sin `ensureIdIsFree`                    | `8d545e4`           |
-| T14 | S23     | Alta idempotente por contenido: reintento identico devuelve el guardado, contenido distinto sigue siendo error      | `0ff0cbd`           |
+| ID  | Specs   | Qué entrega                                                                                                                             | Commit              |
+| --- | ------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| T1  | S1-S2   | Borrado del motor viejo; `Attribute` y `Category` con getters; repo en memoria                                                          | `5e14754`           |
+| T2  | S5-S6   | Nombres coherentes (`attributeIds`), README real, `odd/` al día                                                                         | `b967753`           |
+| T3  | S7      | `Product` que deduce sus atributos de la categoría                                                                                      | `58cd32e`           |
+| T4a | S9      | Puertos de repositorio asíncronos (dominio intacto)                                                                                     | `abcc6bc`           |
+| T4b | S8      | Capa de aplicación de categoría: alta, baja y actualización; `search` en el puerto                                                      | `d7614d3`           |
+| T5  | S10     | Consulta de categorías: búsqueda paginada, `foldText` y README                                                                          | `feb2ddf`           |
+| T6  | S8-S10  | Sin comprobaciones repetidas: guards una sola vez, escritura diferida, `resolveBound`                                                   | `este commit`       |
+| T7  | S1-S6   | `package.json` verificado: script `demo` muerto eliminado, test que fija exports/scripts, README sin `./extensions`                     | `este commit`       |
+| T8  | S11-S13 | Capa de aplicación de producto: puerto y adaptador, comandos y consulta paginada                                                        | `3666edd..14fd21a`  |
+| T9  | S14     | La consulta de producto informa el total del catálogo, aparte del total del filtro                                                      | `2091d5f`           |
+| T10 | S15     | Rename completo: `Product` → `Article`, codigos, barrels y tests, sin alias                                                             | `f234f25`+`16c5147` |
+| T11 | S16-S20 | Variantes en el Article: type derivado, sku unico, variante base y comandos                                                             | `45edcbf`+`bc20078` |
+| T12 | S21     | Unicidad de sku en el adaptador: error al dominio, indice `sku → id` y sin pre-chequeo en el motor                                      | `dc5cdc4`           |
+| T13 | S22     | La colision de id la rechaza el adaptador: `insert`/`update` en el puerto y sin `ensureIdIsFree`                                        | `8d545e4`           |
+| T14 | S23     | Alta idempotente por contenido: reintento identico devuelve el guardado, contenido distinto sigue siendo error                          | `0ff0cbd`           |
+| T15 | S20     | `update` conserva la identidad de la variante: id obligatorio para actualizar, `VARIANT_NOT_FOUND` si es ajena, sin regenerar id ni sku |                     |
 
 T4 se partió en dos unidades porque el cambio de contrato de los puertos (S9) se revisa
 solo, sin la capa de aplicación encima. T4b trae el adaptador en memoria con `search`
@@ -492,15 +493,24 @@ Decisión del dueño: "Automática: hereda el nombre del artículo". Contrato:
 - Con atributos que crean variante, el consumidor informa las variantes. Ninguna es
   `ARTICLE_INVALID`: no se inventan combinaciones.
 
-S20. **`create` identifica variantes y `update` reemplaza el juego.** Pedido: "tiene uqe ser
+S20. **`create` completa variantes y `update` conserva su identidad.** Pedido original: "tiene uqe ser
 inteligente en create article si se recibe un articulo que es variante lo debe identificar y hacer su
-variante". Decisiones del dueño: combinaciones "Solo las que recibe"; update "Reemplaza el juego
-completo". Contrato:
+variante". Correcciones del dueño sobre la actualización: "el update cuando se actualiza un producto
+con variante se debe mover no borrar y crear" y "estricto se manda id de lo que se va actualizar
+obligado". Contrato:
 
 - `create({ id?, name, categoryId, values?, variants? })` y `update(id, { name?, categoryId?, values?,
-variants? })`; lo omitido conserva su valor actual y `variants` reemplaza el juego completo.
+variants? })`; lo omitido conserva su valor actual.
 - `variants` es `[{ id?, sku?, name?, values?: [{ attribute, value }] }]` con `attribute` por
   **nombre**, igual que en `values`: una sola lectura del puerto de atributos para ambos.
+- En el alta el motor completa lo que falta: id, nombre y sku de cada variante.
+- En la actualización la identidad se conserva: la variante informada **con `id`** es la que ya existe
+  y mantiene su id, y conserva su nombre y su sku salvo que se informen; la informada **sin `id`** es
+  nueva y el motor le genera id y, si falta, sku. Un `id` que no pertenece al artículo se rechaza con
+  `VARIANT_NOT_FOUND`: el llamador no inventa identidades.
+- Las variantes guardadas que no se informan se quitan: la lista informada fija el juego resultante.
+- Un id de variante no se revalida en la actualización: si existía, ya estaba; la unicidad la
+  garantiza el almacén (S9 de `odd/tasks/actualizacion-optimista.md`).
 - El motor decide qué es de variante por `Attribute.createsVariant`: un valor de atributo de variante
   informado en `values` (nivel artículo) es `ARTICLE_INVALID`, y un valor de atributo fijo dentro de
   una variante también.
@@ -630,3 +640,11 @@ L33. Cerrado el pendiente que dejó L31: `update` copia la entrada informada ant
 con `copyInformedInput`, igual que el alta, así que mutar `values` o `variants` mientras el caso de uso
 espera no cambia lo que se valida ni lo que se guarda. La copia conserva `null`, que sigue fallando con
 `ARTICLE_INVALID`. Issue #1. `update` sigue sin veredicto de idempotencia, que es otra decisión.
+
+L34. Corrección del dueño sobre la actualización con variantes, que cambia S20: "el update cuando se
+actualiza un producto con variante se debe mover no borrar y crear" y "estricto se manda id de lo que
+se va actualizar obligado". La regla vigente hasta acá —"`update` reemplaza el juego completo"— le
+regeneraba el id y el sku a cada variante informada sin identidad: borraba y creaba aunque la variante
+siguiera existiendo. Ahora la identidad se conserva por `id`, el `id` es obligatorio para actualizar una
+variante existente y un `id` ajeno es `VARIANT_NOT_FOUND`. Y sobre la unicidad: "el id es unico y listo
+asi es como tinee que ser ssi no es unico es un error de infraestructura" — el motor no la revalida.

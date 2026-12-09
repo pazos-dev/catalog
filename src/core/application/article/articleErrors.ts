@@ -24,3 +24,20 @@ export class AttributeNotFoundError extends ApplicationError {
     super(`No existe el atributo ${attributeName}`);
   }
 }
+
+/**
+ * La actualización informa una variante con un id que el artículo no tiene.
+ *
+ * La identidad no se inventa: un id informado es la variante que ya existe, y
+ * uno ajeno es un error del llamador (S20, L34).
+ */
+export class VariantNotFoundError extends ApplicationError {
+  readonly code = "VARIANT_NOT_FOUND";
+
+  constructor(
+    readonly articleId: string,
+    readonly variantId: string,
+  ) {
+    super(`No existe la variante ${variantId} en el artículo ${articleId}`);
+  }
+}

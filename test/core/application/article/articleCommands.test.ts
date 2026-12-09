@@ -8,6 +8,7 @@ import {
   AttributeNotFoundError,
   ArticleAlreadyExistsError,
   ArticleNotFoundError,
+  VariantNotFoundError,
 } from "../../../../src/core/application/article/articleErrors.js";
 import ApplicationError from "../../../../src/core/application/shared/applicationError.js";
 import Attribute from "../../../../src/core/domain/attribute/attribute.js";
@@ -1558,7 +1559,7 @@ describe("ArticleCommands: variantes del artículo", () => {
     expect(counting.findByIdCalls).toBe(0);
   });
 
-  it("reemplaza el juego completo de variantes en la actualización", async () => {
+  it("fija el juego resultante con la lista informada de variantes", async () => {
     const { articles, commands } = await scenario();
     await commands.create({
       id: "p-1",
@@ -1687,6 +1688,172 @@ describe("ArticleCommands: variantes del artículo", () => {
     );
     expect(recording.saved).toBe(0);
     expect(await articles.findById("p-1")).toBeNull();
+  });
+});
+
+describe("ArticleCommands: la actualización conserva la identidad de las variantes", () => {
+  /** Una remera de `Ropa` con dos variantes que llevan id, nombre y sku propios. */
+  const remera = async (commands: ArticleCommands): Promise<Article> =>
+    commands.create({
+      id: "p-1",
+      name: "Remera",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [
+        {
+          id: "v-m",
+          name: "Remera M",
+          sku: "SKU-M",
+          values: [{ attribute: "Talle", value: "M" }],
+        },
+        {
+          id: "v-l",
+          name: "Remera L",
+          sku: "SKU-L",
+          values: [{ attribute: "Talle", value: "L" }],
+        },
+      ],
+    });
+
+  it("conserva el id y el sku de la variante que ya existe cuando no se informan", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await remera(commands);
+    const writesAfterCreate = recording.saved;
+
+    const updated = await commands.update("p-1", {
+      variants: [{ id: "v-m" }],
+    });
+
+    // La variante se mueve con su identidad: no es un borrado y un alta nueva.
+    expect(updated.variants.map((variant) => variant.id)).toEqual(["v-m"]);
+    expect(updated.variants.map((variant) => variant.sku)).toEqual(["SKU-M"]);
+    expect(updated.variants[0]!.sku).toBe(stored.variants[0]!.sku);
+    expect(recording.saved).toBe(writesAfterCreate + 1);
+    expect(await articles.findById("p-1")).toBe(updated);
+  });
+
+  it("conserva el nombre propio de la variante y no le pone el del artículo", async () => {
+    const { commands } = await scenario();
+    await remera(commands);
+
+    const updated = await commands.update("p-1", {
+      variants: [{ id: "v-m" }],
+    });
+
+    expect(updated.name).toBe("Remera");
+    expect(updated.variants[0]!.name).toBe("Remera M");
+  });
+
+  it("conserva los valores de la variante cuando no se informan", async () => {
+    const { commands } = await scenario();
+    await remera(commands);
+
+    const updated = await commands.update("p-1", {
+      variants: [{ id: "v-l" }],
+    });
+
+    expect(updated.variants[0]!.attributes).toEqual([
+      { attributeId: "a-talle", value: "L" },
+    ]);
+  });
+
+  it("reemplaza los valores informados de la variante que ya existe", async () => {
+    const { commands } = await scenario();
+    await remera(commands);
+
+    const updated = await commands.update("p-1", {
+      variants: [{ id: "v-m", values: [{ attribute: "Talle", value: "S" }] }],
+    });
+
+    expect(updated.variants.map((variant) => variant.id)).toEqual(["v-m"]);
+    expect(updated.variants[0]!.sku).toBe("SKU-M");
+    expect(updated.variants[0]!.attributes).toEqual([
+      { attributeId: "a-talle", value: "S" },
+    ]);
+  });
+
+  it("reemplaza el nombre y el sku informados de la variante que ya existe", async () => {
+    const { commands } = await scenario();
+    await remera(commands);
+
+    const updated = await commands.update("p-1", {
+      variants: [{ id: "v-m", name: "Remera chica", sku: "SKU-S" }],
+    });
+
+    expect(updated.variants.map((variant) => variant.id)).toEqual(["v-m"]);
+    expect(updated.variants[0]!.name).toBe("Remera chica");
+    expect(updated.variants[0]!.sku).toBe("SKU-S");
+  });
+
+  it("genera el id y el sku de la variante que no informa id", async () => {
+    const { articles, commands } = await scenario();
+    const stored = await remera(commands);
+
+    const updated = await commands.update("p-1", {
+      variants: [{ values: [{ attribute: "Talle", value: "XL" }] }],
+    });
+
+    expect(updated.variants).toHaveLength(1);
+    expect(updated.variants[0]!.id).not.toBe("");
+    expect(updated.variants[0]!.id).not.toBe(stored.variants[0]!.id);
+    expect(updated.variants[0]!.id).not.toBe(stored.variants[1]!.id);
+    expect(updated.variants[0]!.sku).not.toBe("");
+    expect(updated.variants[0]!.sku).not.toBe("SKU-M");
+    expect(updated.variants[0]!.sku).not.toBe("SKU-L");
+    expect(updated.variants[0]!.name).toBe("Remera");
+    expect(await articles.findById("p-1")).toBe(updated);
+  });
+
+  it("rechaza un id de variante que no pertenece al artículo sin escribir", async () => {
+    const { articles, recording, commands } = await scenario();
+    const stored = await remera(commands);
+    const writesAfterCreate = recording.saved;
+
+    const rejection = await rejectionOf(() =>
+      commands.update("p-1", { variants: [{ id: "v-ajena" }] }),
+    );
+
+    expect(rejection).toBeInstanceOf(VariantNotFoundError);
+    expect(rejection).toMatchObject({
+      code: "VARIANT_NOT_FOUND",
+      articleId: "p-1",
+      variantId: "v-ajena",
+    });
+    expect(rejection.message).toBe(
+      "No existe la variante v-ajena en el artículo p-1",
+    );
+    expect(recording.saved).toBe(writesAfterCreate);
+    expect(await articles.findById("p-1")).toBe(stored);
+  });
+
+  it("quita las variantes guardadas que no se informan", async () => {
+    const { articles, commands } = await scenario();
+    await remera(commands);
+
+    const updated = await commands.update("p-1", {
+      variants: [{ id: "v-l" }],
+    });
+
+    expect(updated.variants.map((variant) => variant.id)).toEqual(["v-l"]);
+    expect(updated.variants.map((variant) => variant.sku)).toEqual(["SKU-L"]);
+    expect(await articles.findById("p-1")).toBe(updated);
+  });
+
+  it("sigue generando la identidad de la variante en el alta", async () => {
+    const { commands } = await scenario();
+
+    const article = await commands.create({
+      id: "p-2",
+      name: "Buzo",
+      categoryId: ROPA,
+      values: marcaDeRopa(),
+      variants: [{ values: [{ attribute: "Talle", value: "M" }] }],
+    });
+
+    expect(article.variants[0]!.id).not.toBe("");
+    expect(article.variants[0]!.sku).not.toBe("");
+    // Sin nombre propio, la variante del alta hereda el del artículo.
+    expect(article.variants[0]!.name).toBe("Buzo");
   });
 });
 

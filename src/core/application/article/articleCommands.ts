@@ -5,6 +5,7 @@ import type CategoryRepository from "../../domain/category/categoryRepository.js
 import Article, {
   type ArticleAttributeValue,
 } from "../../domain/article/article.js";
+import type ArticleVariant from "../../domain/article/articleVariant.js";
 import type { ArticleVariantData } from "../../domain/article/articleVariant.js";
 import type ArticleRepository from "../../domain/article/articleRepository.js";
 import { CategoryNotFoundError } from "../category/categoryErrors.js";
@@ -14,6 +15,7 @@ import {
   ArticleAlreadyExistsError,
   AttributeNotFoundError,
   ArticleNotFoundError,
+  VariantNotFoundError,
 } from "./articleErrors.js";
 import {
   copyInformedInput,
@@ -43,9 +45,18 @@ export interface UpdateArticleInput {
   name?: string;
   categoryId?: string;
   values?: readonly ArticleValueInput[];
-  /** Reemplaza el juego completo de variantes. */
+  /**
+   * Fija el juego resultante de variantes: las guardadas que no se informan se
+   * quitan. Una variante con `id` es la que ya existe y conserva su identidad;
+   * sin `id` es nueva (S20, L34).
+   */
   variants?: readonly ArticleVariantInput[];
 }
+
+/** Resuelve los valores pedidos por nombre al id del atributo que existe. */
+type ResolveValues = (
+  requested: readonly ArticleValueInput[],
+) => ArticleAttributeValue[];
 
 /** Lo que el constructor del artículo necesita, ya resuelto contra los puertos. */
 interface ResolvedArticle {
@@ -221,9 +232,11 @@ export default class ArticleCommands {
    * la categoría declara, los valores del artículo y los de cada variante.
    *
    * Lo omitido se conserva: `current` es el artículo guardado en la actualización
-   * y `null` en el alta. Sin variantes se arma la variante base con el nombre del
-   * artículo; si la categoría tiene ejes, esa variante no los completa y el
-   * dominio rechaza el artículo: el motor no inventa combinaciones (S19).
+   * y `null` en el alta. Las variantes informadas se resuelven una por una: la
+   * que trae `id` es la guardada y conserva su identidad (L34). Sin variantes se
+   * arma la variante base con el nombre del artículo; si la categoría tiene ejes,
+   * esa variante no los completa y el dominio rechaza el artículo: el motor no
+   * inventa combinaciones (S19).
    */
   private async resolve(
     category: Category,
@@ -250,9 +263,7 @@ export default class ArticleCommands {
     );
 
     /** Los valores pedidos por nombre, resueltos al id del atributo que existe. */
-    const resolveValues = (
-      requested: readonly ArticleValueInput[],
-    ): ArticleAttributeValue[] =>
+    const resolveValues: ResolveValues = (requested) =>
       requested.map(({ attribute, value }) => {
         const { value: attributeName, key } = normalizeName(attribute);
         const existing = index.byName.get(key);
@@ -273,17 +284,62 @@ export default class ArticleCommands {
       variants:
         variants === undefined
           ? this.keptVariants(current, name)
-          : variants.map((variant) => ({
-              id: variant.id === undefined ? newId() : variant.id,
-              name: variant.name === undefined ? name : variant.name,
-              // El sku generado sale del mismo generador opaco que los ids.
-              sku: variant.sku === undefined ? newId() : variant.sku,
-              attributes:
-                variant.values === undefined
-                  ? []
-                  : resolveValues(variant.values),
-            })),
+          : variants.map((variant) =>
+              this.resolvedVariant(current, name, variant, resolveValues),
+            ),
     };
+  }
+
+  /**
+   * Una variante informada, con su identidad ya resuelta.
+   *
+   * En el alta (`current` es `null`) el motor completa lo que falta: id, nombre
+   * y sku (S19). En la actualización el `id` informado nombra la variante que ya
+   * existe y es la que se mueve: conserva su id, su nombre, su sku y sus valores
+   * salvo lo que se informe (S20, L34).
+   */
+  private resolvedVariant(
+    current: Article | null,
+    name: string,
+    variant: ArticleVariantInput,
+    resolveValues: ResolveValues,
+  ): ArticleVariantData {
+    const stored = this.storedVariant(current, variant.id);
+
+    return {
+      id: stored?.id ?? variant.id ?? newId(),
+      name: variant.name ?? stored?.name ?? name,
+      // El sku generado sale del mismo generador opaco que los ids.
+      sku: variant.sku ?? stored?.sku ?? newId(),
+      attributes:
+        variant.values === undefined
+          ? (stored?.attributes ?? [])
+          : resolveValues(variant.values),
+    };
+  }
+
+  /**
+   * La variante guardada con ese id, o `null` si la informada es nueva.
+   *
+   * Un id que el artículo no tiene no es una variante nueva: es un error del
+   * llamador, porque la actualización mueve la que existe y no inventa
+   * identidades (L34). En el alta no hay artículo contra el que comparar.
+   */
+  private storedVariant(
+    current: Article | null,
+    id: string | undefined,
+  ): ArticleVariant | null {
+    if (id === undefined || current === null) {
+      return null;
+    }
+
+    const found = current.variants.find((variant) => variant.id === id);
+
+    if (found === undefined) {
+      throw new VariantNotFoundError(current.id, id);
+    }
+
+    return found;
   }
 
   /**

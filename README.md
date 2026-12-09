@@ -215,7 +215,15 @@ checks and writes in the same tick — the `await` between the command's own rea
 and its write is exactly the window that is now closed. `update` still reads the
 stored article before writing, because it needs it to keep the omitted fields, and
 the adapter demands it again. The article being updated is excluded from the sku
-check because its own skus still exist while the set is replaced.
+check because its own skus still exist while the update is written.
+
+In `update` a variant is identified by its `id`: an informed variant **with** `id`
+is the one already stored, so it keeps its id, its name, its sku and its values
+unless the input informs them, and an `id` the article does not have is
+`VARIANT_NOT_FOUND` — the caller does not invent identities. A variant informed
+**without** `id` is new: the engine generates its id and, if the sku is omitted,
+its sku, and its name defaults to the article name. The informed list fixes the
+resulting set, so the stored variants left out are removed.
 
 Creating with an explicit id is **idempotent by content**: a retry of the same
 request returns the stored article and writes nothing, while the same id with a
@@ -288,21 +296,24 @@ await articles.update("p-1", {
   values: [{ attribute: "Marca", value: "Samsung" }],
 });
 
-// variants arrive by attribute name too; their ids, names and skus are optional
+// variants arrive by attribute name too; in create their ids, names and skus are
+// optional and the engine fills in what is missing
 await articles.create({
   id: "p-2",
   name: "Remera",
   categoryId: "cat-ropa",
   values: [{ attribute: "Marca", value: "Nike" }],
   variants: [
-    { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
-    { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
+    { id: "v-m", sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
+    { id: "v-l", sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
   ],
 });
 
-// `variants` replaces the whole set: one variant is left
+// an informed `id` is the variant that already exists: it is moved, not deleted
+// and created again, so it keeps its sku and name; the stored variants left out
+// of the list are removed, and an unknown id is `VARIANT_NOT_FOUND`
 await articles.update("p-2", {
-  variants: [{ sku: "SKU-XL", values: [{ attribute: "Talle", value: "XL" }] }],
+  variants: [{ id: "v-m", values: [{ attribute: "Talle", value: "XL" }] }],
 });
 
 await articles.remove("p-1");
@@ -486,6 +497,7 @@ stable `code`, and the message says what is wrong in Spanish.
 | `ArticleNotFoundError`                | `ARTICLE_NOT_FOUND`            | application |
 | `ArticleAlreadyExistsError`           | `ARTICLE_ALREADY_EXISTS`       | application |
 | `AttributeNotFoundError`              | `ATTRIBUTE_NOT_FOUND`          | application |
+| `VariantNotFoundError`                | `VARIANT_NOT_FOUND`            | application |
 | `SkuAlreadyExistsError`               | `SKU_ALREADY_EXISTS`           | domain      |
 | `InvalidPageError`                    | `PAGE_INVALID`                 | application |
 | `InvalidCompatibilityError`           | `COMPATIBILITY_INVALID`        | domain      |

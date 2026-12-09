@@ -10,8 +10,10 @@ export interface ArticleValueInput {
  * Una variante pedida: id, nombre y sku opcionales y los valores de los
  * atributos que crean variante, también por nombre.
  *
- * Lo que no llega lo completa el motor: el id y el sku se generan, y el nombre
- * hereda el del artículo cuando no se informa.
+ * Lo que no llega lo completa el motor, distinto en cada camino: en el alta
+ * genera el id y el sku y el nombre hereda el del artículo; en la actualización
+ * el `id` identifica la variante que ya existe y conserva su nombre, su sku y
+ * sus valores, y sólo lo informado los reemplaza (S20).
  */
 export interface ArticleVariantInput {
   readonly id?: string;
