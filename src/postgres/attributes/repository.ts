@@ -1,21 +1,12 @@
 import type { Pool } from "pg";
 
-import Attribute from "../core/domain/attribute/attribute.js";
-import type AttributeRepository from "../core/domain/attribute/attributeRepository.js";
-import foreignKeyViolation from "./foreignKeyViolation.js";
-import { PostgresConstraintError } from "./postgresErrors.js";
-
-/** La fila tal como la devuelve Postgres: un atributo guardado. */
-type AttributeRow = {
-  id: string;
-  name: string;
-  creates_variant: boolean;
-};
-
-const COLUMNS = "id, name, creates_variant";
-
-const toAttribute = (row: AttributeRow): Attribute =>
-  new Attribute(row.id, row.name, row.creates_variant);
+import Attribute from "../../core/domain/attribute/attribute.js";
+import type AttributeRepository from "../../core/domain/attribute/attributeRepository.js";
+import {
+  foreignKeyViolation,
+  PostgresConstraintError,
+} from "../shared/index.js";
+import PostgresAttributeQueries from "./queries.js";
 
 /**
  * Guarda los atributos en PostgreSQL.
@@ -28,26 +19,22 @@ const toAttribute = (row: AttributeRow): Attribute =>
  * La baja no siempre se puede: una categoría que declara el atributo lo necesita
  * para que sus artículos se puedan leer, así que la clave foránea la rechaza y el
  * rechazo nombra el atributo y la categoría que lo declara (S13).
+ *
+ * Las lecturas se delegan a `PostgresAttributeQueries`.
  */
 export default class PostgresAttributeRepository implements AttributeRepository {
-  constructor(private readonly pool: Pool) {}
+  private readonly queries: PostgresAttributeQueries;
+
+  constructor(private readonly pool: Pool) {
+    this.queries = new PostgresAttributeQueries(pool);
+  }
 
   async findById(id: string): Promise<Attribute | null> {
-    const { rows } = await this.pool.query<AttributeRow>(
-      `select ${COLUMNS} from attributes where id = $1`,
-      [id],
-    );
-    const row = rows[0];
-
-    return row === undefined ? null : toAttribute(row);
+    return this.queries.findById(id);
   }
 
   async findAll(): Promise<readonly Attribute[]> {
-    const { rows } = await this.pool.query<AttributeRow>(
-      `select ${COLUMNS} from attributes order by saved_at`,
-    );
-
-    return rows.map(toAttribute);
+    return this.queries.findAll();
   }
 
   async save(attribute: Attribute): Promise<void> {

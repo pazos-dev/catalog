@@ -7,24 +7,25 @@ import {
   ArticleAlreadyExistsError,
   ArticleNotFoundError,
   ArticleStaleError,
-} from "../core/application/article/articleErrors.js";
-import type Article from "../core/domain/article/article.js";
-import type { ArticleAttributeValue } from "../core/domain/article/article.js";
-import { SkuAlreadyExistsError } from "../core/domain/article/articleErrors.js";
+} from "../../core/application/article/articleErrors.js";
+import type Article from "../../core/domain/article/article.js";
+import type { ArticleAttributeValue } from "../../core/domain/article/article.js";
+import { SkuAlreadyExistsError } from "../../core/domain/article/articleErrors.js";
 import type {
   ArticleFilter,
   ArticlePage,
-} from "../core/domain/article/articleQuery.js";
-import type ArticleRepository from "../core/domain/article/articleRepository.js";
-import type { ArticleState } from "../core/domain/article/articleRepository.js";
-import type { ArticleVariantData } from "../core/domain/article/articleVariant.js";
-import { foldText } from "../core/domain/shared/foldText.js";
-import foreignKeyViolation from "./foreignKeyViolation.js";
-import PostgresArticleReader from "./postgresArticleReader.js";
-import { PostgresConstraintError } from "./postgresErrors.js";
-import uniqueViolation from "./uniqueViolation.js";
-import withinSnapshot from "./withinSnapshot.js";
-import withinTransaction from "./withinTransaction.js";
+} from "../../core/domain/article/articleQuery.js";
+import type ArticleRepository from "../../core/domain/article/articleRepository.js";
+import type { ArticleState } from "../../core/domain/article/articleRepository.js";
+import type { ArticleVariantData } from "../../core/domain/article/articleVariant.js";
+import { foldText } from "../../core/domain/shared/foldText.js";
+import {
+  foreignKeyViolation,
+  PostgresConstraintError,
+  uniqueViolation,
+  withinTransaction,
+} from "../shared/index.js";
+import PostgresArticleQueries from "./queries.js";
 
 /** La primera revisión de un artículo: la del alta (S6). */
 const FIRST_REVISION = 1;
@@ -64,27 +65,27 @@ const variantValueRows = `select variant_id, slot, attribute_id, value
  * Todo lo que escribe corre en una transacción: si el sku falla después del
  * compare-and-swap, el `rollback` revierte también la revisión (S10).
  *
- * La reconstrucción del agregado vive en `PostgresArticleReader`, que es la única
- * forma de armarlo: las lecturas se le delegan y la búsqueda le pide los estados de
- * su ventana, para que no haya dos recorridos que puedan discrepar (S17).
+ * La reconstrucción del agregado vive en `PostgresArticleQueries`, que es la única
+ * forma de armarlo: las lecturas se le delegan, para que no haya dos recorridos que
+ * puedan discrepar (S17).
  */
 export default class PostgresArticleRepository implements ArticleRepository {
-  private readonly reader: PostgresArticleReader;
+  private readonly queries: PostgresArticleQueries;
 
   constructor(private readonly pool: Pool) {
-    this.reader = new PostgresArticleReader(pool);
+    this.queries = new PostgresArticleQueries(pool);
   }
 
   async findById(id: string): Promise<Article | null> {
-    return this.reader.findById(id);
+    return this.queries.findById(id);
   }
 
   async stateOf(id: string): Promise<ArticleState | null> {
-    return this.reader.stateOf(id);
+    return this.queries.stateOf(id);
   }
 
   async findByVariantSku(sku: string): Promise<Article | null> {
-    return this.reader.findByVariantSku(sku);
+    return this.queries.findByVariantSku(sku);
   }
 
   async insert(article: Article): Promise<void> {
@@ -167,50 +168,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
   }
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
-    // `null` desactiva el filtro: una sola consulta sirve para los dos casos.
-    const folded = filter.text === undefined ? null : foldText(filter.text);
-    const where = "($1::text is null or strpos(name_folded, $1) > 0)";
-
-    return withinSnapshot(this.pool, async (client) => {
-      // En serie: la conexión de la foto corre una consulta por vez.
-      const page = await client.query<{ id: string }>(
-        `select id from articles
-          where ${where}
-          order by name_folded collate "C", id collate "C"
-          limit $2 offset $3`,
-        [folded, filter.limit, filter.offset],
-      );
-      // Un solo recorrido da los dos conteos: sin filtro valen lo mismo, y con
-      // filtro el del catálogo es el total de la misma pasada.
-      const count = await client.query<{
-        total: number;
-        catalog_total: number;
-      }>(
-        `select count(*)::int as catalog_total,
-                count(*) filter (where ${where})::int as total
-           from articles`,
-        [folded],
-      );
-
-      // Los estados salen del lector, en la misma foto que la ventana.
-      const states = await this.reader.statesOf(
-        client,
-        page.rows.map((row) => row.id),
-      );
-
-      return {
-        // La ventana conserva el orden de la consulta, no el del mapa.
-        items: page.rows.flatMap((row) => {
-          const state = states.get(row.id);
-
-          return state === undefined ? [] : [state.article];
-        }),
-        // Total del filtro completo, no el de la ventana devuelta.
-        total: count.rows[0]?.total ?? 0,
-        // Sin filtro: cuántos artículos hay en el catálogo.
-        catalogTotal: count.rows[0]?.catalog_total ?? 0,
-      };
-    });
+    return this.queries.search(filter);
   }
 
   /**

@@ -5,10 +5,10 @@ import type AttributeRepository from "../core/domain/attribute/attributeReposito
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
 import createSchema, { type CreateSchemaOptions } from "./createSchema.js";
-import PostgresArticleRepository from "./postgresArticleRepository.js";
-import PostgresAttributeRepository from "./postgresAttributeRepository.js";
-import PostgresCategoryRepository from "./postgresCategoryRepository.js";
-import PostgresCompatibilityRepository from "./postgresCompatibilityRepository.js";
+import PostgresArticleRepository from "./articles/repository.js";
+import PostgresAttributeRepository from "./attributes/repository.js";
+import PostgresCategoryRepository from "./categories/repository.js";
+import PostgresCompatibilityRepository from "./compatibilities/repository.js";
 
 /**
  * Acceso a los adaptadores de PostgreSQL: una clase con métodos estáticos que
