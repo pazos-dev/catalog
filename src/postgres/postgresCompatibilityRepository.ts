@@ -265,9 +265,12 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
   private translate(error: unknown, compatibility: Compatibility): unknown {
     const violation = uniqueViolation(error);
 
+    // La firma o el id: dos altas simultáneas del mismo enunciado pueden perder
+    // por cualquiera de las dos claves, y las dos son el mismo duplicado.
     if (
       violation !== null &&
-      violation.constraint === "compatibilities_signature_hash_key"
+      (violation.constraint === "compatibilities_signature_hash_key" ||
+        violation.constraint === "compatibilities_pkey")
     ) {
       return new CompatibilityAlreadyExistsError(compatibility.articleId);
     }
