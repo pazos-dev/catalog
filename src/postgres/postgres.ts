@@ -1,8 +1,10 @@
 import type { Pool } from "pg";
 
+import type ArticleRepository from "../core/domain/article/articleRepository.js";
 import type AttributeRepository from "../core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import createSchema from "./createSchema.js";
+import PostgresArticleRepository from "./postgresArticleRepository.js";
 import PostgresAttributeRepository from "./postgresAttributeRepository.js";
 import PostgresCategoryRepository from "./postgresCategoryRepository.js";
 
@@ -15,6 +17,10 @@ import PostgresCategoryRepository from "./postgresCategoryRepository.js";
  * que el pool apunte ahí: si no coincide, falla en vez de escribir en otro lado.
  */
 export default class Postgres {
+  static articles(pool: Pool): ArticleRepository {
+    return new PostgresArticleRepository(pool);
+  }
+
   static categories(pool: Pool): CategoryRepository {
     return new PostgresCategoryRepository(pool);
   }
