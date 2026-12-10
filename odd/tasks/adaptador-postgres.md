@@ -137,3 +137,26 @@ L11. Orden del dueño: "Sí: commitear en cuatro unidades de trabajo". Quedaron 
 del documento va en su propio commit, como en la entrega anterior: `450e8bf` (esquema, atributos y
 categorías, con las claves foráneas de S13), `1516246` (artículos), `acdf7cd` (compatibilidades),
 `8dcc0fc` (README y parity test) y el commit de este documento.
+
+L12. Revisión nativa (lineage `review-9b72879ff786c905`, tier medium, lentes risk, resilience,
+readability y reliability). El refutador confirmó dos hallazgos graves causados por el candidato y
+quedaron corregidos:
+
+- R3-001: la firma de compatibilidad ordenaba los pares plegados sin deduplicar, así que un objetivo con
+  un par repetido daba otra firma y esquivaba el índice único. Ahora la firma es del conjunto. El
+  guardián del dominio ya rechaza un atributo repetido en el objetivo, así que el hueco no era
+  alcanzable por el agregado: la corrección es la garantía del almacén, que no puede depender de eso.
+- R4-001: la lectura del artículo hacía cinco consultas sueltas sobre el pool, así que una escritura
+  concurrente podía devolver una revisión vieja con listas nuevas. Ahora toda lectura corre en una
+  transacción repetible de sólo lectura, y `findByVariantSku` lee el dueño y el artículo en la misma
+  foto.
+
+La corrección son 139 líneas de diff, dentro del presupuesto de 200. Verificación: `pnpm typecheck`
+limpio, `pnpm test` con 399 pruebas en 25 archivos, `prettier --check` limpio.
+
+L13. La revisión quedó trabada en `correction_required`: el `collectBinding` del plan de corrección que
+emite STATUS (`sha256:b89dd4b0…` al normalizarlo) es rechazado por el capturador como viejo, que espera
+`sha256:e125cfc0…`. Se probaron las dos formas que admite la herramienta (objeto y cadena serializada)
+con el binding exacto, sin reconstruirlo. No se insiste: es un defecto del proveedor, no del candidato.
+El código y su corrección están commiteados y verdes; lo que falta es el cierre de la autoridad.
+

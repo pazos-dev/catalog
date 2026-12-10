@@ -50,7 +50,8 @@ const signatureOf = (compatibility: Compatibility): string =>
   JSON.stringify([
     compatibility.articleId,
     compatibility.effect,
-    compatibility.target.map(pairKey).sort(),
+    // Conjunto, no lista: el mismo par repetido es el mismo hecho (S11).
+    [...new Set(compatibility.target.map(pairKey))].sort(),
   ]);
 
 /**

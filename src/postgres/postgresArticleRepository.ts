@@ -93,19 +93,31 @@ export default class PostgresArticleRepository implements ArticleRepository {
   }
 
   async stateOf(id: string): Promise<ArticleState | null> {
-    const states = await this.loadStates([id]);
+    return this.withinSnapshot(async (client) => {
+      const states = await this.loadStates(client, [id]);
 
-    return states.get(id) ?? null;
+      return states.get(id) ?? null;
+    });
   }
 
   async findByVariantSku(sku: string): Promise<Article | null> {
-    const { rows } = await this.pool.query<{ article_id: string }>(
-      "select article_id from article_variants where sku = $1",
-      [sku],
-    );
-    const owner = rows[0];
+    return this.withinSnapshot(async (client) => {
+      const { rows } = await client.query<{ article_id: string }>(
+        "select article_id from article_variants where sku = $1",
+        [sku],
+      );
+      const owner = rows[0];
 
-    return owner === undefined ? null : this.findById(owner.article_id);
+      if (owner === undefined) {
+        return null;
+      }
+
+      // El dueño y el artículo se leen en la misma foto: si el sku se movió en el
+      // medio, la lectura no inventa un artículo que ya no lo tiene.
+      const states = await this.loadStates(client, [owner.article_id]);
+
+      return states.get(owner.article_id)?.article ?? null;
+    });
   }
 
   async insert(article: Article): Promise<void> {
@@ -186,37 +198,71 @@ export default class PostgresArticleRepository implements ArticleRepository {
     const folded = filter.text === undefined ? null : foldText(filter.text);
     const where = "($1::text is null or strpos(name_folded, $1) > 0)";
 
-    const [page, count, catalogCount] = await Promise.all([
-      this.pool.query<{ id: string }>(
+    return this.withinSnapshot(async (client) => {
+      // En serie: la conexión de la foto corre una consulta por vez.
+      const page = await client.query<{ id: string }>(
         `select id from articles
           where ${where}
           order by name_folded collate "C", id collate "C"
           limit $2 offset $3`,
         [folded, filter.limit, filter.offset],
-      ),
-      this.pool.query<{ total: number }>(
+      );
+      const count = await client.query<{ total: number }>(
         `select count(*)::int as total from articles where ${where}`,
         [folded],
-      ),
-      this.pool.query<{ total: number }>(
+      );
+      const catalogCount = await client.query<{ total: number }>(
         "select count(*)::int as total from articles",
-      ),
-    ]);
+      );
 
-    const states = await this.loadStates(page.rows.map((row) => row.id));
+      const states = await this.loadStates(
+        client,
+        page.rows.map((row) => row.id),
+      );
 
-    return {
-      // La ventana conserva el orden de la consulta, no el del mapa.
-      items: page.rows.flatMap((row) => {
-        const state = states.get(row.id);
+      return {
+        // La ventana conserva el orden de la consulta, no el del mapa.
+        items: page.rows.flatMap((row) => {
+          const state = states.get(row.id);
 
-        return state === undefined ? [] : [state.article];
-      }),
-      // Total del filtro completo, no el de la ventana devuelta.
-      total: count.rows[0]?.total ?? 0,
-      // Sin filtro: cuántos artículos hay en el catálogo.
-      catalogTotal: catalogCount.rows[0]?.total ?? 0,
-    };
+          return state === undefined ? [] : [state.article];
+        }),
+        // Total del filtro completo, no el de la ventana devuelta.
+        total: count.rows[0]?.total ?? 0,
+        // Sin filtro: cuántos artículos hay en el catálogo.
+        catalogTotal: catalogCount.rows[0]?.total ?? 0,
+      };
+    });
+  }
+
+  /**
+   * Corre una lectura entera en una sola foto (S13).
+   *
+   * Un artículo no vive en una fila: la cabecera, los valores, las variantes y los
+   * valores de cada variante son consultas distintas. Leerlas sueltas deja que una
+   * escritura concurrente meta una revisión vieja con listas nuevas —un estado que
+   * nunca existió—, así que la lectura va en una transacción repetible de sólo
+   * lectura: todas las consultas ven el mismo instante.
+   */
+  private async withinSnapshot<T>(
+    work: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect();
+
+    try {
+      await client.query(
+        "begin transaction isolation level repeatable read read only",
+      );
+      const result = await work(client);
+      await client.query("commit");
+
+      return result;
+    } catch (error) {
+      await client.query("rollback");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   /**
@@ -426,6 +472,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * paga una consulta por cada resultado.
    */
   private async loadStates(
+    client: PoolClient,
     ids: readonly string[],
   ): Promise<Map<string, ArticleState>> {
     const states = new Map<string, ArticleState>();
@@ -434,7 +481,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
       return states;
     }
 
-    const { rows } = await this.pool.query<ArticleRow>(
+    const { rows } = await client.query<ArticleRow>(
       `select a.id, a.name, a.category_id, a.revision, c.name as category_name
          from articles a
          join categories c on c.id = a.category_id
@@ -446,7 +493,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
       return states;
     }
 
-    const articles = await this.rebuild(rows);
+    const articles = await this.rebuild(client, rows);
 
     for (const row of rows) {
       const article = articles.get(row.id);
@@ -461,16 +508,17 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
   /** Reconstruye los agregados de esas filas con sus listas ordenadas. */
   private async rebuild(
+    client: PoolClient,
     rows: readonly ArticleRow[],
   ): Promise<Map<string, Article>> {
     const articleIds = rows.map((row) => row.id);
     const categoryIds = [...new Set(rows.map((row) => row.category_id))];
     const [declared, values, variants] = await Promise.all([
-      this.declaredAttributes(categoryIds),
-      this.valuesOf(articleIds),
-      this.variantsOf(articleIds),
+      this.declaredAttributes(client, categoryIds),
+      this.valuesOf(client, articleIds),
+      this.variantsOf(client, articleIds),
     ]);
-    const attributes = await this.attributesOf(declared);
+    const attributes = await this.attributesOf(client, declared);
     const articleOf = new Map<string, Article>();
 
     for (const row of rows) {
@@ -509,9 +557,10 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
   /** Los atributos que declara cada categoría, en orden. */
   private async declaredAttributes(
+    client: PoolClient,
     categoryIds: readonly string[],
   ): Promise<Map<string, readonly string[]>> {
-    const { rows } = await this.pool.query<DeclaredRow>(
+    const { rows } = await client.query<DeclaredRow>(
       `select category_id, attribute_id from category_attributes
         where category_id = any($1::text[])
         order by category_id, position`,
@@ -535,6 +584,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
   /** Las definiciones de esos atributos, por id. */
   private async attributesOf(
+    client: PoolClient,
     declared: Map<string, readonly string[]>,
   ): Promise<Map<string, Attribute>> {
     const ids = [...new Set([...declared.values()].flat())];
@@ -543,7 +593,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
       return new Map();
     }
 
-    const { rows } = await this.pool.query<AttributeRow>(
+    const { rows } = await client.query<AttributeRow>(
       "select id, name, creates_variant from attributes where id = any($1::text[])",
       [ids],
     );
@@ -558,9 +608,10 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
   /** Los valores fijos de esos artículos, en orden. */
   private async valuesOf(
+    client: PoolClient,
     articleIds: readonly string[],
   ): Promise<Map<string, readonly ArticleAttributeValue[]>> {
-    const { rows } = await this.pool.query<ValueRow>(
+    const { rows } = await client.query<ValueRow>(
       `select article_id, attribute_id, value from article_values
         where article_id = any($1::text[])
         order by article_id, position`,
@@ -580,9 +631,10 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
   /** Las variantes de esos artículos con sus valores, en orden. */
   private async variantsOf(
+    client: PoolClient,
     articleIds: readonly string[],
   ): Promise<Map<string, readonly ArticleVariantData[]>> {
-    const { rows } = await this.pool.query<VariantRow>(
+    const { rows } = await client.query<VariantRow>(
       `select id, article_id, name, sku from article_variants
         where article_id = any($1::text[])
         order by article_id, position`,
@@ -593,7 +645,10 @@ export default class PostgresArticleRepository implements ArticleRepository {
       return new Map();
     }
 
-    const valuesOf = await this.variantValuesOf(rows.map((row) => row.id));
+    const valuesOf = await this.variantValuesOf(
+      client,
+      rows.map((row) => row.id),
+    );
     const byArticle = new Map<string, ArticleVariantData[]>();
 
     for (const row of rows) {
@@ -613,9 +668,10 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
   /** Los valores de esas variantes, en orden. */
   private async variantValuesOf(
+    client: PoolClient,
     variantIds: readonly string[],
   ): Promise<Map<string, readonly ArticleAttributeValue[]>> {
-    const { rows } = await this.pool.query<VariantValueRow>(
+    const { rows } = await client.query<VariantValueRow>(
       `select variant_id, attribute_id, value from article_variant_values
         where variant_id = any($1::text[])
         order by variant_id, position`,
