@@ -12,6 +12,7 @@ import Compatibility, {
 } from "../core/domain/compatibility/compatibility.js";
 import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
 import groupRows from "./groupRows.js";
+import { PostgresConstraintError } from "./postgresErrors.js";
 import uniqueViolation from "./uniqueViolation.js";
 import withinSnapshot from "./withinSnapshot.js";
 import withinTransaction from "./withinTransaction.js";
@@ -228,9 +229,9 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
     }
 
     // Resumen repetido con firmas distintas: el índice no lo aceptaría y el
-    // agregado no ve nada duplicado, así que es una falla del almacén.
+    // agregado no ve nada duplicado, así que es una falla del almacén (S18).
     if (rows.length > 0) {
-      throw new Error(
+      throw new PostgresConstraintError(
         `el resumen de la firma del enunciado ${compatibility.id} choca con otro enunciado: ` +
           `no se puede guardar sin cambiar el resumen`,
       );
@@ -266,13 +267,16 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
     const violation = uniqueViolation(error);
 
     // La firma o el id: dos altas simultáneas del mismo enunciado pueden perder
-    // por cualquiera de las dos claves, y las dos son el mismo duplicado.
+    // por cualquiera de las dos claves, y las dos son el mismo duplicado. El error
+    // del driver queda como causa, así que el rechazo no pierde el original (S18).
     if (
       violation !== null &&
       (violation.constraint === "compatibilities_signature_hash_key" ||
         violation.constraint === "compatibilities_pkey")
     ) {
-      return new CompatibilityAlreadyExistsError(compatibility.articleId);
+      return new CompatibilityAlreadyExistsError(compatibility.articleId, {
+        cause: error,
+      });
     }
 
     return error;

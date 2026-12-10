@@ -32,7 +32,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "test:affected": "vitest related --run"
+    "test:affected": "vitest related --run",
+    "audit": "pnpm audit --prod"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

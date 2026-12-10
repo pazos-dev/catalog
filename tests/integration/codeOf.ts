@@ -16,4 +16,38 @@ const codeOf = async (promise: Promise<unknown>): Promise<string> => {
   return "SIN_RECHAZO";
 };
 
+/** El error con el que rechazó, o `null` si cumplió: la clase se juzga sobre él. */
+export const rejectionOf = async (
+  promise: Promise<unknown>,
+): Promise<unknown> => {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+
+  return null;
+};
+
+/**
+ * El `code` de PostgreSQL que quedó como causa del error traducido.
+ *
+ * Es la prueba de que la traducción no perdió el error original del driver (S18).
+ */
+export const causeCodeOf = (error: unknown): string | undefined => {
+  if (typeof error !== "object" || error === null) {
+    return undefined;
+  }
+
+  const cause = (error as { cause?: unknown }).cause;
+
+  if (typeof cause !== "object" || cause === null) {
+    return undefined;
+  }
+
+  const code = (cause as { code?: unknown }).code;
+
+  return typeof code === "string" ? code : undefined;
+};
+
 export default codeOf;

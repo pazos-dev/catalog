@@ -12,6 +12,7 @@ import type { ArticleVariantData } from "../core/domain/article/articleVariant.j
 import Attribute from "../core/domain/attribute/attribute.js";
 import Category from "../core/domain/category/category.js";
 import groupRows from "./groupRows.js";
+import { PostgresStoreInconsistentError } from "./postgresErrors.js";
 import withinSnapshot from "./withinSnapshot.js";
 
 /** La fila del artículo: sus datos fijos y la revisión guardada (S6). */
@@ -176,7 +177,7 @@ export default class PostgresArticleReader {
       });
 
       if (definitions.length !== categoryAttributeIds.length) {
-        throw new Error(
+        throw new PostgresStoreInconsistentError(
           `el artículo ${row.id} declara atributos que no están guardados: el esquema quedó inconsistente`,
         );
       }

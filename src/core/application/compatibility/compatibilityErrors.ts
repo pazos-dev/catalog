@@ -1,11 +1,18 @@
 import ApplicationError from "../shared/applicationError.js";
 
+// Los constructores aceptan `options` para propagar la causa cuando el adaptador
+// traduce una restricción del almacén a estos rechazos (S18). Es aditivo: ningún
+// parámetro se mueve ni desaparece.
+
 /** La compatibilidad que pide el caso de uso no existe. */
 export class CompatibilityNotFoundError extends ApplicationError {
   readonly code = "COMPATIBILITY_NOT_FOUND";
 
-  constructor(readonly compatibilityId: string) {
-    super(`No existe la compatibilidad ${compatibilityId}`);
+  constructor(
+    readonly compatibilityId: string,
+    options?: ErrorOptions,
+  ) {
+    super(`No existe la compatibilidad ${compatibilityId}`, options);
   }
 }
 
@@ -19,8 +26,11 @@ export class CompatibilityNotFoundError extends ApplicationError {
 export class CompatibilityAlreadyExistsError extends ApplicationError {
   readonly code = "COMPATIBILITY_ALREADY_EXISTS";
 
-  constructor(readonly articleId: string) {
-    super(`El artículo ${articleId} ya declaró esa compatibilidad`);
+  constructor(
+    readonly articleId: string,
+    options?: ErrorOptions,
+  ) {
+    super(`El artículo ${articleId} ya declaró esa compatibilidad`, options);
   }
 }
 

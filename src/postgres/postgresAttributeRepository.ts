@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import Attribute from "../core/domain/attribute/attribute.js";
 import type AttributeRepository from "../core/domain/attribute/attributeRepository.js";
 import foreignKeyViolation from "./foreignKeyViolation.js";
+import { PostgresConstraintError } from "./postgresErrors.js";
 
 /** La fila tal como la devuelve Postgres: un atributo guardado. */
 type AttributeRow = {
@@ -88,7 +89,7 @@ export default class PostgresAttributeRepository implements AttributeRepository 
     );
     const declaring = rows[0]?.category_id;
 
-    return new Error(
+    return new PostgresConstraintError(
       `el atributo ${id} todavía lo declara la categoría ${declaring ?? ""}: no se puede quitar mientras la categoría lo use`,
       { cause: error },
     );

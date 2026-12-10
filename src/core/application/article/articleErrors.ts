@@ -1,18 +1,27 @@
 import ApplicationError from "../shared/applicationError.js";
 
+// Los constructores aceptan `options` para propagar la causa cuando el adaptador
+// traduce una restricción del almacén a estos rechazos (S18). Es aditivo: ningún
+// parámetro se mueve ni desaparece.
 export class ArticleNotFoundError extends ApplicationError {
   readonly code = "ARTICLE_NOT_FOUND";
 
-  constructor(readonly articleId: string) {
-    super(`No existe el artículo ${articleId}`);
+  constructor(
+    readonly articleId: string,
+    options?: ErrorOptions,
+  ) {
+    super(`No existe el artículo ${articleId}`, options);
   }
 }
 
 export class ArticleAlreadyExistsError extends ApplicationError {
   readonly code = "ARTICLE_ALREADY_EXISTS";
 
-  constructor(readonly articleId: string) {
-    super(`Ya existe el artículo ${articleId}`);
+  constructor(
+    readonly articleId: string,
+    options?: ErrorOptions,
+  ) {
+    super(`Ya existe el artículo ${articleId}`, options);
   }
 }
 
@@ -29,9 +38,11 @@ export class ArticleStaleError extends ApplicationError {
   constructor(
     readonly articleId: string,
     readonly expectedRevision: number,
+    options?: ErrorOptions,
   ) {
     super(
       `El artículo ${articleId} cambió: se esperaba la revisión ${expectedRevision}`,
+      options,
     );
   }
 }

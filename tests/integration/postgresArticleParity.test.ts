@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import Article from "../../src/core/domain/article/article.js";
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
+import { PostgresConstraintError } from "../../src/postgres/index.js";
+import { causeCodeOf, rejectionOf } from "./codeOf.js";
 import { openHarness, type PostgresHarness } from "./postgresHarness.js";
 
 const brand = new Attribute("a-marca", "Marca");
@@ -66,9 +68,13 @@ describe("Lectura del artículo frente a las bajas entre agregados", () => {
   });
 
   it("rechaza quitar la categoría que tiene artículos y el artículo se sigue leyendo", async () => {
-    await expect(harness.categories.remove("cat-ropa")).rejects.toThrow(
-      /todavía tiene artículos/,
-    );
+    // La clave foránea no es un rechazo del puerto: el almacén impide la baja y
+    // quien llama lo distingue por clase y por código (S18).
+    const error = await rejectionOf(harness.categories.remove("cat-ropa"));
+
+    expect(error).toBeInstanceOf(PostgresConstraintError);
+    expect((error as { code?: string }).code).toBe("POSTGRES_CONSTRAINT");
+    expect(causeCodeOf(error)).toBe("23503");
 
     expect((await harness.categories.findById("cat-ropa"))?.id).toBe(
       "cat-ropa",
@@ -77,9 +83,12 @@ describe("Lectura del artículo frente a las bajas entre agregados", () => {
   });
 
   it("rechaza quitar un atributo que la categoría declara y el artículo se sigue leyendo", async () => {
-    await expect(harness.attributes.remove("a-marca")).rejects.toThrow(
-      /a-marca/,
-    );
+    const error = await rejectionOf(harness.attributes.remove("a-marca"));
+
+    expect(error).toBeInstanceOf(PostgresConstraintError);
+    expect((error as { code?: string }).code).toBe("POSTGRES_CONSTRAINT");
+    expect(causeCodeOf(error)).toBe("23503");
+    expect((error as Error).message).toMatch(/a-marca/);
 
     expect((await harness.attributes.findById("a-marca"))?.id).toBe("a-marca");
     await expectReadable();
@@ -97,9 +106,12 @@ describe("Lectura del artículo frente a las bajas entre agregados", () => {
       ],
     });
 
-    await expect(harness.articles.insert(stray)).rejects.toThrow(
-      /la categoría cat-fantasma no está guardada/,
-    );
+    const error = await rejectionOf(harness.articles.insert(stray));
+
+    expect(error).toBeInstanceOf(PostgresConstraintError);
+    expect((error as { code?: string }).code).toBe("POSTGRES_CONSTRAINT");
+    expect(causeCodeOf(error)).toBe("23503");
+    expect((error as Error).message).toMatch(/cat-fantasma/);
 
     expect(await harness.articles.findById("p-2")).toBeNull();
     await expectReadable();

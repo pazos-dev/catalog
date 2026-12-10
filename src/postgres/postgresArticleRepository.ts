@@ -21,6 +21,7 @@ import type { ArticleVariantData } from "../core/domain/article/articleVariant.j
 import { foldText } from "../core/domain/shared/foldText.js";
 import foreignKeyViolation from "./foreignKeyViolation.js";
 import PostgresArticleReader from "./postgresArticleReader.js";
+import { PostgresConstraintError } from "./postgresErrors.js";
 import uniqueViolation from "./uniqueViolation.js";
 import withinSnapshot from "./withinSnapshot.js";
 import withinTransaction from "./withinTransaction.js";
@@ -341,9 +342,12 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * Es la carrera que ganó después del chequeo: la restricción rechazó, así que no
    * quedó nada escrito y sólo falta decir cuál de los rechazos del puerto es. Un id
    * de variante repetido no es un rechazo del catálogo, es una falla del almacén
-   * (S9), así que se deja pasar como error técnico. La categoría sí es una
+   * (S9), así que sale como error de infraestructura. La categoría sí es una
    * referencia del esquema: si no está guardada, el alta (o la actualización) no
    * puede quedar hecha y el rechazo nombra cuál falta (S13).
+   *
+   * Toda rama cierra en un error con clase y `code` —del puerto o de
+   * infraestructura— y con el error del driver como causa (S18).
    */
   private async translate(
     error: unknown,
@@ -351,7 +355,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
     article: Article,
   ): Promise<unknown> {
     if (foreignKeyViolation(error)) {
-      return new Error(
+      return new PostgresConstraintError(
         `la categoría ${article.categoryId} no está guardada: el artículo ${article.id} no se puede guardar sin ella`,
         { cause: error },
       );
@@ -364,7 +368,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
     }
 
     if (violation.constraint === "articles_pkey") {
-      return new ArticleAlreadyExistsError(article.id);
+      return new ArticleAlreadyExistsError(article.id, { cause: error });
     }
 
     if (violation.constraint === "article_variants_sku_key") {
@@ -374,9 +378,16 @@ export default class PostgresArticleRepository implements ArticleRepository {
         [skus],
       );
 
-      return new SkuAlreadyExistsError(rows[0]?.sku ?? skus[0] ?? "");
+      return new SkuAlreadyExistsError(rows[0]?.sku ?? skus[0] ?? "", {
+        cause: error,
+      });
     }
 
-    return error;
+    // Cualquier otra clave única —el id de variante es único en todo el catálogo—
+    // es una falla del almacén, no un rechazo del puerto (S9, S18).
+    return new PostgresConstraintError(
+      `la restricción ${violation.constraint} rechazó el artículo ${article.id}: no es un rechazo del puerto`,
+      { cause: error },
+    );
   }
 }

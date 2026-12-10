@@ -2,7 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
+import { PostgresConstraintError } from "../../src/postgres/index.js";
 import Postgres from "../../src/postgres/postgres.js";
+import { causeCodeOf, rejectionOf } from "./codeOf.js";
 import { openHarness, type PostgresHarness } from "./postgresHarness.js";
 import racingPool from "./racingPool.js";
 
@@ -170,9 +172,14 @@ describe("PostgresCategoryRepository", () => {
   });
 
   it("rechaza guardar una categoría que declara un atributo no guardado", async () => {
-    await expect(
+    const error = await rejectionOf(
       harness.categories.save(new Category("cat-ropa", "Ropa", ["a-talle"])),
-    ).rejects.toThrow(/el atributo a-talle no está guardado/);
+    );
+
+    expect(error).toBeInstanceOf(PostgresConstraintError);
+    expect((error as { code?: string }).code).toBe("POSTGRES_CONSTRAINT");
+    expect(causeCodeOf(error)).toBe("23503");
+    expect((error as Error).message).toMatch(/a-talle/);
 
     expect(await harness.categories.findById("cat-ropa")).toBeNull();
   });

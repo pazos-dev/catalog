@@ -178,25 +178,28 @@ Because that reset is irreversible, the name is guarded. `createSchema` accepts
 only lower-case identifiers and always refuses `public`, `pg_catalog`,
 `information_schema` and every `pg_*` schema. The destructive reset runs only on a
 name that starts with `catalog_test_`; any other name needs the explicit option
-`{ confirmDestructiveReset: true }`. The same validation is exported as
-`assertSchemaName(name)`, so a caller can reject a name before putting it in a
-connection's `search_path`.
+`{ confirmDestructiveReset: true }`. A rejected name is a `RangeError`: it is the
+caller's argument, judged before the database is touched, so nothing in the store
+failed. The same validation is exported as `assertSchemaName(name)`, so a caller
+can reject a name before putting it in a connection's `search_path`.
 
 Before dropping anything, `createSchema` reads the first entry of the pool's
 `search_path` and aborts unless it is the requested schema. The check runs before
 the drop, not after: a later check would arrive when the damage is already done.
 It uses the first entry of `search_path` rather than `current_schema()` because the
-latter is `null` before the schema exists. The reset also sets `lock_timeout` and
-`statement_timeout` for its transaction, so a schema in use fails instead of
-holding the pool.
+latter is `null` before the schema exists. When they disagree it throws
+`PostgresSchemaMismatchError` (`POSTGRES_SCHEMA_MISMATCH`) and drops nothing. The
+reset also sets `lock_timeout` and `statement_timeout` for its transaction, so a
+schema in use fails instead of holding the pool.
 
 Because the DDL and every query use unqualified table names, the pool's
 `search_path` decides which schema is used; that is why the reset verifies it. A
 write transaction that cannot close cleanly — a failed `commit` or `rollback` —
 destroys its connection instead of returning it to the pool with an open or
 aborted transaction, and the original error is never replaced by the rollback's.
-Errors translated from a constraint violation carry the driver error as their
-`cause`.
+It throws `PostgresTransactionCloseError` (`POSTGRES_TRANSACTION_CLOSE`) with the
+original error as its `cause`. Every rejection the adapter translates carries the
+driver error as its `cause`, so the PostgreSQL `code` is never lost.
 
 The schema owns the references between aggregates: `articles.category_id`
 references `categories (id)` and `category_attributes.attribute_id` references
@@ -605,8 +608,8 @@ article declared, without a verdict.
 
 ## Errors
 
-Every rejection is a `DomainError` or an `ApplicationError` subclass with a
-stable `code`, and the message says what is wrong in Spanish.
+A rejection the engine can explain is a `DomainError` or an `ApplicationError`
+subclass with a stable `code`, and the message says what is wrong in Spanish.
 
 | Error                                 | `code`                         | Layer       |
 | ------------------------------------- | ------------------------------ | ----------- |
@@ -626,6 +629,26 @@ stable `code`, and the message says what is wrong in Spanish.
 | `CompatibilityNotFoundError`          | `COMPATIBILITY_NOT_FOUND`      | application |
 | `CompatibilityAlreadyExistsError`     | `COMPATIBILITY_ALREADY_EXISTS` | application |
 | `CompatibilityAttributeNotFoundError` | `ATTRIBUTE_NOT_FOUND`          | application |
+
+A failure of the store or of the connection is a different question, so it has its
+own hierarchy: `InfrastructureError`, also with a stable `code`. The PostgreSQL
+adapter throws these with the original driver error as `cause`, so a caller tells
+a race in the store from a defect in the engine by class and by `code` instead of
+by prose. A rejected schema name is the caller's argument, not a failure of the
+store, so it stays a `RangeError`. `catalog/postgres` exports the base along with
+its subclasses.
+
+| Error                            | `code`                        | Layer          |
+| -------------------------------- | ----------------------------- | -------------- |
+| `PostgresConstraintError`        | `POSTGRES_CONSTRAINT`         | infrastructure |
+| `PostgresSchemaMismatchError`    | `POSTGRES_SCHEMA_MISMATCH`    | infrastructure |
+| `PostgresStoreInconsistentError` | `POSTGRES_STORE_INCONSISTENT` | infrastructure |
+| `PostgresTransactionCloseError`  | `POSTGRES_TRANSACTION_CLOSE`  | infrastructure |
+
+The business rejections the adapter throws while translating keep their own code
+—`ARTICLE_ALREADY_EXISTS`, `SKU_ALREADY_EXISTS`, `COMPATIBILITY_ALREADY_EXISTS`—
+and now carry the driver error as `cause` too, so a translation never loses the
+original.
 
 The in-memory article adapter imports the two id errors from the application layer
 to throw them: the owner accepted that dependency rather than moving the classes

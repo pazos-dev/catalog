@@ -1,10 +1,29 @@
 import type { Pool, PoolClient } from "pg";
 
+import { PostgresTransactionCloseError } from "./postgresErrors.js";
+
 /** Traduce el error que cortó la escritura al rechazo que nombra el puerto. */
 export type TransactionTranslator = (
   error: unknown,
   client: PoolClient,
 ) => Promise<unknown>;
+
+/**
+ * El paso del cierre que falló, para que el mensaje diga qué quedó incierto.
+ *
+ * Con el `commit` intentado el estado del servidor no se conoce; sin él, la
+ * conexión quedó con la transacción abierta o abortada. Los dos casos destruyen la
+ * conexión (S16).
+ */
+const closeStageOf = (opened: boolean, workDone: boolean): string => {
+  if (!opened) {
+    return "no abrió: la conexión se destruyó";
+  }
+
+  return workDone
+    ? "el commit no cerró limpio: no se sabe si la escritura quedó guardada, y la conexión se destruyó"
+    : "el rollback no cerró limpio: la conexión quedó sucia y se destruyó";
+};
 
 /**
  * Corre una transacción y cierra la conexión limpia (S16).
@@ -18,6 +37,10 @@ export type TransactionTranslator = (
  * La traducción corre recién después del `rollback`, con la conexión todavía viva,
  * porque necesita consultar qué restricción rechazó. Si la traducción falla, se
  * propaga el error original: el diagnóstico no puede perderse.
+ *
+ * El cierre que no queda limpio sale como `PostgresTransactionCloseError` con el
+ * error original como causa (S18): quien llama distingue una conexión rota de un
+ * rechazo del puerto o de un bug del motor.
  */
 export const runTransaction = async <T>(
   pool: Pool,
@@ -54,7 +77,14 @@ export const runTransaction = async <T>(
     // reusa la conexión aunque el rollback haya contestado.
     clean = rolledBack && !workDone;
 
-    if (!rolledBack || translate === undefined) {
+    if (!clean) {
+      throw new PostgresTransactionCloseError(
+        `la transacción ${closeStageOf(opened, workDone)}`,
+        { cause: error },
+      );
+    }
+
+    if (translate === undefined) {
       throw error;
     }
 

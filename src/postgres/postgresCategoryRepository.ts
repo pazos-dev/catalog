@@ -9,6 +9,7 @@ import type CategoryRepository from "../core/domain/category/categoryRepository.
 import { foldText } from "../core/domain/shared/foldText.js";
 import foreignKeyViolation from "./foreignKeyViolation.js";
 import groupRows from "./groupRows.js";
+import { PostgresConstraintError } from "./postgresErrors.js";
 import withinSnapshot from "./withinSnapshot.js";
 import withinTransaction from "./withinTransaction.js";
 
@@ -152,7 +153,7 @@ export default class PostgresCategoryRepository implements CategoryRepository {
       (attributeId) => !saved.has(attributeId),
     );
 
-    return new Error(
+    return new PostgresConstraintError(
       `el atributo ${missing ?? category.attributeIds[0] ?? ""} no está guardado: ` +
         `la categoría ${category.id} lo declara`,
       { cause: error },
@@ -170,7 +171,7 @@ export default class PostgresCategoryRepository implements CategoryRepository {
       return error;
     }
 
-    return new Error(
+    return new PostgresConstraintError(
       `la categoría ${id} todavía tiene artículos: no se puede quitar mientras la usen`,
       { cause: error },
     );

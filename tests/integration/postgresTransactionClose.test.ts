@@ -2,6 +2,8 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import withinTransaction from "../../src/postgres/withinTransaction.js";
+import { PostgresTransactionCloseError } from "../../src/postgres/index.js";
+import { causeCodeOf, rejectionOf } from "./codeOf.js";
 import {
   openHarness,
   pgConnectionString,
@@ -48,7 +50,9 @@ describe("cierre de la transacción de escritura", () => {
     let backend = 0;
 
     try {
-      await expect(
+      // El cierre fallido es una falla técnica con código estable, no un `Error`
+      // pelado: la conexión se destruye y se conserva el error del commit (S18).
+      const error = await rejectionOf(
         withinTransaction(pool, async (client) => {
           const { rows } = await client.query<{ pid: number }>(
             "select pg_backend_pid() as pid",
@@ -61,7 +65,13 @@ describe("cierre de la transacción de escritura", () => {
             "insert into deferred_probe (id, ref) values (1, 999)",
           );
         }),
-      ).rejects.toThrow();
+      );
+
+      expect(error).toBeInstanceOf(PostgresTransactionCloseError);
+      expect((error as { code?: string }).code).toBe(
+        "POSTGRES_TRANSACTION_CLOSE",
+      );
+      expect(causeCodeOf(error)).toBe("23503");
 
       await removed;
 

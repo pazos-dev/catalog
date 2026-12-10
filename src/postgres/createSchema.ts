@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 
+import { PostgresSchemaMismatchError } from "./postgresErrors.js";
 import { schemaStatements } from "./schema.js";
 
 /** Un nombre de esquema que se puede interpolar sin comillas ni comodines. */
@@ -31,17 +32,21 @@ export interface CreateSchemaOptions {
  * para que el arranque de las pruebas valide lo mismo antes de armar el
  * `search_path` del pool.
  *
+ * Rechaza con `RangeError` y no con un error de infraestructura: el nombre es un
+ * argumento del llamador y se juzga antes de tocar la base, así que ninguna parte
+ * del almacén falló (S18).
+ *
  * @returns el mismo nombre, ya validado.
  */
 export const assertSchemaName = (name: string): string => {
   if (!VALID_NAME.test(name)) {
-    throw new Error(
+    throw new RangeError(
       `nombre de esquema inválido: "${name}". Se espera algo como "catalog_test_articulos" (minúsculas, dígitos y guión bajo).`,
     );
   }
 
   if (RESERVED_NAMES.has(name) || name.startsWith(SYSTEM_PREFIX)) {
-    throw new Error(
+    throw new RangeError(
       `el esquema "${name}" es del sistema o es "public": createSchema no lo toca. Elegí un esquema de prueba, por ejemplo "catalog_test".`,
     );
   }
@@ -79,7 +84,8 @@ const createSchema = async (
     !schema.startsWith(TEST_PREFIX) &&
     options.confirmDestructiveReset !== true
   ) {
-    throw new Error(
+    // También es un argumento: falta la opción que autoriza el borrado (S18).
+    throw new RangeError(
       `el esquema "${schema}" no parece de prueba: el reinicio borra todo. Usá el prefijo "${TEST_PREFIX}" o pasá { confirmDestructiveReset: true } si sabés que no hay datos que preservar.`,
     );
   }
@@ -141,7 +147,7 @@ const assertPoolResolvesTo = async (
     return;
   }
 
-  throw new Error(
+  throw new PostgresSchemaMismatchError(
     `el pool resuelve el esquema "${resolved}", no "${schemaName}": createSchema no borró nada. ` +
       `Apuntá las conexiones al esquema con search_path, por ejemplo: ` +
       `new Pool({ connectionString, options: "-c search_path=${schemaName}" }).`,

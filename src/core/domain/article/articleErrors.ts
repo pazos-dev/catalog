@@ -18,7 +18,14 @@ export class InvalidArticleError extends DomainError {
 export class SkuAlreadyExistsError extends DomainError {
   readonly code = "SKU_ALREADY_EXISTS";
 
-  constructor(readonly sku: string) {
-    super(`Ya existe un artículo con el sku ${sku}`);
+  /**
+   * Acepta la causa porque el adaptador lo construye al traducir la restricción
+   * única del almacén (S18).
+   */
+  constructor(
+    readonly sku: string,
+    options?: ErrorOptions,
+  ) {
+    super(`Ya existe un artículo con el sku ${sku}`, options);
   }
 }

@@ -102,6 +102,12 @@ transacción de escritura se extrae a un módulo como ya está la de lectura, el
 claves foráneas —las hay, y sin cascada— y las pruebas cubren las carreras de traducción, el update que
 reordena listas y los bordes que faltan.
 
+S18. **Las fallas técnicas se distinguen de los bugs.** Las violaciones de restricción que el adaptador
+traduce y los rechazos que no son de negocio —un esquema que no coincide, una conexión que no cierra— no
+pueden salir como `Error` pelado: quien llama no tiene forma de saber si fue una carrera del almacén o un
+defecto del motor. Van con una clase de infraestructura y un código estable, y conservan la causa original.
+Los errores de negocio, además, aceptan `ErrorOptions` para no perder la causa al traducir.
+
 ## Tasks
 
 | ID  | Specs     | Qué entrega                                                                                        | Commit |
@@ -115,6 +121,7 @@ reordena listas y los bordes que faltan.
 | T7  | S15       | Firma por hash, índices con la colación del orden, `findMatching` por el índice de pares            | `d6329e0` |
 | T8  | S16       | `createSchema` acotado a esquemas de prueba, liberación segura de la conexión y errores con causa  | `d6329e0` |
 | T9  | S17       | Reparto lectura/escritura del adaptador de artículos, transacción extraída, README y pruebas       | `d6329e0` |
+| T10 | S18       | Error de infraestructura con código estable, causa conservada y `audit` en los scripts             | `8097e34` |
 
 
 ## Log
@@ -246,4 +253,12 @@ puede capturar. La herramienta rechaza el `collectBinding` que emite STATUS con 
 mismo binding (objeto y cadena, camelCase y snake_case) y espera siempre el mismo hash
 (`sha256:9e702cbd…`), que no coincide con ninguno de los dos. Es el tercer slot afectado por lo mismo, tras el
 plan de corrección de las dos lineages anteriores. No se reconstruye a mano: queda para el dueño.
+
+L19. T10 cerró el último hallazgo del revisor de escritura: `InfrastructureError` como base de la capa, cuatro
+códigos estables en el adaptador (`POSTGRES_CONSTRAINT`, `POSTGRES_SCHEMA_MISMATCH`,
+`POSTGRES_STORE_INCONSISTENT`, `POSTGRES_TRANSACTION_CLOSE`), causa conservada en todas las traducciones y
+`ErrorOptions` aceptado por `DomainError` y `ApplicationError` sin perder ni reordenar parámetros. Un nombre
+de esquema inválido queda como `RangeError`: es un argumento del llamador, no una falla del almacén. Se agregó
+el script `audit` (`pnpm audit --prod`, sin vulnerabilidades conocidas). Verificación: 445 pruebas en 28
+archivos, `typecheck` y `prettier` limpios.
 
