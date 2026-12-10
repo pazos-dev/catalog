@@ -154,9 +154,11 @@ quedaron corregidos:
 La corrección son 139 líneas de diff, dentro del presupuesto de 200. Verificación: `pnpm typecheck`
 limpio, `pnpm test` con 399 pruebas en 25 archivos, `prettier --check` limpio.
 
-L13. La revisión quedó trabada en `correction_required`: el `collectBinding` del plan de corrección que
-emite STATUS (`sha256:b89dd4b0…` al normalizarlo) es rechazado por el capturador como viejo, que espera
-`sha256:e125cfc0…`. Se probaron las dos formas que admite la herramienta (objeto y cadena serializada)
-con el binding exacto, sin reconstruirlo. No se insiste: es un defecto del proveedor, no del candidato.
-El código y su corrección están commiteados y verdes; lo que falta es el cierre de la autoridad.
-
+L13. La revisión quedó trabada en `correction_required`. El `collectBinding` del plan de corrección está
+atado al candidato revisado (`--target=sha256:8995…`), y en cuanto la corrección se commiteó el candidato
+pasó a `sha256:d415b3…`: el capturador rechaza el binding como viejo (recibe `sha256:b89dd4b0…`, espera
+`sha256:e125cfc0…`). El orden correcto es declarar el plan **antes** de tocar el árbol y aplicar la
+corrección después; se hizo al revés y el plan quedó huérfano. Se probaron las dos formas que admite la
+herramienta con el binding exacto del STATUS y no se insiste: reconstruir un binding opaco a mano está
+prohibido. El código y su corrección están commiteados y verdes; lo que falta es el cierre de la
+autoridad, que necesita decisión del dueño.
