@@ -121,7 +121,7 @@ Los errores de negocio, además, aceptan `ErrorOptions` para no perder la causa 
 | T7  | S15       | Firma por hash, índices con la colación del orden, `findMatching` por el índice de pares            | `d6329e0` |
 | T8  | S16       | `createSchema` acotado a esquemas de prueba, liberación segura de la conexión y errores con causa  | `d6329e0` |
 | T9  | S17       | Reparto lectura/escritura del adaptador de artículos, transacción extraída, README y pruebas       | `d6329e0` |
-| T10 | S18       | Error de infraestructura con código estable, causa conservada y `audit` en los scripts             | `8097e34` |
+| T10 | S18       | Error de infraestructura con código estable, causa conservada y `audit` en los scripts             | `cb2ac0b` |
 
 
 ## Log
