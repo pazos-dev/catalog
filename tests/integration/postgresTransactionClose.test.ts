@@ -38,7 +38,7 @@ describe("cierre de la transacción de escritura", () => {
   const openPool = (): Pool =>
     new Pool({
       connectionString: pgConnectionString(),
-      options: `-c search_path=${harness.schema}`,
+      options: `-c search_path=${harness.searchPath}`,
       max: 1,
     });
 
