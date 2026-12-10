@@ -171,8 +171,9 @@ await catalog.close();
 `Catalog.withPool(pool, { catalogName })` attaches to a pool the caller builds and does not
 close it; `Catalog.withSession(session)` mounts the catalog on somebody else's session — the
 inventory engine's, on the same database — so the catalog's writes land in that session's
-transaction instead of opening their own. `Postgres.articles(pool)` — with its three
-siblings — still builds an adapter directly when that is all you need.
+transaction instead of opening their own. `Postgres.articles(pool, catalogName)` — with its
+three siblings, the catalog name required so a wrong schema cannot be silent — still builds an
+adapter directly when that is all you need.
 
 The session is one per catalog and the four adapters share it. It keeps the active client in
 `AsyncLocalStorage`, which is why no port needed a new parameter: `query()` runs on the
@@ -181,10 +182,12 @@ open in the same async stack — no savepoints, so a nested failure rolls back t
 transaction, exactly as in the inventory adapter. `catalog.transaction(work)` is the
 adapter's unit of work; the engine still does not coordinate aggregates of its own.
 
-Every transaction the session opens sets `search_path` to the catalog's four schemas first
-and then to whatever extras the caller passes, so an unqualified name never resolves to a
-homonym of the system that hosts the catalog. On a borrowed session the catalog touches
-nothing: no `search_path`, no schema reset, no pool.
+Every statement qualifies its table with the catalog's schema — `catalog_articles.articles` —
+so nothing is resolved by the connection's `search_path` and two catalogs can share one
+session. The names are validated once, when the adapter is built, and every `.sql` in the
+package stays unqualified because `createSchema` applies the DDL inside the schema it just
+created: the DDL enters the schema, the queries name it. On a borrowed session the catalog
+touches nothing: no `search_path`, no schema reset, no pool.
 
 ### One session for every engine
 
@@ -212,10 +215,10 @@ await session.close();
 
 Sharing it comes with two rules. The transaction is the host's: it wraps the whole operation,
 every engine's write inside it lands on the same client, and there is one commit or one
-rollback. And one session serves one catalog plus the engines whose tables have other names —
-two catalogs on the same session would both resolve their unqualified `articles` to the first
-schema in the path, so each catalog gets its own session while the other engines share the
-host's.
+rollback. And the session can serve as many catalogs as you need — one per tenant — because
+the schema travels inside each statement instead of living in the connection: a catalog per
+tenant over the same session is the multi-tenant shape, and each one reads only its four
+schemas.
 
 A catalog is **one schema per domain** — `attributes`, `categories`, `articles` and
 `compatibilities` — named `<catalogName>_<domain>`, with `catalog` as the default name.
