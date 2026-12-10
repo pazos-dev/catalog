@@ -92,3 +92,11 @@ dominio"; 3) ".sql fuente + .ts generado"; 4) "Nada nuevo por ahora".
 L3. Alcance: cambia la spec del adaptador Postgres, no el motor. `adaptador-postgres.md`
 conserva sus S1, S4 y S6-S15; S2, S3, S5 y S16 quedan reemplazadas por las S de este
 documento y allí se anota el cambio.
+L4. Revisión independiente de este corte: S1-S9 verificados con evidencia (generador en sync y su sonda
+negativa, build sin .sql en dist/, 463 pruebas, esquemas y claves foráneas entre esquemas muestreadas en
+PostgreSQL, y cero triggers, vistas o funciones). Encontró dos afirmaciones falsas del README —que
+Catalog.withPool arma el search_path cuando en realidad lo exige al pool del llamador, y que hay un .sql por
+dominio cuando hay dos por dominio en tres de los cuatro— corregidas en el mismo corte. También propuso
+cubrir la mitad negativa de S9: se agregó test/postgres/generatedSqlCheck.test.ts, que edita un .sql en una
+copia y espera "DDL generado desactualizado". Queda sin verificar otro servidor u otra versión de
+PostgreSQL, y quedan 360 esquemas planos catalog_test_* de corridas anteriores al cambio en la base local.
