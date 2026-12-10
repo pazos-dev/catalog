@@ -128,9 +128,12 @@ describe("errores traducidos del adaptador Postgres", () => {
 
     // El esquema impide este estado: se quita la referencia que lo impide para
     // llegar a la rama defensiva del lector (S18).
+    // Dos referencias: la de categoría y la del atributo. Se quita la del
+    // atributo, que es la que acepta el id fantasma.
     const { rows } = await harness.pool.query<{ name: string }>(
       `select conname as name from pg_constraint
-        where conrelid = 'category_attributes'::regclass and contype = 'f'`,
+        where conrelid = 'category_attributes'::regclass and contype = 'f'
+          and pg_get_constraintdef(oid) like '%attribute_id%'`,
     );
     await harness.pool.query(
       `alter table category_attributes drop constraint "${rows[0]?.name ?? ""}"`,

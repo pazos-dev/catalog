@@ -262,3 +262,17 @@ de esquema inválido queda como `RangeError`: es un argumento del llamador, no u
 el script `audit` (`pnpm audit --prod`, sin vulnerabilidades conocidas). Verificación: 445 pruebas en 28
 archivos, `typecheck` y `prettier` limpios.
 
+L20. La autoridad de revisión cerró: el dueño autorizó el reset, el proveedor ofreció **recuperar** en vez de
+resetear (disposición `scope_changed`, sucesora `review-3685934532908098`), pero esa sucesora paró con
+`lens_context_budget_exceeded`: 4537 líneas y 38 archivos ya no entran en el presupuesto del revisor. Su
+continuación es revisar por mitades, así que la revisión se hizo sobre `5eb83b6..HEAD` (3059 líneas, 3 lentes:
+risk, resilience, reliability) en la lineage `review-cd5d02ef148520fd`, que quedó **aprobada** y con la
+autoridad quemada. Las lineages `review-9b72879ff786c905` y `review-48926ed1ddd7451c` quedan como historia:
+sus hallazgos están corregidos en el árbol.
+
+L21. Hallazgos informativos de esa revisión, todos no bloqueantes: (R3-001) `createSchema` destruía la conexión
+aun cuando el rollback cerraba limpio —corregido, ahora vuelve al pool—; (R3-002) la prueba de inconsistencia
+quitaba la clave foránea equivocada de `category_attributes`, porque la tabla tiene dos y tomaba la primera
+—corregido, elige la del atributo—; (R3-003) `findByVariantSku` no tiene prueba de carrera como `findById` y
+`search`: queda pendiente, es una sugerencia.
+

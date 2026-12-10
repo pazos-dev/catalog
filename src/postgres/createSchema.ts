@@ -120,7 +120,13 @@ const createSchema = async (
 
     return schema;
   } catch (error) {
-    await client.query("rollback").catch(() => undefined);
+    // Si el rollback cierra limpio, la conexión sirve: se devuelve al pool. Sólo
+    // un cierre que falla la deja sucia y hay que destruirla.
+    const rolledBack = await client
+      .query("rollback")
+      .then(() => true)
+      .catch(() => false);
+    clean = rolledBack;
     throw error;
   } finally {
     client.release(!clean);
