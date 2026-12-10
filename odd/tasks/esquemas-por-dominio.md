@@ -123,4 +123,4 @@ de ingeniería pragmática; partir el repositorio de artículos quedó fuera del
 ## Tasks (corte 4)
 
 - T8 — Reorganizar `src/postgres/` en carpetas por dominio, separar las consultas de las escrituras y mover
-  los helpers a `shared/`. S10-S13. Inline, sin cambios de comportamiento.
+  los helpers a `shared/`. S10-S13. Inline, sin cambios de comportamiento. Commit: `dbce97e`.
