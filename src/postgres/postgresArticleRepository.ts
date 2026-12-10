@@ -21,6 +21,7 @@ import Category from "../core/domain/category/category.js";
 import { foldText } from "../core/domain/shared/foldText.js";
 import foreignKeyViolation from "./foreignKeyViolation.js";
 import uniqueViolation from "./uniqueViolation.js";
+import withinSnapshot from "./withinSnapshot.js";
 
 /** La fila del artículo: sus datos fijos y la revisión guardada (S6). */
 type ArticleRow = {
@@ -84,6 +85,7 @@ const FIRST_REVISION = 1;
  * sus variantes, y lo hace con las tablas: no hace falta que el adaptador tolere
  * una categoría ausente, porque el esquema rechaza la baja que la dejaría así
  * (S13). La comprobación defensiva de `rebuild` queda como red, no como sostén.
+ * Toda lectura corre entera en una sola foto (S14).
  */
 export default class PostgresArticleRepository implements ArticleRepository {
   constructor(private readonly pool: Pool) {}
@@ -93,7 +95,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
   }
 
   async stateOf(id: string): Promise<ArticleState | null> {
-    return this.withinSnapshot(async (client) => {
+    return withinSnapshot(this.pool, async (client) => {
       const states = await this.loadStates(client, [id]);
 
       return states.get(id) ?? null;
@@ -101,7 +103,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
   }
 
   async findByVariantSku(sku: string): Promise<Article | null> {
-    return this.withinSnapshot(async (client) => {
+    return withinSnapshot(this.pool, async (client) => {
       const { rows } = await client.query<{ article_id: string }>(
         "select article_id from article_variants where sku = $1",
         [sku],
@@ -198,7 +200,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
     const folded = filter.text === undefined ? null : foldText(filter.text);
     const where = "($1::text is null or strpos(name_folded, $1) > 0)";
 
-    return this.withinSnapshot(async (client) => {
+    return withinSnapshot(this.pool, async (client) => {
       // En serie: la conexión de la foto corre una consulta por vez.
       const page = await client.query<{ id: string }>(
         `select id from articles
@@ -233,36 +235,6 @@ export default class PostgresArticleRepository implements ArticleRepository {
         catalogTotal: catalogCount.rows[0]?.total ?? 0,
       };
     });
-  }
-
-  /**
-   * Corre una lectura entera en una sola foto (S13).
-   *
-   * Un artículo no vive en una fila: la cabecera, los valores, las variantes y los
-   * valores de cada variante son consultas distintas. Leerlas sueltas deja que una
-   * escritura concurrente meta una revisión vieja con listas nuevas —un estado que
-   * nunca existió—, así que la lectura va en una transacción repetible de sólo
-   * lectura: todas las consultas ven el mismo instante.
-   */
-  private async withinSnapshot<T>(
-    work: (client: PoolClient) => Promise<T>,
-  ): Promise<T> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query(
-        "begin transaction isolation level repeatable read read only",
-      );
-      const result = await work(client);
-      await client.query("commit");
-
-      return result;
-    } catch (error) {
-      await client.query("rollback");
-      throw error;
-    } finally {
-      client.release();
-    }
   }
 
   /**
@@ -513,11 +485,11 @@ export default class PostgresArticleRepository implements ArticleRepository {
   ): Promise<Map<string, Article>> {
     const articleIds = rows.map((row) => row.id);
     const categoryIds = [...new Set(rows.map((row) => row.category_id))];
-    const [declared, values, variants] = await Promise.all([
-      this.declaredAttributes(client, categoryIds),
-      this.valuesOf(client, articleIds),
-      this.variantsOf(client, articleIds),
-    ]);
+
+    // En serie: la conexión de la foto corre una consulta por vez.
+    const declared = await this.declaredAttributes(client, categoryIds);
+    const values = await this.valuesOf(client, articleIds);
+    const variants = await this.variantsOf(client, articleIds);
     const attributes = await this.attributesOf(client, declared);
     const articleOf = new Map<string, Article>();
 

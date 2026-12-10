@@ -76,6 +76,13 @@ flujo, porque `CategoryCommands.persist` guarda los atributos nuevos antes de la
 artículo resuelve la categoría antes de construirla. Consecuencia asumida: un alta de artículo con una
 categoría nunca guardada se rechaza, y lo mismo una categoría que declare un atributo inexistente.
 
+S14. **La lectura de un agregado corre entera en una sola foto.** Un artículo, una categoría o un
+enunciado no viven en una fila: el padre y sus listas son consultas distintas, y leerlas sueltas deja que
+una escritura concurrente devuelva una mezcla que nunca existió —una revisión vieja con variantes nuevas,
+una categoría con nombre viejo y atributos nuevos, o un enunciado borrado con objetivo vacío, que cubre
+cualquier equipo—. Toda lectura de un agregado va en una transacción `repeatable read` de sólo lectura, y
+en una transacción las consultas de una misma conexión van en serie, nunca en paralelo.
+
 ## Tasks
 
 | ID  | Specs     | Qué entrega                                                                                        | Commit |
@@ -85,6 +92,7 @@ categoría nunca guardada se rechaza, y lo mismo una categoría que declare un a
 | T3  | S11       | Adaptador de compatibilidades: firma, cubre todos los pares y objetivo vacío, con tests              | `acdf7cd` |
 | T4  | S12, S5   | Export `./postgres`, README y registro de la entrega                                                | `8dcc0fc` |
 | T5  | S13       | Claves foráneas entre agregados, rechazo legible de las dos bajas y parity test de la lectura       | `450e8bf`, `8dcc0fc` |
+| T6  | S14       | Foto por lectura en los tres agregados, con pruebas de escritura concurrente                        |           |
 
 
 ## Log
@@ -162,3 +170,20 @@ corrección después; se hizo al revés y el plan quedó huérfano. Se probaron 
 herramienta con el binding exacto del STATUS y no se insiste: reconstruir un binding opaco a mano está
 prohibido. El código y su corrección están commiteados y verdes; lo que falta es el cierre de la
 autoridad, que necesita decisión del dueño.
+
+L14. Segundo hallazgo de la revisión nativa (lineage `review-48926ed1ddd7451c`), del mismo tipo que R4-001
+pero en los otros dos adaptadores: categoría y compatibilidad también leían padre y listas por separado.
+Queda como S14 y se resolvió extrayendo el patrón a `src/postgres/withinSnapshot.ts` y aplicándolo en los
+tres. Cinco pruebas nuevas en `tests/integration/` interponen una escritura en el hueco de la primera
+consulta y fallan sin la foto: categoría con nombre viejo y atributos nuevos, y enunciado borrado con
+objetivo vacío (el caso que cambiaba include/exclude). Verificación: `pnpm typecheck` limpio, `pnpm test`
+con 404 pruebas en 25 archivos, `prettier --check` limpio.
+
+L15. El cierre de la revisión nativa no se pudo completar, y esta vez el diagnóstico está confirmado: el
+`collectBinding` que emite STATUS para `correction_plan_required` es rechazado por la propia herramienta de
+captura como viejo, con el árbol intacto y sin haber aplicado ninguna corrección (`recibido
+sha256:15a7e42d…`, esperado `sha256:de3270e2…`). Pasó igual en las dos lineages: `review-9b72879ff786c905`
+y `review-48926ed1ddd7451c`, las dos trabadas en `correction_required`. Reconstruir un binding opaco está
+prohibido, así que no se insiste: es un defecto de la integración, no del candidato. Los hallazgos, en
+cambio, eran reales y están corregidos.
+

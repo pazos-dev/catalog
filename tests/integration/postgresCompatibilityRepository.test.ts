@@ -4,7 +4,9 @@ import Compatibility, {
   type CompatibilityEffect,
   type CompatibilityValue,
 } from "../../src/core/domain/compatibility/compatibility.js";
+import Postgres from "../../src/postgres/postgres.js";
 import { openHarness, type PostgresHarness } from "./postgresHarness.js";
+import racingPool from "./racingPool.js";
 
 const marca: CompatibilityValue = { attributeId: "a-marca", value: "Samsung" };
 const modelo: CompatibilityValue = { attributeId: "a-modelo", value: "S24" };
@@ -173,6 +175,53 @@ describe("PostgresCompatibilityRepository", () => {
       "c-a",
       "c-b",
     ]);
+  });
+
+  it("devuelve el enunciado y su objetivo del mismo instante", async () => {
+    await harness.compatibilities.insert(
+      statement("c-1", "p-1", "include", [marca]),
+    );
+
+    // El enunciado se borra justo después de leer su fila: leer suelto devolvería
+    // el enunciado con el objetivo vacío, que cubre cualquier equipo.
+    const compatibilities = Postgres.compatibilities(
+      racingPool(harness.pool, () => harness.compatibilities.remove("c-1")),
+    );
+
+    const found = await compatibilities.findById("c-1");
+
+    expect(found?.id).toBe("c-1");
+    expect(found?.target).toEqual([marca]);
+  });
+
+  it("devuelve los enunciados del artículo con su objetivo del mismo instante", async () => {
+    await harness.compatibilities.insert(
+      statement("c-1", "p-1", "include", [marca]),
+    );
+
+    const compatibilities = Postgres.compatibilities(
+      racingPool(harness.pool, () => harness.compatibilities.remove("c-1")),
+    );
+
+    const found = await compatibilities.findByArticleId("p-1");
+
+    expect(idsOf(found)).toEqual(["c-1"]);
+    expect(found[0]?.target).toEqual([marca]);
+  });
+
+  it("devuelve las coincidencias con su objetivo del mismo instante", async () => {
+    await harness.compatibilities.insert(
+      statement("c-1", "p-1", "include", [marca]),
+    );
+
+    const compatibilities = Postgres.compatibilities(
+      racingPool(harness.pool, () => harness.compatibilities.remove("c-1")),
+    );
+
+    const found = await compatibilities.findMatching([marca]);
+
+    expect(idsOf(found)).toEqual(["c-1"]);
+    expect(found[0]?.target).toEqual([marca]);
   });
 
   it("quita el enunciado con su objetivo", async () => {

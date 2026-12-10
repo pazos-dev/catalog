@@ -8,6 +8,7 @@ import type {
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import { foldText } from "../core/domain/shared/foldText.js";
 import foreignKeyViolation from "./foreignKeyViolation.js";
+import withinSnapshot from "./withinSnapshot.js";
 
 /** La fila tal como la devuelve Postgres: una categoría guardada. */
 type CategoryRow = {
@@ -31,22 +32,32 @@ const COLUMNS = "id, name";
  * que la clave foránea rechaza, y el rechazo se nombra para que se entienda sin
  * leer el código de Postgres (S13). No inventan un error de negocio: son fallas
  * técnicas del almacén, no un rechazo que el motor tenga que distinguir.
+ *
+ * La fila de la categoría y los atributos que declara son dos consultas, así que
+ * la lectura corre entera en una sola foto (S14): leerlas sueltas devolvería el
+ * nombre viejo con los atributos nuevos, o una categoría ya borrada con su lista.
  */
 export default class PostgresCategoryRepository implements CategoryRepository {
   constructor(private readonly pool: Pool) {}
 
   async findById(id: string): Promise<Category | null> {
-    const { rows } = await this.pool.query<CategoryRow>(
-      `select ${COLUMNS} from categories where id = $1`,
-      [id],
-    );
-    const row = rows[0];
+    return withinSnapshot(this.pool, async (client) => {
+      const { rows } = await client.query<CategoryRow>(
+        `select ${COLUMNS} from categories where id = $1`,
+        [id],
+      );
+      const row = rows[0];
 
-    if (row === undefined) {
-      return null;
-    }
+      if (row === undefined) {
+        return null;
+      }
 
-    return new Category(row.id, row.name, await this.attributeIdsOf(row.id));
+      return new Category(
+        row.id,
+        row.name,
+        await this.attributeIdsOf(client, row.id),
+      );
+    });
   }
 
   async save(category: Category): Promise<void> {
@@ -97,25 +108,26 @@ export default class PostgresCategoryRepository implements CategoryRepository {
     const folded = filter.text === undefined ? null : foldText(filter.text);
     const where = "($1::text is null or strpos(name_folded, $1) > 0)";
 
-    const [page, count] = await Promise.all([
-      this.pool.query<CategoryRow>(
+    return withinSnapshot(this.pool, async (client) => {
+      // En serie: la conexión de la foto corre una consulta por vez.
+      const page = await client.query<CategoryRow>(
         `select ${COLUMNS} from categories
           where ${where}
           order by name_folded collate "C", id collate "C"
           limit $2 offset $3`,
         [folded, filter.limit, filter.offset],
-      ),
-      this.pool.query<{ total: number }>(
+      );
+      const count = await client.query<{ total: number }>(
         `select count(*)::int as total from categories where ${where}`,
         [folded],
-      ),
-    ]);
+      );
 
-    return {
-      items: await this.withAttributeIds(page.rows),
-      // Total del filtro completo, no el de la ventana devuelta.
-      total: count.rows[0]?.total ?? 0,
-    };
+      return {
+        items: await this.withAttributeIds(client, page.rows),
+        // Total del filtro completo, no el de la ventana devuelta.
+        total: count.rows[0]?.total ?? 0,
+      };
+    });
   }
 
   /**
@@ -167,8 +179,11 @@ export default class PostgresCategoryRepository implements CategoryRepository {
   }
 
   /** Los ids que declara, en el orden en que los declaró. */
-  private async attributeIdsOf(categoryId: string): Promise<readonly string[]> {
-    const { rows } = await this.pool.query<{ attribute_id: string }>(
+  private async attributeIdsOf(
+    client: PoolClient,
+    categoryId: string,
+  ): Promise<readonly string[]> {
+    const { rows } = await client.query<{ attribute_id: string }>(
       `select attribute_id from category_attributes
         where category_id = $1
         order by position`,
@@ -180,13 +195,14 @@ export default class PostgresCategoryRepository implements CategoryRepository {
 
   /** La página con sus atributos, en una sola consulta para toda la ventana. */
   private async withAttributeIds(
+    client: PoolClient,
     rows: readonly CategoryRow[],
   ): Promise<readonly Category[]> {
     if (rows.length === 0) {
       return [];
     }
 
-    const { rows: declared } = await this.pool.query<{
+    const { rows: declared } = await client.query<{
       category_id: string;
       attribute_id: string;
     }>(

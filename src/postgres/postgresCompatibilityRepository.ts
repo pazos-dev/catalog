@@ -10,6 +10,7 @@ import Compatibility, {
 } from "../core/domain/compatibility/compatibility.js";
 import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
 import uniqueViolation from "./uniqueViolation.js";
+import withinSnapshot from "./withinSnapshot.js";
 
 /** La fila del enunciado, sin su objetivo. */
 type CompatibilityRow = {
@@ -61,25 +62,38 @@ const signatureOf = (compatibility: Compatibility): string =>
  * `not exists` sobre los pares del objetivo, apoyada en el índice por par. Cubre
  * cuando están todos los pares del objetivo, y el objetivo vacío no tiene ninguno
  * que exigir, así que cubre cualquier equipo.
+ *
+ * Ese objetivo vacío es lo que hace que la lectura tenga que ir entera en una sola
+ * foto (S14): el enunciado y sus pares son dos consultas, y leerlos sueltos devuelve
+ * un enunciado cuyo objetivo quedó vacío por una baja concurrente, que cubre
+ * cualquier equipo y cambia la decisión de include/exclude. La consulta de ids y la
+ * carga van en la misma foto.
  */
 export default class PostgresCompatibilityRepository implements CompatibilityRepository {
   constructor(private readonly pool: Pool) {}
 
   async findById(id: string): Promise<Compatibility | null> {
-    const found = await this.load([id]);
+    return withinSnapshot(this.pool, async (client) => {
+      const found = await this.load(client, [id]);
 
-    return found[0] ?? null;
+      return found[0] ?? null;
+    });
   }
 
   async findByArticleId(articleId: string): Promise<readonly Compatibility[]> {
-    const { rows } = await this.pool.query<{ id: string }>(
-      `select id from compatibilities
-        where article_id = $1
-        order by declared_at, id collate "C"`,
-      [articleId],
-    );
+    return withinSnapshot(this.pool, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `select id from compatibilities
+          where article_id = $1
+          order by declared_at, id collate "C"`,
+        [articleId],
+      );
 
-    return this.load(rows.map((row) => row.id));
+      return this.load(
+        client,
+        rows.map((row) => row.id),
+      );
+    });
   }
 
   async findMatching(
@@ -88,29 +102,35 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
     const equipment = [
       ...new Map(values.map((pair) => [pairKey(pair), pair])).values(),
     ];
-    const { rows } = await this.pool.query<{ id: string }>(
-      `with equipment as (
-         select * from unnest($1::text[], $2::text[])
-           as pair (attribute_id, value_folded)
-       )
-       select c.id from compatibilities c
-        where not exists (
-          select 1 from compatibility_targets t
-           where t.compatibility_id = c.id
-             and not exists (
-               select 1 from equipment e
-                where e.attribute_id = t.attribute_id
-                  and e.value_folded = t.value_folded
-             )
-        )
-        order by c.id collate "C"`,
-      [
-        equipment.map((pair) => pair.attributeId),
-        equipment.map((pair) => comparableValue(pair.value)),
-      ],
-    );
 
-    return this.load(rows.map((row) => row.id));
+    return withinSnapshot(this.pool, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `with equipment as (
+           select * from unnest($1::text[], $2::text[])
+             as pair (attribute_id, value_folded)
+         )
+         select c.id from compatibilities c
+          where not exists (
+            select 1 from compatibility_targets t
+             where t.compatibility_id = c.id
+               and not exists (
+                 select 1 from equipment e
+                  where e.attribute_id = t.attribute_id
+                    and e.value_folded = t.value_folded
+               )
+          )
+          order by c.id collate "C"`,
+        [
+          equipment.map((pair) => pair.attributeId),
+          equipment.map((pair) => comparableValue(pair.value)),
+        ],
+      );
+
+      return this.load(
+        client,
+        rows.map((row) => row.id),
+      );
+    });
   }
 
   async insert(compatibility: Compatibility): Promise<void> {
@@ -219,18 +239,19 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
 
   /** Los enunciados de esos ids, con su objetivo, en el orden pedido. */
   private async load(
+    client: PoolClient,
     ids: readonly string[],
   ): Promise<readonly Compatibility[]> {
     if (ids.length === 0) {
       return [];
     }
 
-    const { rows } = await this.pool.query<CompatibilityRow>(
+    const { rows } = await client.query<CompatibilityRow>(
       `select ${COLUMNS} from compatibilities where id = any($1::text[])`,
       [ids],
     );
     const found = new Map(rows.map((row) => [row.id, row]));
-    const targets = await this.targetsOf(ids);
+    const targets = await this.targetsOf(client, ids);
 
     return ids.flatMap((id) => {
       const row = found.get(id);
@@ -250,9 +271,10 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
 
   /** Los pares del objetivo de cada enunciado, en su orden. */
   private async targetsOf(
+    client: PoolClient,
     ids: readonly string[],
   ): Promise<Map<string, readonly CompatibilityValue[]>> {
-    const { rows } = await this.pool.query<TargetRow>(
+    const { rows } = await client.query<TargetRow>(
       `select compatibility_id, attribute_id, value from compatibility_targets
         where compatibility_id = any($1::text[])
         order by compatibility_id, position`,

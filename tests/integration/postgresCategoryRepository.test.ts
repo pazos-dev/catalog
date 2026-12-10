@@ -2,7 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
+import Postgres from "../../src/postgres/postgres.js";
 import { openHarness, type PostgresHarness } from "./postgresHarness.js";
+import racingPool from "./racingPool.js";
 
 /** Los ids de una página, en el orden en que salieron. */
 const idsOf = (page: { items: readonly Category[] }): readonly string[] =>
@@ -118,6 +120,53 @@ describe("PostgresCategoryRepository", () => {
     });
 
     expect(idsOf(page)).toEqual(["cat-1"]);
+  });
+
+  it("devuelve el nombre y los atributos del mismo instante", async () => {
+    await harness.attributes.save(new Attribute("a-talle", "Talle"));
+    await harness.attributes.save(new Attribute("a-color", "Color"));
+
+    await harness.categories.save(
+      new Category("cat-ropa", "Ropa", ["a-talle"]),
+    );
+
+    // La categoría se renombra y cambia sus atributos justo después de la fila:
+    // leer suelto devolvería el nombre viejo con los atributos nuevos.
+    const categories = Postgres.categories(
+      racingPool(harness.pool, () =>
+        harness.categories.save(
+          new Category("cat-ropa", "Indumentaria", ["a-color"]),
+        ),
+      ),
+    );
+
+    const found = await categories.findById("cat-ropa");
+
+    expect(found?.name).toBe("Ropa");
+    expect(found?.attributeIds).toEqual(["a-talle"]);
+  });
+
+  it("devuelve la página con los atributos del mismo instante", async () => {
+    await harness.attributes.save(new Attribute("a-talle", "Talle"));
+    await harness.attributes.save(new Attribute("a-color", "Color"));
+
+    await harness.categories.save(
+      new Category("cat-ropa", "Ropa", ["a-talle"]),
+    );
+
+    const categories = Postgres.categories(
+      racingPool(harness.pool, () =>
+        harness.categories.save(
+          new Category("cat-ropa", "Indumentaria", ["a-color"]),
+        ),
+      ),
+    );
+
+    const page = await categories.search({ offset: 0, limit: 10 });
+
+    expect(page.items.map((category) => category.name)).toEqual(["Ropa"]);
+    expect(page.items[0]?.attributeIds).toEqual(["a-talle"]);
+    expect(page.total).toBe(1);
   });
 
   it("rechaza guardar una categoría que declara un atributo no guardado", async () => {
