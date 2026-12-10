@@ -1,5 +1,7 @@
 import Attribute from "../../core/domain/attribute/attribute.js";
 import type AttributeRepository from "../../core/domain/attribute/attributeRepository.js";
+import { assertSchemaName } from "../createSchema.js";
+import type { CatalogSchemas } from "../schemas/index.js";
 import { diagnoseRows, type SqlSession } from "../session.js";
 import {
   foreignKeyViolation,
@@ -21,13 +23,23 @@ import PostgresAttributeQueries from "./queries.js";
  *
  * Las escrituras piden la transacción de la sesión: adentro de una unidad de trabajo
  * más grande se unen a la de afuera, y sueltas corren en una propia (S1, S2). Las
- * lecturas se delegan a `PostgresAttributeQueries`.
+ * lecturas se delegan a `PostgresAttributeQueries`. Cada sentencia nombra el esquema de
+ * su dominio, así que no depende del `search_path` de la conexión.
  */
 export default class PostgresAttributeRepository implements AttributeRepository {
   private readonly queries: PostgresAttributeQueries;
+  /** El esquema de los atributos, ya validado como identificador. */
+  private readonly own: string;
+  /** El esquema de las categorías: la baja lee quién declara el atributo. */
+  private readonly categories: string;
 
-  constructor(private readonly session: SqlSession) {
-    this.queries = new PostgresAttributeQueries(session);
+  constructor(
+    private readonly session: SqlSession,
+    schemas: CatalogSchemas,
+  ) {
+    this.own = assertSchemaName(schemas.attributes);
+    this.categories = assertSchemaName(schemas.categories);
+    this.queries = new PostgresAttributeQueries(session, schemas);
   }
 
   async findById(id: string): Promise<Attribute | null> {
@@ -41,7 +53,7 @@ export default class PostgresAttributeRepository implements AttributeRepository 
   async save(attribute: Attribute): Promise<void> {
     await this.session.transaction(async () => {
       await this.session.query(
-        `insert into attributes (id, name, creates_variant)
+        `insert into ${this.own}.attributes (id, name, creates_variant)
        values ($1, $2, $3)
        on conflict (id) do update
          set name = excluded.name,
@@ -54,7 +66,10 @@ export default class PostgresAttributeRepository implements AttributeRepository 
   async remove(id: string): Promise<void> {
     try {
       await this.session.transaction(async () => {
-        await this.session.query("delete from attributes where id = $1", [id]);
+        await this.session.query(
+          `delete from ${this.own}.attributes where id = $1`,
+          [id],
+        );
       });
     } catch (error) {
       throw await this.translateRemoval(error, id);
@@ -75,7 +90,7 @@ export default class PostgresAttributeRepository implements AttributeRepository 
 
     const rows = await diagnoseRows(() =>
       this.session.query<{ category_id: string }>(
-        `select category_id from category_attributes
+        `select category_id from ${this.categories}.category_attributes
           where attribute_id = $1
           order by category_id collate "C"
           limit 1`,

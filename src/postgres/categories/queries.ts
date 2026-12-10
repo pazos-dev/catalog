@@ -4,6 +4,8 @@ import type {
   CategoryPage,
 } from "../../core/domain/category/categoryQuery.js";
 import { foldText } from "../../core/domain/shared/foldText.js";
+import { assertSchemaName } from "../createSchema.js";
+import type { CatalogSchemas } from "../schemas/index.js";
 import { inSnapshot, type SqlSession } from "../session.js";
 import { groupRows } from "../shared/index.js";
 
@@ -12,8 +14,6 @@ type CategoryRow = {
   id: string;
   name: string;
 };
-
-const COLUMNS = "id, name";
 
 /**
  * Lee las categorías guardadas en PostgreSQL, con los atributos que declaran en
@@ -28,14 +28,27 @@ const COLUMNS = "id, name";
  * La fila de la categoría y los atributos que declara son dos consultas, así que
  * la lectura corre entera en una sola foto (S14): leerlas sueltas devolvería el
  * nombre viejo con los atributos nuevos, o una categoría ya borrada con su lista.
+ *
+ * Cada sentencia nombra el esquema de su dominio, así que no dependen del `search_path`
+ * de la conexión.
  */
 export default class PostgresCategoryQueries {
-  constructor(private readonly session: SqlSession) {}
+  /** Las columnas de la tabla, en el orden de la fila. */
+  private readonly columns = "id, name";
+  /** El esquema de las categorías, ya validado como identificador. */
+  private readonly own: string;
+
+  constructor(
+    private readonly session: SqlSession,
+    schemas: CatalogSchemas,
+  ) {
+    this.own = assertSchemaName(schemas.categories);
+  }
 
   async findById(id: string): Promise<Category | null> {
     return inSnapshot(this.session, async () => {
       const { rows } = await this.session.query<CategoryRow>(
-        `select ${COLUMNS} from categories where id = $1`,
+        `select ${this.columns} from ${this.own}.categories where id = $1`,
         [id],
       );
       const row = rows[0];
@@ -56,14 +69,14 @@ export default class PostgresCategoryQueries {
     return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
       const page = await this.session.query<CategoryRow>(
-        `select ${COLUMNS} from categories
+        `select ${this.columns} from ${this.own}.categories
           where ${where}
           order by name_folded collate "C", id collate "C"
           limit $2 offset $3`,
         [folded, filter.limit, filter.offset],
       );
       const count = await this.session.query<{ total: number }>(
-        `select count(*)::int as total from categories where ${where}`,
+        `select count(*)::int as total from ${this.own}.categories where ${where}`,
         [folded],
       );
 
@@ -78,7 +91,7 @@ export default class PostgresCategoryQueries {
   /** Los ids que declara, en el orden en que los declaró. */
   private async attributeIdsOf(categoryId: string): Promise<readonly string[]> {
     const { rows } = await this.session.query<{ attribute_id: string }>(
-      `select attribute_id from category_attributes
+      `select attribute_id from ${this.own}.category_attributes
         where category_id = $1
         order by position`,
       [categoryId],
@@ -99,7 +112,7 @@ export default class PostgresCategoryQueries {
       category_id: string;
       attribute_id: string;
     }>(
-      `select category_id, attribute_id from category_attributes
+      `select category_id, attribute_id from ${this.own}.category_attributes
         where category_id = any($1::text[])
         order by category_id, position`,
       [rows.map((row) => row.id)],

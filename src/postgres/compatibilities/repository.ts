@@ -9,6 +9,8 @@ import Compatibility, {
   type CompatibilityValue,
 } from "../../core/domain/compatibility/compatibility.js";
 import type CompatibilityRepository from "../../core/domain/compatibility/compatibilityRepository.js";
+import { assertSchemaName } from "../createSchema.js";
+import type { CatalogSchemas } from "../schemas/index.js";
 import type { SqlSession } from "../session.js";
 import { PostgresConstraintError, uniqueViolation } from "../shared/index.js";
 import PostgresCompatibilityQueries, { pairKey } from "./queries.js";
@@ -48,13 +50,21 @@ const hashOf = (signature: string): string =>
  * Las escrituras piden la transacción de la sesión: adentro de una unidad de trabajo
  * más grande se unen a la de afuera, y sueltas corren en una propia (S1, S2). Las
  * lecturas —por id, por artículo y por equipo— se delegan a
- * `PostgresCompatibilityQueries`, que las corre enteras en una sola foto (S14).
+ * `PostgresCompatibilityQueries`, que las corre enteras en una sola foto (S14). Cada
+ * sentencia nombra el esquema de las compatibilidades, así que ninguna depende del
+ * `search_path` de la conexión.
  */
 export default class PostgresCompatibilityRepository implements CompatibilityRepository {
   private readonly queries: PostgresCompatibilityQueries;
+  /** El esquema de las compatibilidades, ya validado como identificador. */
+  private readonly own: string;
 
-  constructor(private readonly session: SqlSession) {
-    this.queries = new PostgresCompatibilityQueries(session);
+  constructor(
+    private readonly session: SqlSession,
+    schemas: CatalogSchemas,
+  ) {
+    this.own = assertSchemaName(schemas.compatibilities);
+    this.queries = new PostgresCompatibilityQueries(session, schemas);
   }
 
   async findById(id: string): Promise<Compatibility | null> {
@@ -79,7 +89,7 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
         const signature = signatureOf(compatibility);
 
         await this.session.query(
-          `insert into compatibilities
+          `insert into ${this.own}.compatibilities
            (id, article_id, effect, signature, signature_hash, target_count)
          values ($1, $2, $3, $4::jsonb, $5, $6)`,
           [
@@ -102,7 +112,7 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
   async remove(id: string): Promise<void> {
     await this.session.transaction(async () => {
       const { rowCount } = await this.session.query(
-        "delete from compatibilities where id = $1",
+        `delete from ${this.own}.compatibilities where id = $1`,
         [id],
       );
 
@@ -116,7 +126,7 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
     // Sin error cuando el artículo no declaró nada: es la limpieza de una baja.
     await this.session.transaction(async () => {
       await this.session.query(
-        "delete from compatibilities where article_id = $1",
+        `delete from ${this.own}.compatibilities where article_id = $1`,
         [articleId],
       );
     });
@@ -139,7 +149,7 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
       same_signature: boolean;
     }>(
       `select id, signature = $2::jsonb as same_signature
-         from compatibilities
+         from ${this.own}.compatibilities
         where id = $1 or signature_hash = $3`,
       [compatibility.id, signature, hashOf(signature)],
     );
@@ -165,7 +175,7 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
     }
 
     await this.session.query(
-      `insert into compatibility_targets
+      `insert into ${this.own}.compatibility_targets
          (compatibility_id, position, attribute_id, value, value_folded)
        select $1, (position - 1)::int, attribute_id, value, value_folded
          from unnest($2::text[], $3::text[], $4::text[]) with ordinality

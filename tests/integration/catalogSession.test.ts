@@ -10,6 +10,7 @@ import {
   PostgresSession,
   schemaNamesOf,
 } from "../../src/postgres/index.js";
+import { rejectionOf } from "./codeOf.js";
 import { pgConnectionString } from "./postgresHarness.js";
 
 /** Un sufijo propio: el catálogo de esta suite no se repite entre corridas. */
@@ -104,7 +105,7 @@ describe("Unidad de trabajo del catálogo", () => {
     }
   });
 
-  it("resuelve las tablas del catálogo aunque el pool resuelva public", async () => {
+  it("califica las tablas del catálogo aunque el pool resuelva public", async () => {
     const owner = await openCatalog("prestado_public");
     const publicPool = new Pool({
       connectionString: pgConnectionString(),
@@ -120,11 +121,19 @@ describe("Unidad de trabajo del catálogo", () => {
 
       await borrowed.attributes().save(brand());
 
-      // La sesión fijó el search_path de la transacción: el nombre sin calificar
-      // resuelve al catálogo y no a una tabla homónima del sistema que hospeda (S4).
+      // Cada sentencia nombra el esquema del catálogo, así que el `search_path` del pool
+      // no decide dónde cae la escritura ni qué lee la lectura.
       expect((await borrowed.attributes().findById("a-marca"))?.name).toBe(
         "Marca",
       );
+
+      // Control: por el nombre sin calificar no hay tabla, porque no quedó nada en
+      // `public`.
+      const error = await rejectionOf(
+        publicPool.query("select * from attributes"),
+      );
+
+      expect((error as { code?: string }).code).toBe("42P01");
     } finally {
       await dropCatalog(owner);
       await owner.close();

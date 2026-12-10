@@ -16,7 +16,12 @@ import PostgresSession, {
   type SqlSession,
   type TransactionOptions,
 } from "./session.js";
-import { catalogSearchPath, schemaNamesOf } from "./schemas/index.js";
+import {
+  catalogSchemasOf,
+  catalogSearchPath,
+  schemaNamesOf,
+  type CatalogSchemas,
+} from "./schemas/index.js";
 
 /** El nombre base con el que se arma el catálogo si el llamador no elige otro. */
 export const DEFAULT_CATALOG_NAME = "catalog";
@@ -32,11 +37,12 @@ export interface CatalogOpenOptions {
   /** Conexiones simultáneas del pool; sin el número, la omisión de `pg` (10). */
   readonly poolSize?: number;
   /**
-   * Esquemas que la sesión resuelve **después** de los cuatro del catálogo.
+   * Esquemas extra del pool, después de los cuatro del catálogo.
    *
-   * Sirve para compartir la conexión con otro motor o con el sistema que hospeda al
-   * catálogo: los esquemas del catálogo van primero, así que sus nombres sin calificar
-   * nunca resuelven a una tabla homónima ajena.
+   * Sirve para compartir el pool con otro motor o con el sistema que hospeda al
+   * catálogo: los esquemas del catálogo van primero, así que `createSchema` los encuentra
+   * y el SQL suelto del host resuelve lo demás. Las consultas del adaptador no lo
+   * necesitan, porque nombran su esquema.
    */
   readonly searchPath?: readonly string[];
 }
@@ -45,7 +51,13 @@ export interface CatalogOpenOptions {
 export interface CatalogBorrowedOptions {
   /** El nombre base de los esquemas. Por omisión, `catalog`. */
   readonly catalogName?: string;
-  /** Esquemas extra después de los cuatro del catálogo, como en `open`. */
+  /**
+   * Esquemas extra después de los cuatro del catálogo, como en `open`.
+   *
+   * Sobre un pool prestado no hay dónde configurarlos, así que los fija la sesión en cada
+   * transacción, para el SQL suelto que el host corra por ella. El adaptador no los usa:
+   * sus sentencias nombran el esquema del catálogo.
+   */
   readonly searchPath?: readonly string[];
 }
 
@@ -60,14 +72,17 @@ export interface CatalogBorrowedOptions {
  * de esa sesión (S5, S6).
  *
  * La sesión es una por catálogo y se comparte con los cuatro adaptadores, así que dos
- * escrituras de esta instancia caen en el mismo cliente (S1). Y como la sesión fija su
- * `search_path` en cada transacción, el catálogo resuelve sus tablas aunque el pool sea
- * de un sistema con nombres homónimos (S4).
+ * escrituras de esta instancia caen en el mismo cliente (S1). La corrección no viene del
+ * `search_path`: cada sentencia del adaptador nombra el esquema del catálogo, que se
+ * calcula una vez al construirlo. Por eso una misma sesión puede servir a dos
+ * catálogos, y la conexión no guarda cuál es el inquilino.
  */
 export default class Catalog {
   /** El canal de la sesión: los adaptadores y `transaction` trabajan por acá. */
   private readonly channel: SqlSession;
   private readonly name: string;
+  /** Los cuatro esquemas del catálogo por dominio, calculados una vez. */
+  private readonly domains: CatalogSchemas;
   /** El pool que el catálogo puede tocar: el propio o uno prestado. `null` si la sesión es ajena. */
   private readonly connection: Pool | null;
   /** El pool que `close()` cierra: sólo el que abrió `open`. */
@@ -81,6 +96,7 @@ export default class Catalog {
   ) {
     this.channel = session;
     this.name = name;
+    this.domains = catalogSchemasOf(name);
     this.connection = connection;
     this.owned = owned;
   }
@@ -90,7 +106,7 @@ export default class Catalog {
    *
    * Abrir no conecta: `pg` abre la primera conexión con la primera consulta. El pool
    * queda con el `search_path` del catálogo porque `createSchema` lo comprueba antes de
-   * borrar; la sesión lo vuelve a fijar en cada transacción, con los extras del llamador.
+   * borrar; la sesión no lo necesita, porque las consultas nombran su esquema.
    */
   static open(options: CatalogOpenOptions): Catalog {
     const name = assertCatalogName(options.catalogName ?? DEFAULT_CATALOG_NAME);
@@ -102,20 +118,16 @@ export default class Catalog {
       ...(options.poolSize === undefined ? {} : { max: options.poolSize }),
     });
 
-    return new Catalog(
-      new PostgresSession(pool, { searchPath }),
-      name,
-      pool,
-      pool,
-    );
+    return new Catalog(new PostgresSession(pool), name, pool, pool);
   }
 
   /**
    * El catálogo sobre un pool que ya existe, que `close()` no cierra.
    *
-   * La sesión fija el `search_path` de cada transacción, así que el pool no necesita
-   * estar configurado para este catálogo: `createSchema` sí lo comprueba, porque el
-   * reinicio corre sobre el pool y no sobre la sesión.
+   * Las consultas piden sus tablas por esquema, así que el pool no necesita estar
+   * configurado para este catálogo: `createSchema` sí lo comprueba, porque el reinicio
+   * corre sobre el pool y no sobre la sesión. Los extras del llamador —si los pide— los
+   * fija la sesión en cada transacción, para el SQL suelto que corra por ella.
    */
   static withPool(
     pool: Pool,
@@ -128,9 +140,12 @@ export default class Catalog {
     );
 
     return new Catalog(
-      new PostgresSession(pool, {
-        searchPath: catalogSearchPath(name, borrowed.searchPath),
-      }),
+      new PostgresSession(
+        pool,
+        borrowed.searchPath === undefined
+          ? {}
+          : { searchPath: catalogSearchPath(name, borrowed.searchPath) },
+      ),
       name,
       pool,
       null,
@@ -140,10 +155,11 @@ export default class Catalog {
   /**
    * El catálogo sobre una sesión ajena: la de otro motor, en la misma base (S5).
    *
-   * El catálogo no toca el `search_path` de esa sesión —lo decide su dueño—, así que el
-   * esquema tiene que resolver los cuatro esquemas del catálogo, o los nombres sin
-   * calificar del adaptador van a fallar o, peor, a leer otra tabla. Tampoco puede
-   * reiniciar el esquema ni prestar el pool: eso lo administra quien abrió la sesión.
+   * El catálogo no toca el `search_path` de esa sesión —lo decide su dueño— y no lo
+   * necesita: cada sentencia del adaptador nombra el esquema del catálogo, así que el
+   * dueño de la sesión no tiene que resolverlos y dos catálogos pueden compartirla.
+   * Tampoco puede reiniciar el esquema ni prestar el pool: eso lo administra quien abrió
+   * la sesión.
    */
   static withSession(
     session: SqlSession,
@@ -215,19 +231,19 @@ export default class Catalog {
   }
 
   articles(): ArticleRepository {
-    return new PostgresArticleRepository(this.channel);
+    return new PostgresArticleRepository(this.channel, this.domains);
   }
 
   categories(): CategoryRepository {
-    return new PostgresCategoryRepository(this.channel);
+    return new PostgresCategoryRepository(this.channel, this.domains);
   }
 
   attributes(): AttributeRepository {
-    return new PostgresAttributeRepository(this.channel);
+    return new PostgresAttributeRepository(this.channel, this.domains);
   }
 
   compatibilities(): CompatibilityRepository {
-    return new PostgresCompatibilityRepository(this.channel);
+    return new PostgresCompatibilityRepository(this.channel, this.domains);
   }
 
   /**

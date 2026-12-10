@@ -155,8 +155,8 @@ describe("Esquemas por dominio", () => {
         }),
       );
 
-      // Los adaptadores no conocen el nombre de los esquemas: los resuelve el
-      // search_path que armó Catalog.open (S6).
+      // Cada adaptador nombra el esquema del catálogo en sus sentencias: el elegido es
+      // el dato de la operación, no el `search_path` del pool.
       expect((await catalog.articles().findById("p-1"))?.name).toBe("Remera");
       expect(await catalog.categories().findById("cat-ropa")).not.toBeNull();
 

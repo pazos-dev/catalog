@@ -11,6 +11,7 @@ import PostgresArticleRepository from "../../src/postgres/articles/repository.js
 import PostgresAttributeRepository from "../../src/postgres/attributes/repository.js";
 import PostgresCategoryRepository from "../../src/postgres/categories/repository.js";
 import PostgresCompatibilityRepository from "../../src/postgres/compatibilities/repository.js";
+import { catalogSchemasOf } from "../../src/postgres/index.js";
 import PostgresSession, {
   type SqlSession,
 } from "../../src/postgres/session.js";
@@ -23,20 +24,25 @@ import {
 
 const brand = new Attribute("a-marca", "Marca");
 
-/** Los cuatro puertos del catálogo, todos sobre la misma sesión. */
+/** Los cuatro puertos de un catálogo, todos sobre la misma sesión. */
 const portsOf = (
   session: SqlSession,
+  catalogName: string,
 ): {
   readonly articles: ArticleRepository;
   readonly attributes: AttributeRepository;
   readonly categories: CategoryRepository;
   readonly compatibilities: CompatibilityRepository;
-} => ({
-  articles: new PostgresArticleRepository(session),
-  attributes: new PostgresAttributeRepository(session),
-  categories: new PostgresCategoryRepository(session),
-  compatibilities: new PostgresCompatibilityRepository(session),
-});
+} => {
+  const schemas = catalogSchemasOf(catalogName);
+
+  return {
+    articles: new PostgresArticleRepository(session, schemas),
+    attributes: new PostgresAttributeRepository(session, schemas),
+    categories: new PostgresCategoryRepository(session, schemas),
+    compatibilities: new PostgresCompatibilityRepository(session, schemas),
+  };
+};
 
 /** El backend que atiende la consulta: dos consultas con el mismo pid son la misma conexión. */
 const backendOf = async (session: SqlSession): Promise<number> => {
@@ -123,7 +129,7 @@ describe("sesión de PostgreSQL", () => {
 
   it("guarda las dos escrituras de una transacción cuando commitea", async () => {
     const session = new PostgresSession(harness.pool);
-    const ports = portsOf(session);
+    const ports = portsOf(session, harness.catalogName);
 
     await session.transaction(async () => {
       await ports.attributes.save(new Attribute("a-color", "Color"));
@@ -136,7 +142,7 @@ describe("sesión de PostgreSQL", () => {
 
   it("no deja nada guardado cuando la transacción falla", async () => {
     const session = new PostgresSession(harness.pool);
-    const ports = portsOf(session);
+    const ports = portsOf(session, harness.catalogName);
 
     await expect(
       session.transaction(async () => {
@@ -174,13 +180,21 @@ describe("sesión de PostgreSQL", () => {
     const reader = new PostgresSession(harness.pool);
 
     await writer.transaction(async () => {
-      await portsOf(writer).attributes.save(new Attribute("a-color", "Color"));
+      await portsOf(writer, harness.catalogName).attributes.save(
+        new Attribute("a-color", "Color"),
+      );
 
       // La otra sesión tiene su propia conexión: la fila todavía no existe para ella.
-      expect(await portsOf(reader).attributes.findById("a-color")).toBeNull();
+      expect(
+        await portsOf(reader, harness.catalogName).attributes.findById(
+          "a-color",
+        ),
+      ).toBeNull();
     });
 
-    expect(await portsOf(reader).attributes.findById("a-color")).not.toBeNull();
+    expect(
+      await portsOf(reader, harness.catalogName).attributes.findById("a-color"),
+    ).not.toBeNull();
   });
 
   it("consulta fuera de una transacción en una transacción corta propia", async () => {
