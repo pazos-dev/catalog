@@ -34,7 +34,11 @@ describe("package.json", () => {
   });
 
   it("publica solo los puntos de entrada que existen", () => {
-    expect(Object.keys(manifest.exports)).toEqual([".", "./in-memory"]);
+    expect(Object.keys(manifest.exports)).toEqual([
+      ".",
+      "./in-memory",
+      "./postgres",
+    ]);
   });
 
   it("publica la carpeta que compila el build", () => {
