@@ -5,7 +5,7 @@ import type {
 } from "../../core/domain/category/categoryQuery.js";
 import type CategoryRepository from "../../core/domain/category/categoryRepository.js";
 import { foldText } from "../../core/domain/shared/foldText.js";
-import type { SqlSession } from "../session.js";
+import { diagnoseRows, type SqlSession } from "../session.js";
 import {
   foreignKeyViolation,
   PostgresConstraintError,
@@ -96,9 +96,11 @@ export default class PostgresCategoryRepository implements CategoryRepository {
       return error;
     }
 
-    const { rows } = await this.session.query<{ id: string }>(
-      "select id from attributes where id = any($1::text[])",
-      [category.attributeIds],
+    const rows = await diagnoseRows(() =>
+      this.session.query<{ id: string }>(
+        "select id from attributes where id = any($1::text[])",
+        [category.attributeIds],
+      ),
     );
     const saved = new Set(rows.map((row) => row.id));
     const missing = category.attributeIds.find(

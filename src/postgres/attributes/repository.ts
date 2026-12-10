@@ -1,6 +1,6 @@
 import Attribute from "../../core/domain/attribute/attribute.js";
 import type AttributeRepository from "../../core/domain/attribute/attributeRepository.js";
-import type { SqlSession } from "../session.js";
+import { diagnoseRows, type SqlSession } from "../session.js";
 import {
   foreignKeyViolation,
   PostgresConstraintError,
@@ -73,12 +73,14 @@ export default class PostgresAttributeRepository implements AttributeRepository 
       return error;
     }
 
-    const { rows } = await this.session.query<{ category_id: string }>(
-      `select category_id from category_attributes
-        where attribute_id = $1
-        order by category_id collate "C"
-        limit 1`,
-      [id],
+    const rows = await diagnoseRows(() =>
+      this.session.query<{ category_id: string }>(
+        `select category_id from category_attributes
+          where attribute_id = $1
+          order by category_id collate "C"
+          limit 1`,
+        [id],
+      ),
     );
     const declaring = rows[0]?.category_id;
 

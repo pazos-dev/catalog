@@ -65,6 +65,23 @@ export const inSnapshot = <T>(
   work: () => Promise<T>,
 ): Promise<T> => session.transaction(work, SNAPSHOT);
 
+/**
+ * Una lectura de diagnóstico hecha justo después de un rechazo (S13).
+ *
+ * Cuando la transacción que falló la abrió otro —una sesión ajena que se unió— sigue
+ * abierta y abortada, así que cualquier consulta en ella rechaza. El diagnóstico es
+ * opcional: sin él, el rechazo se nombra con el dato que ya se tiene y el error original
+ * viaja como causa. Con una sesión propia el `rollback` ya ocurrió, y ahí la lectura ve
+ * el estado guardado.
+ */
+export const diagnoseRows = async <Row extends QueryResultRow>(
+  read: () => Promise<QueryResult<Row>>,
+): Promise<readonly Row[]> =>
+  read().then(
+    (result) => result.rows,
+    () => [],
+  );
+
 const beginOf = (options: TransactionOptions): string => {
   if (options.isolation === "snapshot") {
     return SNAPSHOT_BEGIN;

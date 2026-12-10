@@ -17,7 +17,7 @@ import type ArticleRepository from "../../core/domain/article/articleRepository.
 import type { ArticleState } from "../../core/domain/article/articleRepository.js";
 import type { ArticleVariantData } from "../../core/domain/article/articleVariant.js";
 import { foldText } from "../../core/domain/shared/foldText.js";
-import type { SqlSession } from "../session.js";
+import { diagnoseRows, type SqlSession } from "../session.js";
 import {
   foreignKeyViolation,
   PostgresConstraintError,
@@ -215,11 +215,13 @@ export default class PostgresArticleRepository implements ArticleRepository {
     ownVariantIds: readonly string[],
   ): Promise<void> {
     const skus = article.variants.map((variant) => variant.sku);
-    const { rows } = await this.session.query<{ sku: string }>(
-      `select sku from article_variants
-        where sku = any($1::text[])
-          and not (id = any($2::text[]))`,
-      [skus, ownVariantIds],
+    const rows = await diagnoseRows(() =>
+      this.session.query<{ sku: string }>(
+        `select sku from article_variants
+          where sku = any($1::text[])
+            and not (id = any($2::text[]))`,
+        [skus, ownVariantIds],
+      ),
     );
     const taken = rows[0];
 
