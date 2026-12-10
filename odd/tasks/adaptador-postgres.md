@@ -112,9 +112,9 @@ reordena listas y los bordes que faltan.
 | T4  | S12, S5   | Export `./postgres`, README y registro de la entrega                                                | `8dcc0fc` |
 | T5  | S13       | Claves foráneas entre agregados, rechazo legible de las dos bajas y parity test de la lectura       | `450e8bf`, `8dcc0fc` |
 | T6  | S14       | Foto por lectura en los tres agregados, con pruebas de escritura concurrente                        | `8c7cdf0` |
-| T7  | S15       | Firma por hash, índices con la colación del orden, `findMatching` por el índice de pares            | `f5e1e5e` |
-| T8  | S16       | `createSchema` acotado a esquemas de prueba, liberación segura de la conexión y errores con causa  | `f5e1e5e` |
-| T9  | S17       | Reparto lectura/escritura del adaptador de artículos, transacción extraída, README y pruebas       | `f5e1e5e` |
+| T7  | S15       | Firma por hash, índices con la colación del orden, `findMatching` por el índice de pares            | `d6329e0` |
+| T8  | S16       | `createSchema` acotado a esquemas de prueba, liberación segura de la conexión y errores con causa  | `d6329e0` |
+| T9  | S17       | Reparto lectura/escritura del adaptador de artículos, transacción extraída, README y pruebas       | `d6329e0` |
 
 
 ## Log
@@ -231,4 +231,6 @@ Desvíos aceptados y anotados: los errores tipados de dominio y aplicación sigu
 esquema opcional a los adaptadores, porque cubrirlo a medias daría una falsa sensación de aislamiento.
 
 Verificación: `pnpm typecheck` limpio, `pnpm test` con 437 pruebas en 28 archivos, `prettier --check` limpio.
+T7, T8 y T9 quedaron en un solo commit (`d6329e0`): las tres tandas se pisaban los mismos archivos y separarlas
+después habría inventado un historial que no existió.
 
