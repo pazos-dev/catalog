@@ -54,6 +54,11 @@ Corte 2, `3541843`, "feat(postgres): open, borrow or share the catalog session":
   diagnóstico posterior a un rechazo. S3, S5, S6.
 - T4 — Pruebas de atomicidad, aislamiento y `search_path`; README y este documento. S7.
 
+Corte 3, `56bf7f0`, "test(postgres): pin two concurrent transactions of one catalog apart":
+
+- T4 (segunda mitad) — Dos transacciones concurrentes sobre la misma instancia de `Catalog` corren en clientes
+  distintos y no se ven; una transacción fallida y un rechazo traducido devuelven las conexiones al pool. S7.
+
 ## Log
 
 L1. Pedido del dueño, textual: "duda importante si yo quiero usar mi motor yasea este o el de inventario. qu3
