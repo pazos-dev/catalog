@@ -14,10 +14,10 @@ import PostgresCompatibilityRepository from "./postgresCompatibilityRepository.j
  * Acceso a los adaptadores de PostgreSQL: una clase con métodos estáticos que
  * devuelven la implementación del puerto (S5).
  *
- * Los adaptadores trabajan con nombres de tabla sin calificar, así que el esquema
- * lo elige el `search_path` del pool. `createSchema` crea el esquema y comprueba
- * que el pool apunte ahí antes de borrar: si no coincide, falla en vez de escribir
- * en otro lado (S16).
+ * Los adaptadores trabajan con nombres de tabla sin calificar, así que el catálogo lo
+ * elige el `search_path` del pool. `Catalog` es la puerta de entrada que arma ese pool
+ * y este acceso; `createSchema` crea los esquemas y comprueba que el pool los resuelva
+ * antes de borrar: si no coincide, falla en vez de escribir en otro lado (S16).
  */
 export default class Postgres {
   static articles(pool: Pool): ArticleRepository {
@@ -37,17 +37,17 @@ export default class Postgres {
   }
 
   /**
-   * Borra el esquema si existe y lo crea de nuevo, entero (S3).
+   * Borra los esquemas del catálogo si existen y los crea de nuevo, enteros (S7).
    *
    * No es una migración: es el reinicio de una base de prueba. Sobre una base con
-   * datos reales, esto borra todo, así que sólo se permite en esquemas
+   * datos reales, esto borra todo, así que sólo se permite en catálogos
    * `catalog_test_*` o con `confirmDestructiveReset` explícito (S16).
    */
   static createSchema(
     pool: Pool,
-    schemaName: string,
+    catalogName: string,
     options: CreateSchemaOptions = {},
-  ): Promise<string> {
-    return createSchema(pool, schemaName, options);
+  ): Promise<readonly string[]> {
+    return createSchema(pool, catalogName, options);
   }
 }

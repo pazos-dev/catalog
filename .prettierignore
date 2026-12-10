@@ -3,3 +3,6 @@ dist/
 coverage/
 pnpm-lock.yaml
 .atl/
+# El DDL se escribe como SQL, y el generado lo reescribe `pnpm generate:sql`.
+src/postgres/schemas/**/*.sql
+src/postgres/schemas/sql.generated.ts

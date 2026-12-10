@@ -26,11 +26,12 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "pnpm generate:sql && tsc",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit",
     "lint": "echo \"eslint pendiente: typescript-eslint no soporta TypeScript 7\" && exit 1",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "generate:sql": "node scripts/generate-sql.mjs",
     "test": "vitest run",
     "test:affected": "vitest related --run",
     "audit": "pnpm audit --prod"

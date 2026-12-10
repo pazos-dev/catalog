@@ -1,6 +1,14 @@
 export { default as Postgres } from "./postgres.js";
-export { assertSchemaName } from "./createSchema.js";
+export { assertCatalogName, assertSchemaName } from "./createSchema.js";
 export type { CreateSchemaOptions } from "./createSchema.js";
+export {
+  MAX_CATALOG_NAME_LENGTH,
+  catalogDomains,
+  schemaNameOf,
+  schemaNamesOf,
+  scriptsOf,
+} from "./schemas/index.js";
+export type { CatalogDomain } from "./schemas/index.js";
 export {
   PostgresConstraintError,
   PostgresSchemaMismatchError,
@@ -9,4 +17,3 @@ export {
 } from "./postgresErrors.js";
 // La base se publica con el adaptador: quien atrapa por clase necesita nombrarla.
 export { default as InfrastructureError } from "../infrastructure/infrastructureError.js";
-export { schemaStatements } from "./schema.js";

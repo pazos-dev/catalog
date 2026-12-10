@@ -4,27 +4,35 @@ import type ArticleRepository from "../../src/core/domain/article/articleReposit
 import type AttributeRepository from "../../src/core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../../src/core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../../src/core/domain/compatibility/compatibilityRepository.js";
-import { assertSchemaName, Postgres } from "../../src/postgres/index.js";
+import {
+  assertCatalogName,
+  Postgres,
+  schemaNamesOf,
+} from "../../src/postgres/index.js";
 
 /**
- * Base de las pruebas de integración: un Postgres real, un esquema por archivo.
+ * Base de las pruebas de integración: un Postgres real, un catálogo por archivo.
  *
  * La conexión sale de `CATALOG_PG_URL` y, si no está, va a la instancia local de
- * desarrollo. Cada archivo de prueba usa su propio esquema porque los procesos de
- * vitest corren en paralelo: dos archivos borrando y creando el mismo esquema se
+ * desarrollo. Cada archivo de prueba usa su propio catálogo porque los procesos de
+ * vitest corren en paralelo: dos archivos borrando y creando los mismos esquemas se
  * pisarían.
  *
- * El esquema lo elige el `search_path` del pool, así que el adaptador no necesita
- * saber su nombre y el DDL es el mismo para cualquiera.
+ * El pool se arma acá con el `search_path` de los cuatro esquemas de dominio, que es lo
+ * único que necesitan los adaptadores para trabajar con nombres sin calificar.
  */
 export interface PostgresHarness {
   readonly pool: Pool;
-  readonly schema: string;
+  readonly catalogName: string;
+  /** Los cuatro esquemas del catálogo, en orden de creación (S2). */
+  readonly schemas: readonly string[];
+  /** El `search_path` del pool, para armar otro pool que resuelva el mismo catálogo. */
+  readonly searchPath: string;
   readonly articles: ArticleRepository;
   readonly attributes: AttributeRepository;
   readonly categories: CategoryRepository;
   readonly compatibilities: CompatibilityRepository;
-  /** Borra el esquema y lo vuelve a crear: cada prueba arranca vacía (S3, S4). */
+  /** Borra los esquemas y los vuelve a crear: cada prueba arranca vacía (S3, S4). */
   reset(): Promise<void>;
   close(): Promise<void>;
 }
@@ -36,29 +44,32 @@ const connectionString = (): string =>
 /** La conexión de prueba, para las suites que arman su propio pool. */
 export const pgConnectionString = (): string => connectionString();
 
-/** Sufijo aleatorio: dos corridas del mismo archivo no comparten esquema. */
+/** Sufijo aleatorio: dos corridas del mismo archivo no comparten catálogo. */
 const suffix = (): string =>
   Math.random().toString(36).slice(2, 8).padEnd(6, "0");
 
 export const openHarness = async (label: string): Promise<PostgresHarness> => {
-  const schema = assertSchemaName(`catalog_test_${label}_${suffix()}`);
+  const catalogName = assertCatalogName(`catalog_test_${label}_${suffix()}`);
+  const schemas = schemaNamesOf(catalogName);
   const pool = new Pool({
     connectionString: connectionString(),
-    options: `-c search_path=${schema}`,
+    options: `-c search_path=${schemas.join(",")}`,
     max: 4,
   });
 
-  await Postgres.createSchema(pool, schema);
+  await Postgres.createSchema(pool, catalogName);
 
   return {
     pool,
-    schema,
+    catalogName,
+    schemas,
+    searchPath: schemas.join(","),
     articles: Postgres.articles(pool),
     attributes: Postgres.attributes(pool),
     categories: Postgres.categories(pool),
     compatibilities: Postgres.compatibilities(pool),
     reset: async () => {
-      await Postgres.createSchema(pool, schema);
+      await Postgres.createSchema(pool, catalogName);
     },
     close: async () => {
       await pool.end();
