@@ -2,18 +2,21 @@ import type { Pool, PoolClient } from "pg";
 
 import Article, {
   type ArticleAttributeValue,
-} from "../core/domain/article/article.js";
+} from "../../core/domain/article/article.js";
 import type {
   ArticleFilter,
   ArticlePage,
-} from "../core/domain/article/articleQuery.js";
-import type { ArticleState } from "../core/domain/article/articleRepository.js";
-import type { ArticleVariantData } from "../core/domain/article/articleVariant.js";
-import Attribute from "../core/domain/attribute/attribute.js";
-import Category from "../core/domain/category/category.js";
-import groupRows from "./groupRows.js";
-import { PostgresStoreInconsistentError } from "./postgresErrors.js";
-import withinSnapshot from "./withinSnapshot.js";
+} from "../../core/domain/article/articleQuery.js";
+import type { ArticleState } from "../../core/domain/article/articleRepository.js";
+import type { ArticleVariantData } from "../../core/domain/article/articleVariant.js";
+import Attribute from "../../core/domain/attribute/attribute.js";
+import Category from "../../core/domain/category/category.js";
+import { foldText } from "../../core/domain/shared/foldText.js";
+import {
+  groupRows,
+  PostgresStoreInconsistentError,
+  withinSnapshot,
+} from "../shared/index.js";
 
 /** La fila del artículo: sus datos fijos y la revisión guardada (S6). */
 type ArticleRow = {
@@ -63,7 +66,7 @@ type DeclaredRow = {
  * Lee los artículos guardados en PostgreSQL y los reconstruye enteros.
  *
  * Es la única forma de armar el agregado: el repositorio de escritura le delega
- * las lecturas y la búsqueda le pide los estados de su ventana. Así no hay dos
+ * las lecturas y su búsqueda le pide los estados de su ventana. Así no hay dos
  * recorridos que puedan discrepar en cómo se juntan el artículo, su categoría,
  * los atributos declarados, sus valores y sus variantes (S17).
  *
@@ -73,7 +76,7 @@ type DeclaredRow = {
  * categoría ausente: el esquema rechaza la baja que la dejaría así (S13), y la
  * comprobación de `rebuild` queda como red, no como sostén.
  */
-export default class PostgresArticleReader {
+export default class PostgresArticleQueries {
   constructor(private readonly pool: Pool) {}
 
   async findById(id: string): Promise<Article | null> {
@@ -105,6 +108,53 @@ export default class PostgresArticleReader {
       const states = await this.statesOf(client, [owner.article_id]);
 
       return states.get(owner.article_id)?.article ?? null;
+    });
+  }
+
+  async search(filter: ArticleFilter): Promise<ArticlePage> {
+    // `null` desactiva el filtro: una sola consulta sirve para los dos casos.
+    const folded = filter.text === undefined ? null : foldText(filter.text);
+    const where = "($1::text is null or strpos(name_folded, $1) > 0)";
+
+    return withinSnapshot(this.pool, async (client) => {
+      // En serie: la conexión de la foto corre una consulta por vez.
+      const page = await client.query<{ id: string }>(
+        `select id from articles
+          where ${where}
+          order by name_folded collate "C", id collate "C"
+          limit $2 offset $3`,
+        [folded, filter.limit, filter.offset],
+      );
+      // Un solo recorrido da los dos conteos: sin filtro valen lo mismo, y con
+      // filtro el del catálogo es el total de la misma pasada.
+      const count = await client.query<{
+        total: number;
+        catalog_total: number;
+      }>(
+        `select count(*)::int as catalog_total,
+                count(*) filter (where ${where})::int as total
+           from articles`,
+        [folded],
+      );
+
+      // Los estados salen de la misma foto que la ventana.
+      const states = await this.statesOf(
+        client,
+        page.rows.map((row) => row.id),
+      );
+
+      return {
+        // La ventana conserva el orden de la consulta, no el del mapa.
+        items: page.rows.flatMap((row) => {
+          const state = states.get(row.id);
+
+          return state === undefined ? [] : [state.article];
+        }),
+        // Total del filtro completo, no el de la ventana devuelta.
+        total: count.rows[0]?.total ?? 0,
+        // Sin filtro: cuántos artículos hay en el catálogo.
+        catalogTotal: count.rows[0]?.catalog_total ?? 0,
+      };
     });
   }
 

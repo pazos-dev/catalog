@@ -16,6 +16,6 @@ export {
   PostgresSchemaMismatchError,
   PostgresStoreInconsistentError,
   PostgresTransactionCloseError,
-} from "./postgresErrors.js";
+} from "./shared/index.js";
 // La base se publica con el adaptador: quien atrapa por clase necesita nombrarla.
 export { default as InfrastructureError } from "../infrastructure/infrastructureError.js";

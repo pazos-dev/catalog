@@ -1,7 +1,7 @@
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import withinTransaction from "../../src/postgres/withinTransaction.js";
+import withinTransaction from "../../src/postgres/shared/withinTransaction.js";
 import { PostgresTransactionCloseError } from "../../src/postgres/index.js";
 import { causeCodeOf, rejectionOf } from "./codeOf.js";
 import {

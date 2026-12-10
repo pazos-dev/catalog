@@ -100,3 +100,27 @@ dominio cuando hay dos por dominio en tres de los cuatro— corregidas en el mis
 cubrir la mitad negativa de S9: se agregó test/postgres/generatedSqlCheck.test.ts, que edita un .sql en una
 copia y espera "DDL generado desactualizado". Queda sin verificar otro servidor u otra versión de
 PostgreSQL, y quedan 360 esquemas planos catalog_test_* de corridas anteriores al cambio en la base local.
+
+## Specs (corte 4: el código por dominio)
+
+S10. **El adaptador Postgres se organiza por dominio.** Cada dominio tiene su carpeta —`src/postgres/articles/`,
+`categories/`, `attributes/`, `compatibilities/`— con su `repository.ts` y su `queries.ts`, y los helpers
+transversales (errores, violaciones, transacciones, agrupación de filas) viven en `src/postgres/shared/`.
+Criterio del dueño: "separa pro carpetas tambien las consultas consultas mijo".
+
+S11. **Las consultas salen a `queries.ts` sin cambiar el puerto.** Los métodos `find*` y `search` de cada
+repositorio pasan a `<dominio>/queries.ts` y el repositorio los delega, como ya hacía el adaptador de
+artículos con su reader. Nombres, firmas, SQL y comportamiento no cambian; los puertos de cada agregado
+quedan igual. Alcance elegido por el dueño: "Carpetas + consultas en su archivo".
+
+S12. **La superficie pública no cambia.** `catalog/postgres` exporta exactamente lo mismo que antes y cada
+carpeta nueva tiene su `index.ts`; el `index.ts` de `src/postgres/` sigue siendo el único salto que importa
+el resto del paquete.
+
+S13. **Ningún archivo queda por encima de 500 líneas.** Los que pasen de 300 se reportan, como pide la skill
+de ingeniería pragmática; partir el repositorio de artículos quedó fuera del alcance elegido.
+
+## Tasks (corte 4)
+
+- T8 — Reorganizar `src/postgres/` en carpetas por dominio, separar las consultas de las escrituras y mover
+  los helpers a `shared/`. S10-S13. Inline, sin cambios de comportamiento.

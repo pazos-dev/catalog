@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 
-import { PostgresSchemaMismatchError } from "./postgresErrors.js";
+import { PostgresSchemaMismatchError } from "./shared/errors.js";
 import {
   MAX_CATALOG_NAME_LENGTH,
   catalogDomains,

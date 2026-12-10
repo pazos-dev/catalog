@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 
-import { PostgresTransactionCloseError } from "./postgresErrors.js";
+import { PostgresTransactionCloseError } from "./errors.js";
 
 /** Traduce el error que cortó la escritura al rechazo que nombra el puerto. */
 export type TransactionTranslator = (
