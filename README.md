@@ -167,10 +167,10 @@ const compatibilities = catalog.compatibilities();
 await catalog.close();
 ```
 
-`Catalog.open` builds a pool whose `search_path` holds the four schemas of the catalog;
-`Catalog.withPool(pool, catalogName)` does the same over a pool the caller owns, and
-`Postgres.articles(pool)` — with its three siblings — still builds an adapter directly
-when that is all you need.
+`Catalog.open` builds a pool whose `search_path` holds the four schemas of the catalog.
+`Catalog.withPool(pool, catalogName)` attaches to a pool the caller builds, whose
+`search_path` has to resolve those same four schemas; `Postgres.articles(pool)` — with its
+three siblings — still builds an adapter directly when that is all you need.
 
 A catalog is **one schema per domain** — `attributes`, `categories`, `articles` and
 `compatibilities` — named `<catalogName>_<domain>`, with `catalog` as the default name.
@@ -180,8 +180,9 @@ adapters use unqualified table names, so only the pool's `search_path` knows the
 (see `odd/tasks/esquemas-por-dominio.md`).
 
 `createSchema` is the whole schema story: **there are no migrations.** It drops the four
-schemas if they exist and builds them again from the DDL shipped in the package — one
-`.sql` per domain in `src/postgres/schemas/`, compiled into the module by
+schemas if they exist and builds them again from the DDL shipped in the package: the
+`.sql` of each domain in `src/postgres/schemas/<domain>/` — `tables.sql`, `indexes.sql` and,
+when they are needed, `triggers.sql` and `views.sql` — compiled into one module by
 `pnpm generate:sql`, so the published package still carries only JavaScript. The schemas
 are created in dependency order, because a schema may only reference schemas that already
 exist. That reset is acceptable only on a test database — there is no data to preserve.
