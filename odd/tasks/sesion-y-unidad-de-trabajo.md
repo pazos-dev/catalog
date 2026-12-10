@@ -48,6 +48,15 @@ catálogo y a los motores cuyas tablas tengan otros nombres**: los nombres sin c
 esquema del `search_path`, así que dos catálogos sobre una misma sesión escribirían en la misma tabla y cada
 uno necesita la suya. Decisión del dueño: "dejalo listo para eso".
 
+S14. **Las consultas nombran el esquema; ninguna depende del `search_path`.** Cada sentencia del adaptador
+califica su tabla con el esquema del catálogo —`catalog_articles.articles`— y los nombres de esquema se validan
+una sola vez, al construir el adaptador. El `search_path` queda sólo para el DDL del reinicio, que se aplica
+dentro del esquema nuevo. Consecuencia directa: **dos catálogos pueden compartir una sesión**, porque el
+esquema es un dato de la operación y no un estado de la conexión; es lo que habilita el multiempresa con un
+solo pool. Decisión del dueño, textual: "Yo preferiría consultas con nombres de esquema explícitos,
+especialmente pensando en un futuro SaaS multiempresa". Deroga el límite de S8 y la mitad de S4: la sesión deja
+de necesitar el `search_path` para resolver nombres, aunque conserva la opción por compatibilidad.
+
 ## Tasks
 
 Corte 1, `c228e62`, "feat(postgres): give the adapter a session with an ambient transaction":
@@ -61,6 +70,11 @@ Corte 2, `3541843`, "feat(postgres): open, borrow or share the catalog session":
 - T3 — `Catalog.open` / `withPool` / `withSession` / `transaction` / `close`, y `diagnoseRows` para el
   diagnóstico posterior a un rechazo. S3, S5, S6.
 - T4 — Pruebas de atomicidad, aislamiento y `search_path`; README y este documento. S7.
+
+Corte 5 — las consultas calificadas (S14):
+
+- T6 — `catalogSchemasOf` más las sentencias calificadas en los ocho archivos del adaptador, `Catalog` y
+  `Postgres` pasando los esquemas, y la prueba de dos catálogos en una sesión.
 
 Corte 4 — la apertura para el host (S8):
 
@@ -111,3 +125,9 @@ segundo catálogo no encontraba su propio atributo. Lo que sí funciona es el ca
 los otros motores (inventario, workflow) en la misma sesión, porque sus tablas se llaman distinto. Queda
 documentado como límite, con la salida si algún día se quiere multi-catálogo en una sesión: calificar las
 tablas del adaptador.
+
+L8. Lo que se corrige en el corte 5: S8 dejaba como límite que una sesión sirve a un catálogo, porque los
+nombres sin calificar resuelven al primer esquema del `search_path`. El dueño prefiere nombres de esquema
+explícitos pensando en un SaaS multiempresa, donde el inquilino tiene que ser un dato de la operación y no un
+estado de la conexión. El DDL no cambia: sigue sin calificar porque `createSchema` lo aplica adentro del esquema
+recién creado, y los `.sql` no dependen del runtime.

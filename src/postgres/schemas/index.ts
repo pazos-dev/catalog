@@ -37,6 +37,22 @@ export const schemaNameOf = (base: string, domain: CatalogDomain): string =>
 export const schemaNamesOf = (base: string): readonly string[] =>
   catalogDomains.map((domain) => schemaNameOf(base, domain));
 
+/** Los esquemas de un catálogo, por dominio. */
+export interface CatalogSchemas {
+  readonly attributes: string;
+  readonly categories: string;
+  readonly articles: string;
+  readonly compatibilities: string;
+}
+
+/** Los cuatro esquemas de un catálogo por dominio, ya validados como identificadores. */
+export const catalogSchemasOf = (base: string): CatalogSchemas => ({
+  attributes: schemaNameOf(base, "attributes"),
+  categories: schemaNameOf(base, "categories"),
+  articles: schemaNameOf(base, "articles"),
+  compatibilities: schemaNameOf(base, "compatibilities"),
+});
+
 /** Los scripts de un dominio, en el orden en que hay que aplicarlos (S3). */
 export const scriptsOf = (domain: CatalogDomain): readonly string[] =>
   generatedScripts[domain];

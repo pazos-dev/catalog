@@ -15,8 +15,9 @@ import { assertCatalogName, Catalog } from "../../src/postgres/index.js";
  * pisarían.
  *
  * El catálogo se abre con la puerta de entrada (`Catalog.open`), que arma el
- * `search_path` con los cuatro esquemas de dominio, así que las suites también
- * ejercitan que los adaptadores sigan trabajando con nombres sin calificar (S1, S6).
+ * `search_path` del pool con los cuatro esquemas de dominio, así que `createSchema`
+ * encuentra su familia. Los adaptadores no dependen de ese `search_path`: cada sentencia
+ * nombra el esquema de su dominio.
  */
 export interface PostgresHarness {
   readonly pool: Pool;

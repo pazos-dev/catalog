@@ -10,6 +10,8 @@ import type { ArticleVariantData } from "../../core/domain/article/articleVarian
 import Attribute from "../../core/domain/attribute/attribute.js";
 import Category from "../../core/domain/category/category.js";
 import { foldText } from "../../core/domain/shared/foldText.js";
+import { assertSchemaName } from "../createSchema.js";
+import type { CatalogSchemas } from "../schemas/index.js";
 import { inSnapshot, type SqlSession } from "../session.js";
 import { groupRows, PostgresStoreInconsistentError } from "../shared/index.js";
 
@@ -70,9 +72,26 @@ type DeclaredRow = {
  * toda lectura corre entera en una sola foto (S14). No hace falta tolerar una
  * categoría ausente: el esquema rechaza la baja que la dejaría así (S13), y la
  * comprobación de `rebuild` queda como red, no como sostén.
+ *
+ * Cada sentencia nombra el esquema de su dominio —el del artículo, el de la categoría o
+ * el del atributo—, así que ninguna depende del `search_path` de la conexión.
  */
 export default class PostgresArticleQueries {
-  constructor(private readonly session: SqlSession) {}
+  /** El esquema de los artículos, ya validado como identificador. */
+  private readonly own: string;
+  /** El esquema de las categorías: el artículo trae la suya y sus atributos declarados. */
+  private readonly categories: string;
+  /** El esquema de los atributos: el artículo trae sus definiciones. */
+  private readonly attributes: string;
+
+  constructor(
+    private readonly session: SqlSession,
+    schemas: CatalogSchemas,
+  ) {
+    this.own = assertSchemaName(schemas.articles);
+    this.categories = assertSchemaName(schemas.categories);
+    this.attributes = assertSchemaName(schemas.attributes);
+  }
 
   async findById(id: string): Promise<Article | null> {
     return (await this.stateOf(id))?.article ?? null;
@@ -89,7 +108,7 @@ export default class PostgresArticleQueries {
   async findByVariantSku(sku: string): Promise<Article | null> {
     return inSnapshot(this.session, async () => {
       const { rows } = await this.session.query<{ article_id: string }>(
-        "select article_id from article_variants where sku = $1",
+        `select article_id from ${this.own}.article_variants where sku = $1`,
         [sku],
       );
       const owner = rows[0];
@@ -114,7 +133,7 @@ export default class PostgresArticleQueries {
     return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
       const page = await this.session.query<{ id: string }>(
-        `select id from articles
+        `select id from ${this.own}.articles
           where ${where}
           order by name_folded collate "C", id collate "C"
           limit $2 offset $3`,
@@ -128,7 +147,7 @@ export default class PostgresArticleQueries {
       }>(
         `select count(*)::int as catalog_total,
                 count(*) filter (where ${where})::int as total
-           from articles`,
+           from ${this.own}.articles`,
         [folded],
       );
 
@@ -169,8 +188,8 @@ export default class PostgresArticleQueries {
 
     const { rows } = await this.session.query<ArticleRow>(
       `select a.id, a.name, a.category_id, a.revision, c.name as category_name
-         from articles a
-         join categories c on c.id = a.category_id
+         from ${this.own}.articles a
+         join ${this.categories}.categories c on c.id = a.category_id
         where a.id = any($1::text[])`,
       [ids],
     );
@@ -245,7 +264,7 @@ export default class PostgresArticleQueries {
     categoryIds: readonly string[],
   ): Promise<Map<string, readonly string[]>> {
     const { rows } = await this.session.query<DeclaredRow>(
-      `select category_id, attribute_id from category_attributes
+      `select category_id, attribute_id from ${this.categories}.category_attributes
         where category_id = any($1::text[])
         order by category_id, position`,
       [categoryIds],
@@ -269,7 +288,7 @@ export default class PostgresArticleQueries {
     }
 
     const { rows } = await this.session.query<AttributeRow>(
-      "select id, name, creates_variant from attributes where id = any($1::text[])",
+      `select id, name, creates_variant from ${this.attributes}.attributes where id = any($1::text[])`,
       [ids],
     );
 
@@ -286,7 +305,7 @@ export default class PostgresArticleQueries {
     articleIds: readonly string[],
   ): Promise<Map<string, readonly ArticleAttributeValue[]>> {
     const { rows } = await this.session.query<ValueRow>(
-      `select article_id, attribute_id, value from article_values
+      `select article_id, attribute_id, value from ${this.own}.article_values
         where article_id = any($1::text[])
         order by article_id, position`,
       [articleIds],
@@ -304,7 +323,7 @@ export default class PostgresArticleQueries {
     articleIds: readonly string[],
   ): Promise<Map<string, readonly ArticleVariantData[]>> {
     const { rows } = await this.session.query<VariantRow>(
-      `select id, article_id, name, sku from article_variants
+      `select id, article_id, name, sku from ${this.own}.article_variants
         where article_id = any($1::text[])
         order by article_id, position`,
       [articleIds],
@@ -333,7 +352,7 @@ export default class PostgresArticleQueries {
     variantIds: readonly string[],
   ): Promise<Map<string, readonly ArticleAttributeValue[]>> {
     const { rows } = await this.session.query<VariantValueRow>(
-      `select variant_id, attribute_id, value from article_variant_values
+      `select variant_id, attribute_id, value from ${this.own}.article_variant_values
         where variant_id = any($1::text[])
         order by variant_id, position`,
       [variantIds],

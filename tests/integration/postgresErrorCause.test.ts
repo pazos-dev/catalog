@@ -86,8 +86,9 @@ describe("errores traducidos del adaptador Postgres", () => {
       racingPool(
         harness.pool,
         () => harness.articles.insert(phone("p-a", "SKU-A")),
-        /select 1 from articles/,
+        /select 1 from \w+\.articles/,
       ),
+      harness.catalogName,
     );
 
     const error = await rejectionOf(late.insert(phone("p-a", "SKU-B")));
@@ -104,6 +105,7 @@ describe("errores traducidos del adaptador Postgres", () => {
         () => harness.articles.insert(phone("p-b", "MISMO-SKU")),
         /not \(id = any/,
       ),
+      harness.catalogName,
     );
 
     const error = await rejectionOf(late.insert(phone("p-a", "MISMO-SKU")));

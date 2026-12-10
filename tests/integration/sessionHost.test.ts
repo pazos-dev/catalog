@@ -134,3 +134,62 @@ describe("La apertura a la base, en un solo lugar", () => {
     }
   });
 });
+
+describe("Dos catálogos en una sola sesión", () => {
+  it("guarda los dos en la misma transacción, y el rollback se lleva los dos", async () => {
+    const left = await openCatalog("izquierda");
+    const right = await openCatalog("derecha");
+    // La sesión del host resuelve los esquemas de la izquierda y nada más. Si una
+    // sentencia no nombrara su esquema, la escritura de la derecha caería en la tabla
+    // de la izquierda: es el límite que tenía compartir una sesión.
+    const session = PostgresSession.open({
+      connectionString: pgConnectionString(),
+      poolSize: 2,
+      searchPath: schemaNamesOf(left.catalogName),
+    });
+    const first = Catalog.withSession(session, {
+      catalogName: left.catalogName,
+    });
+    const second = Catalog.withSession(session, {
+      catalogName: right.catalogName,
+    });
+    const brandOf = (name: string): Attribute => new Attribute("a-marca", name);
+    const leftBrand = () => brandOf("Marca de la izquierda");
+    const rightBrand = () => brandOf("Marca de la derecha");
+
+    try {
+      await expect(
+        session.transaction(async () => {
+          await first.attributes().save(leftBrand());
+          await second.attributes().save(rightBrand());
+
+          throw new Error("corta");
+        }),
+      ).rejects.toThrow("corta");
+
+      // El rollback es de la transacción del host: se fueron las dos escrituras.
+      expect(await left.attributes().findById("a-marca")).toBeNull();
+      expect(await right.attributes().findById("a-marca")).toBeNull();
+
+      await session.transaction(async () => {
+        await first.attributes().save(leftBrand());
+        await second.attributes().save(rightBrand());
+      });
+
+      // Cada catálogo lee lo suyo por su propia conexión: el mismo id guarda el nombre
+      // de cada uno, y ninguno pisó la tabla del otro.
+      expect((await left.attributes().findById("a-marca"))?.name).toBe(
+        "Marca de la izquierda",
+      );
+      expect((await right.attributes().findById("a-marca"))?.name).toBe(
+        "Marca de la derecha",
+      );
+    } finally {
+      await session.close();
+      await dropCatalog(left);
+      await dropCatalog(right);
+      await left.close();
+      await right.close();
+    }
+  });
+});

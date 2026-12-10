@@ -2,6 +2,8 @@ import Compatibility, {
   comparableValue,
   type CompatibilityValue,
 } from "../../core/domain/compatibility/compatibility.js";
+import { assertSchemaName } from "../createSchema.js";
+import type { CatalogSchemas } from "../schemas/index.js";
 import { inSnapshot, type SqlSession } from "../session.js";
 import { groupRows } from "../shared/index.js";
 
@@ -18,8 +20,6 @@ type TargetRow = {
   attribute_id: string;
   value: string;
 };
-
-const COLUMNS = "id, article_id, effect";
 
 /**
  * La clave de un par: el atributo y el valor plegado, serializados.
@@ -47,9 +47,22 @@ export const pairKey = (pair: CompatibilityValue): string =>
  * un enunciado cuyo objetivo quedó vacío por una baja concurrente, que cubre
  * cualquier equipo y cambia la decisión de include/exclude. La consulta de ids y la
  * carga van en la misma foto.
+ *
+ * Cada sentencia nombra el esquema de las compatibilidades, así que ninguna depende del
+ * `search_path` de la conexión.
  */
 export default class PostgresCompatibilityQueries {
-  constructor(private readonly session: SqlSession) {}
+  /** Las columnas de la tabla, en el orden de la fila. */
+  private readonly columns = "id, article_id, effect";
+  /** El esquema de las compatibilidades, ya validado como identificador. */
+  private readonly own: string;
+
+  constructor(
+    private readonly session: SqlSession,
+    schemas: CatalogSchemas,
+  ) {
+    this.own = assertSchemaName(schemas.compatibilities);
+  }
 
   async findById(id: string): Promise<Compatibility | null> {
     return inSnapshot(this.session, async () => {
@@ -62,7 +75,7 @@ export default class PostgresCompatibilityQueries {
   async findByArticleId(articleId: string): Promise<readonly Compatibility[]> {
     return inSnapshot(this.session, async () => {
       const { rows } = await this.session.query<{ id: string }>(
-        `select id from compatibilities
+        `select id from ${this.own}.compatibilities
           where article_id = $1
           order by declared_at, id collate "C"`,
         [articleId],
@@ -88,7 +101,7 @@ export default class PostgresCompatibilityQueries {
              as pair (attribute_id, value_folded)
          ), hits as (
            select t.compatibility_id, count(*)::int as covered
-             from compatibility_targets t
+             from ${this.own}.compatibility_targets t
              join equipment e
                on e.attribute_id = t.attribute_id
               and e.value_folded = t.value_folded
@@ -96,10 +109,10 @@ export default class PostgresCompatibilityQueries {
          )
          select id from (
            -- El objetivo vacío cubre cualquier equipo, también el vacío.
-           select c.id from compatibilities c where c.target_count = 0
+           select c.id from ${this.own}.compatibilities c where c.target_count = 0
            union all
            -- Con pares, cubre cuando los del objetivo están todos.
-           select c.id from compatibilities c
+           select c.id from ${this.own}.compatibilities c
              join hits h
                on h.compatibility_id = c.id
               and h.covered = c.target_count
@@ -124,7 +137,7 @@ export default class PostgresCompatibilityQueries {
     }
 
     const { rows } = await this.session.query<CompatibilityRow>(
-      `select ${COLUMNS} from compatibilities where id = any($1::text[])`,
+      `select ${this.columns} from ${this.own}.compatibilities where id = any($1::text[])`,
       [ids],
     );
     const found = new Map(rows.map((row) => [row.id, row]));
@@ -151,7 +164,7 @@ export default class PostgresCompatibilityQueries {
     ids: readonly string[],
   ): Promise<Map<string, readonly CompatibilityValue[]>> {
     const { rows } = await this.session.query<TargetRow>(
-      `select compatibility_id, attribute_id, value from compatibility_targets
+      `select compatibility_id, attribute_id, value from ${this.own}.compatibility_targets
         where compatibility_id = any($1::text[])
         order by compatibility_id, position`,
       [ids],
