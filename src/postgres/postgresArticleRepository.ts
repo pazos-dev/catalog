@@ -30,6 +30,30 @@ import withinTransaction from "./withinTransaction.js";
 const FIRST_REVISION = 1;
 
 /**
+ * Las filas de los valores fijos tal como llegan: una por posición del arreglo.
+ *
+ * La posición es la del arreglo informado, no la del atributo (S7). El alta y el
+ * update comparten esta forma para que no haya dos maneras de escribir la misma
+ * tabla.
+ */
+const articleValueRows = `select $1, (position - 1)::int, attribute_id, value
+         from unnest($2::text[], $3::text[]) with ordinality
+           as declared (attribute_id, value, position)`;
+
+/** Las filas de las variantes, en el orden del arreglo informado. */
+const variantRows = `select $1, (position - 1)::int, id, name, sku
+         from unnest($2::text[], $3::text[], $4::text[]) with ordinality
+           as declared (id, name, sku, position)`;
+
+/**
+ * Las filas de los valores de todas las variantes en una sola sentencia: la
+ * posición es la de cada variante, no la de la lista completa.
+ */
+const variantValueRows = `select variant_id, slot, attribute_id, value
+         from unnest($1::text[], $2::int[], $3::text[], $4::text[])
+           as declared (variant_id, slot, attribute_id, value)`;
+
+/**
  * Guarda los artículos en PostgreSQL: escritura, búsqueda y compare-and-swap.
  *
  * La revisión es una columna y el chequeo no se hace leyendo y después
@@ -130,14 +154,9 @@ export default class PostgresArticleRepository implements ArticleRepository {
           await this.variantIdsOf(client, article.id),
         );
 
-        // Las listas se reemplazan enteras: el orden lo declara el artículo.
-        await client.query(
-          "delete from article_variants where article_id = $1",
-          [article.id],
-        );
-        await this.clearValues(client, article.id);
-        await this.writeValues(client, article.id, article.attributes);
-        await this.writeVariants(client, article.id, article.variants);
+        // Las listas se escriben por delta: la fila que no cambió no se toca (S19).
+        await this.syncValues(client, article.id, article.attributes);
+        await this.syncVariants(client, article.id, article.variants);
       },
       async (error, client) => this.translate(error, client, article),
     );
@@ -255,16 +274,6 @@ export default class PostgresArticleRepository implements ArticleRepository {
     }
   }
 
-  /** Vacía los valores fijos: son los del artículo que se está reemplazando. */
-  private async clearValues(
-    client: PoolClient,
-    articleId: string,
-  ): Promise<void> {
-    await client.query("delete from article_values where article_id = $1", [
-      articleId,
-    ]);
-  }
-
   /** Guarda los valores fijos del artículo, en su orden. */
   private async writeValues(
     client: PoolClient,
@@ -277,9 +286,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
     await client.query(
       `insert into article_values (article_id, position, attribute_id, value)
-       select $1, (position - 1)::int, attribute_id, value
-         from unnest($2::text[], $3::text[]) with ordinality
-           as declared (attribute_id, value, position)`,
+       ${articleValueRows}`,
       [
         articleId,
         values.map((value) => value.attributeId),
@@ -305,9 +312,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
     await client.query(
       `insert into article_variants (article_id, position, id, name, sku)
-       select $1, (position - 1)::int, id, name, sku
-         from unnest($2::text[], $3::text[], $4::text[]) with ordinality
-           as declared (id, name, sku, position)`,
+       ${variantRows}`,
       [
         articleId,
         variants.map((variant) => variant.id),
@@ -318,9 +323,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
     await client.query(
       `insert into article_variant_values (variant_id, position, attribute_id, value)
-       select variant_id, slot, attribute_id, value
-         from unnest($1::text[], $2::int[], $3::text[], $4::text[])
-           as declared (variant_id, slot, attribute_id, value)`,
+       ${variantValueRows}`,
       [
         variants.flatMap((variant) => variant.attributes.map(() => variant.id)),
         variants.flatMap((variant) =>
@@ -332,6 +335,151 @@ export default class PostgresArticleRepository implements ArticleRepository {
         variants.flatMap((variant) =>
           variant.attributes.map((value) => value.value),
         ),
+      ],
+    );
+  }
+
+  /**
+   * Deja los valores fijos iguales a la lista informada, escribiendo sólo lo que
+   * cambió (S19).
+   *
+   * La clave es la posición, así que el `on conflict` actualiza la fila que ya
+   * ocupa ese lugar y el `where` evita reescribirla cuando el valor es el mismo:
+   * eso es lo que no deja tuplas muertas por cambiar un nombre. Con la lista nueva
+   * vacía no hay nada que insertar y el barrido, que arranca en 0, se lleva todo.
+   */
+  private async syncValues(
+    client: PoolClient,
+    articleId: string,
+    values: readonly ArticleAttributeValue[],
+  ): Promise<void> {
+    if (values.length > 0) {
+      await client.query(
+        `insert into article_values (article_id, position, attribute_id, value)
+         ${articleValueRows}
+         on conflict (article_id, position) do update
+            set attribute_id = excluded.attribute_id,
+                value = excluded.value
+          where (article_values.attribute_id, article_values.value)
+                is distinct from (excluded.attribute_id, excluded.value)`,
+        [
+          articleId,
+          values.map((value) => value.attributeId),
+          values.map((value) => value.value),
+        ],
+      );
+    }
+
+    await client.query(
+      "delete from article_values where article_id = $1 and position >= $2",
+      [articleId, values.length],
+    );
+  }
+
+  /**
+   * Deja las variantes iguales a la lista informada, escribiendo sólo lo que
+   * cambió (S19).
+   *
+   * Primero salen las que ya no están **y las que cambian de lugar**: el único
+   * `(article_id, position)` no admite el intercambio transitorio de dos filas, así
+   * que la que se mueve se vuelve a escribir en vez de desfasar posiciones. El
+   * resto se actualiza en su lugar y, si nada cambió, el `where` no la toca. La
+   * baja en cascada se lleva los valores de las variantes que salen, y por eso los
+   * valores se escriben después de las variantes.
+   */
+  private async syncVariants(
+    client: PoolClient,
+    articleId: string,
+    variants: readonly ArticleVariantData[],
+  ): Promise<void> {
+    await client.query(
+      `delete from article_variants v
+        where v.article_id = $1
+          and not exists (
+            select 1 from unnest($2::text[], $3::int[]) as kept (id, position)
+             where kept.id = v.id and kept.position = v.position
+          )`,
+      [
+        articleId,
+        variants.map((variant) => variant.id),
+        variants.map((_, position) => position),
+      ],
+    );
+
+    if (variants.length === 0) {
+      return;
+    }
+
+    await client.query(
+      `insert into article_variants (article_id, position, id, name, sku)
+       ${variantRows}
+       on conflict (id) do update
+          set article_id = excluded.article_id,
+              position = excluded.position,
+              name = excluded.name,
+              sku = excluded.sku
+        where (article_variants.article_id, article_variants.position,
+               article_variants.name, article_variants.sku)
+              is distinct from (excluded.article_id, excluded.position,
+                                excluded.name, excluded.sku)`,
+      [
+        articleId,
+        variants.map((variant) => variant.id),
+        variants.map((variant) => variant.name),
+        variants.map((variant) => variant.sku),
+      ],
+    );
+
+    await this.syncVariantValues(client, variants);
+  }
+
+  /**
+   * Deja los valores de cada variante iguales a los informados (S19).
+   *
+   * La clave es `(variant_id, position)`, así que un valor que sigue en su lugar no
+   * se reescribe. El barrido es por variante y arranca en la cantidad nueva: la
+   * variante que quedó con menos valores pierde los de más adelante, y la que
+   * quedó sin valores los pierde todos.
+   */
+  private async syncVariantValues(
+    client: PoolClient,
+    variants: readonly ArticleVariantData[],
+  ): Promise<void> {
+    if (variants.some((variant) => variant.attributes.length > 0)) {
+      await client.query(
+        `insert into article_variant_values (variant_id, position, attribute_id, value)
+         ${variantValueRows}
+         on conflict (variant_id, position) do update
+            set attribute_id = excluded.attribute_id,
+                value = excluded.value
+          where (article_variant_values.attribute_id,
+                 article_variant_values.value)
+                is distinct from (excluded.attribute_id, excluded.value)`,
+        [
+          variants.flatMap((variant) =>
+            variant.attributes.map(() => variant.id),
+          ),
+          variants.flatMap((variant) =>
+            variant.attributes.map((_, slot) => slot),
+          ),
+          variants.flatMap((variant) =>
+            variant.attributes.map((value) => value.attributeId),
+          ),
+          variants.flatMap((variant) =>
+            variant.attributes.map((value) => value.value),
+          ),
+        ],
+      );
+    }
+
+    await client.query(
+      `delete from article_variant_values vv
+         using unnest($1::text[], $2::int[]) as kept (variant_id, kept_values)
+        where vv.variant_id = kept.variant_id
+          and vv.position >= kept.kept_values`,
+      [
+        variants.map((variant) => variant.id),
+        variants.map((variant) => variant.attributes.length),
       ],
     );
   }

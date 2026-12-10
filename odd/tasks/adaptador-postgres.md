@@ -108,6 +108,13 @@ pueden salir como `Error` pelado: quien llama no tiene forma de saber si fue una
 defecto del motor. Van con una clase de infraestructura y un código estable, y conservan la causa original.
 Los errores de negocio, además, aceptan `ErrorOptions` para no perder la causa al traducir.
 
+S19. **La actualización no reescribe lo que no cambió.** Hoy `update` borra y reinserta todas las listas, así
+que cambiar un nombre deja tuplas muertas en las cuatro tablas hijas (medido: 2.937 en `article_values`,
+3.900 en `article_variant_values` y 1.934 en `article_variants` por cada 1.000 updates sobre 50 artículos).
+La escritura pasa a ser un upsert por posición para las listas posicionales, un upsert por id para las
+variantes, y un borrado acotado a lo que sobra. El compare-and-swap no se toca: sigue siendo una sentencia y
+la revisión se juzga antes de escribir.
+
 ## Tasks
 
 | ID  | Specs     | Qué entrega                                                                                        | Commit |
@@ -122,6 +129,7 @@ Los errores de negocio, además, aceptan `ErrorOptions` para no perder la causa 
 | T8  | S16       | `createSchema` acotado a esquemas de prueba, liberación segura de la conexión y errores con causa  | `d6329e0` |
 | T9  | S17       | Reparto lectura/escritura del adaptador de artículos, transacción extraída, README y pruebas       | `d6329e0` |
 | T10 | S18       | Error de infraestructura con código estable, causa conservada y `audit` en los scripts             | `cb2ac0b` |
+| T11 | S19       | Update por delta en las listas hijas, sin tocar el compare-and-swap                                | `1f0d4c4` |
 
 
 ## Log
@@ -275,4 +283,13 @@ aun cuando el rollback cerraba limpio —corregido, ahora vuelve al pool—; (R3
 quitaba la clave foránea equivocada de `category_attributes`, porque la tabla tiene dos y tomaba la primera
 —corregido, elige la del atributo—; (R3-003) `findByVariantSku` no tiene prueba de carrera como `findById` y
 `search`: queda pendiente, es una sugerencia.
+
+L22. T11 quedó con una medición incómoda y hay que decirla: las tuplas muertas por cada 1.000 updates bajan de
+9.000 a 0, pero el tiempo por update **sube ~9%** (7,6 → 8,3 ms) por una sentencia más y el costo del
+`on conflict`. La hipótesis de "15% más rápido" era del revisor y no se sostuvo al medir. Queda medido en
+`/tmp` un prototipo alternativo (leer las tres listas tras el CAS y no escribir si son idénticas) que da ~22%
+menos que la base: adoptarlo o no es decisión del dueño.
+
+L23. R3-003 cerrado: prueba de carrera para `findByVariantSku` que cambia el sku justo después de resolver el
+dueño. Se verificó que muerde rompiendo la foto a propósito (falla) y revirtiéndola (pasa).
 

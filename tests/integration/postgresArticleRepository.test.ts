@@ -500,6 +500,321 @@ describe("PostgresArticleRepository", () => {
     expect(page.catalogTotal).toBe(3);
   });
 
+  it("actualiza sólo el nombre y deja las listas iguales", async () => {
+    // El caso que sostiene el delta: si la lista no cambió, no se vuelve a escribir.
+    await harness.articles.insert(shirt());
+
+    await harness.articles.update(shirt("Remera nueva"), 1);
+
+    const state = await harness.articles.stateOf("p-1");
+
+    expect(state?.revision).toBe(2);
+    expect(state?.article.name).toBe("Remera nueva");
+    expect(state?.article.attributes).toEqual([
+      { attributeId: "a-marca", value: "Nike" },
+    ]);
+    expect(
+      state?.article.variants.map((variant) => ({
+        id: variant.id,
+        name: variant.name,
+        sku: variant.sku,
+      })),
+    ).toEqual([
+      { id: "v-1", name: "Remera S", sku: "REM-S" },
+      { id: "v-2", name: "Remera M", sku: "REM-M" },
+    ]);
+    expect(
+      state?.article.variants.map((variant) => variant.attributes),
+    ).toEqual([
+      [{ attributeId: "a-talle", value: "S" }],
+      [{ attributeId: "a-talle", value: "M" }],
+    ]);
+  });
+
+  it("reordena los valores del artículo y las variantes al actualizar", async () => {
+    // El único (article_id, position) no admite el intercambio transitorio de dos
+    // filas: el update tiene que dejar las dos posiciones y el orden informado.
+    const color = new Attribute("a-color", "Color");
+    const finish = new Attribute("a-acabado", "Acabado");
+    const painted = new Category("cat-pintado", "Pintado", [
+      "a-color",
+      "a-acabado",
+      "a-talle",
+    ]);
+    const paintedBackwards = new Category(
+      "cat-pintado-alreves",
+      "Pintado al revés",
+      ["a-acabado", "a-color", "a-talle"],
+    );
+
+    await harness.attributes.save(color);
+    await harness.attributes.save(finish);
+    await harness.categories.save(painted);
+    await harness.categories.save(paintedBackwards);
+
+    /** Una lata de dos valores fijos y dos variantes. */
+    const can = (
+      category: Category,
+      attributes: readonly [Attribute, Attribute, Attribute],
+      variantIds: readonly string[],
+    ): Article =>
+      new Article({
+        id: "p-lata",
+        name: "Lata",
+        category,
+        attributes: [...attributes],
+        values: [
+          { attributeId: "a-color", value: "Rojo" },
+          { attributeId: "a-acabado", value: "Mate" },
+        ],
+        variants: variantIds.map((id) => ({
+          id,
+          name: `Lata ${id}`,
+          sku: `LATA-${id}`,
+          attributes: [{ attributeId: "a-talle", value: id }],
+        })),
+      });
+
+    await harness.articles.insert(
+      can(painted, [color, finish, size], ["v-1", "v-2"]),
+    );
+    await harness.articles.update(
+      can(paintedBackwards, [finish, color, size], ["v-2", "v-1"]),
+      1,
+    );
+
+    const found = await harness.articles.findById("p-lata");
+
+    // El orden guardado es el de la categoría nueva: los dos valores cambiaron de
+    // posición sin violar la clave, y las variantes quedaron al revés.
+    expect(found?.attributes).toEqual([
+      { attributeId: "a-acabado", value: "Mate" },
+      { attributeId: "a-color", value: "Rojo" },
+    ]);
+    expect(
+      found?.variants.map((variant) => ({
+        id: variant.id,
+        sku: variant.sku,
+        attributes: variant.attributes,
+      })),
+    ).toEqual([
+      {
+        id: "v-2",
+        sku: "LATA-v-2",
+        attributes: [{ attributeId: "a-talle", value: "v-2" }],
+      },
+      {
+        id: "v-1",
+        sku: "LATA-v-1",
+        attributes: [{ attributeId: "a-talle", value: "v-1" }],
+      },
+    ]);
+  });
+
+  it("quita la variante que ya no está y deja la otra en su lugar", async () => {
+    await harness.articles.insert(shirt());
+
+    const onlyFirst = new Article({
+      id: "p-1",
+      name: "Remera",
+      category: clothing,
+      attributes: [brand, size],
+      values: [{ attributeId: "a-marca", value: "Nike" }],
+      variants: [
+        {
+          id: "v-1",
+          name: "Remera S",
+          sku: "REM-S",
+          attributes: [{ attributeId: "a-talle", value: "S" }],
+        },
+      ],
+    });
+
+    await harness.articles.update(onlyFirst, 1);
+
+    const found = await harness.articles.findById("p-1");
+
+    expect(found?.variants.map((variant) => variant.id)).toEqual(["v-1"]);
+    expect(found?.variants[0]?.sku).toBe("REM-S");
+    expect(found?.variants[0]?.attributes).toEqual([
+      { attributeId: "a-talle", value: "S" },
+    ]);
+    // La que salió se fue con su sku y su valor: no queda nada que la nombre.
+    expect(await harness.articles.findByVariantSku("REM-M")).toBeNull();
+  });
+
+  it("deja a la variante con menos valores cuando la categoría tiene menos ejes", async () => {
+    const color = new Attribute("a-color", "Color", true);
+    const twoAxes = new Category("cat-dos-ejes", "Dos ejes", [
+      "a-marca",
+      "a-talle",
+      "a-color",
+    ]);
+    const oneAxis = new Category("cat-un-eje", "Un eje", [
+      "a-marca",
+      "a-talle",
+    ]);
+
+    await harness.attributes.save(color);
+    await harness.categories.save(twoAxes);
+    await harness.categories.save(oneAxis);
+
+    /** Un artículo con los ejes que declara la categoría, en su orden. */
+    const boxed = (
+      category: Category,
+      attributes: readonly Attribute[],
+      withColor: boolean,
+    ): Article =>
+      new Article({
+        id: "p-caja",
+        name: "Caja",
+        category,
+        attributes,
+        values: [{ attributeId: "a-marca", value: "Nike" }],
+        variants: ["S", "M"].map((position) => ({
+          id: `v-${position}`,
+          name: `Caja ${position}`,
+          sku: `CAJA-${position}`,
+          attributes: withColor
+            ? [
+                { attributeId: "a-talle", value: position },
+                { attributeId: "a-color", value: "Rojo" },
+              ]
+            : [{ attributeId: "a-talle", value: position }],
+        })),
+      });
+
+    await harness.articles.insert(boxed(twoAxes, [brand, size, color], true));
+    await harness.articles.update(boxed(oneAxis, [brand, size], false), 1);
+
+    const found = await harness.articles.findById("p-caja");
+
+    expect(found?.variants.map((variant) => variant.sku)).toEqual([
+      "CAJA-S",
+      "CAJA-M",
+    ]);
+    expect(found?.variants.map((variant) => variant.attributes)).toEqual([
+      [{ attributeId: "a-talle", value: "S" }],
+      [{ attributeId: "a-talle", value: "M" }],
+    ]);
+  });
+
+  it("deja vacíos los valores del artículo cuando la categoría no tiene atributos fijos", async () => {
+    // La lista nueva vacía: el barrido arranca en 0 y se lleva los valores viejos.
+    const onlyAxes = new Category("cat-solo-ejes", "Solo ejes", ["a-talle"]);
+
+    await harness.categories.save(onlyAxes);
+    await harness.articles.insert(shirt());
+
+    const withoutValues = new Article({
+      id: "p-1",
+      name: "Remera",
+      category: onlyAxes,
+      attributes: [size],
+      variants: [
+        {
+          id: "v-1",
+          name: "Remera S",
+          sku: "REM-S",
+          attributes: [{ attributeId: "a-talle", value: "S" }],
+        },
+        {
+          id: "v-2",
+          name: "Remera M",
+          sku: "REM-M",
+          attributes: [{ attributeId: "a-talle", value: "M" }],
+        },
+      ],
+    });
+
+    await harness.articles.update(withoutValues, 1);
+
+    const found = await harness.articles.findById("p-1");
+
+    expect(found?.attributes).toEqual([]);
+    expect(found?.variants.map((variant) => variant.sku)).toEqual([
+      "REM-S",
+      "REM-M",
+    ]);
+  });
+
+  it("deja sin valores a la variante cuando la categoría no tiene ejes", async () => {
+    // La variante sigue en su lugar y pierde todos sus valores: el barrido por
+    // variante arranca en 0 y no toca la fila de la variante.
+    const onlyFixed = new Category("cat-solo-fijos", "Solo fijos", ["a-marca"]);
+
+    await harness.categories.save(onlyFixed);
+    await harness.articles.insert(shirt());
+
+    const withoutAxes = new Article({
+      id: "p-1",
+      name: "Remera",
+      category: onlyFixed,
+      attributes: [brand],
+      values: [{ attributeId: "a-marca", value: "Nike" }],
+      variants: [
+        { id: "v-1", name: "Remera S", sku: "REM-S", attributes: [] },
+        { id: "v-2", name: "Remera M", sku: "REM-M", attributes: [] },
+      ],
+    });
+
+    await harness.articles.update(withoutAxes, 1);
+
+    const found = await harness.articles.findById("p-1");
+
+    expect(found?.type).toBe("simple");
+    expect(found?.attributes).toEqual([
+      { attributeId: "a-marca", value: "Nike" },
+    ]);
+    expect(found?.variants.map((variant) => variant.attributes)).toEqual([
+      [],
+      [],
+    ]);
+  });
+
+  // R3-003: la única lectura con foto que no tenía prueba de carrera.
+  it("encuentra por sku sin devolver un artículo que ya no lo tiene", async () => {
+    await harness.articles.insert(shirt());
+    const renamed = new Article({
+      id: "p-1",
+      name: "Remera",
+      category: clothing,
+      attributes: [brand, size],
+      values: [{ attributeId: "a-marca", value: "Nike" }],
+      variants: [
+        {
+          id: "v-1",
+          name: "Remera S",
+          sku: "REM-S",
+          attributes: [{ attributeId: "a-talle", value: "S" }],
+        },
+        {
+          id: "v-2",
+          name: "Remera M",
+          sku: "REM-X",
+          attributes: [{ attributeId: "a-talle", value: "M" }],
+        },
+      ],
+    });
+
+    // El sku cambia justo después de que la lectura resolvió quién lo tenía: sin
+    // la foto, la segunda consulta devolvería un artículo que ya no lo lleva.
+    const articles = Postgres.articles(
+      racingPool(
+        harness.pool,
+        () => harness.articles.update(renamed, 1),
+        /select article_id from article_variants where sku/,
+      ),
+    );
+
+    const found = await articles.findByVariantSku("REM-M");
+
+    expect(found?.id).toBe("p-1");
+    expect(found?.variants.some((variant) => variant.sku === "REM-M")).toBe(
+      true,
+    );
+  });
+
   it("quita el artículo con sus variantes y sus valores", async () => {
     await harness.articles.insert(shirt());
 
