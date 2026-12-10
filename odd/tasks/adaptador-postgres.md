@@ -234,3 +234,16 @@ Verificación: `pnpm typecheck` limpio, `pnpm test` con 437 pruebas en 28 archiv
 T7, T8 y T9 quedaron en un solo commit (`d6329e0`): las tres tandas se pisaban los mismos archivos y separarlas
 después habría inventado un historial que no existió.
 
+L17. Tercera ronda de revisión nativa (lineage `review-ad42a48b5f01138e`, 31 archivos, 4096 líneas). Los cuatro
+revisores y el refutador dejaron un solo hallazgo, R4-001: el traductor de compatibilidades no mapeaba
+`compatibilities_pkey`, así que dos altas simultáneas del mismo id devolvían el `23505` crudo en vez de
+`COMPATIBILITY_ALREADY_EXISTS`. Esta vez el plan de corrección se declaró **antes** de tocar el árbol y fue
+aceptado (10 líneas declaradas); la corrección son 5 y quedó en `8704f53`, con 437 pruebas verdes. Confirma
+que el orden importa: el plan se declara antes del cambio, no después.
+
+L18. La revisión quedó en `targeted_validation_required`: el validador dirigido sobre esa corrección no se
+puede capturar. La herramienta rechaza el `collectBinding` que emite STATUS con dos formas distintas del
+mismo binding (objeto y cadena, camelCase y snake_case) y espera siempre el mismo hash
+(`sha256:9e702cbd…`), que no coincide con ninguno de los dos. Es el tercer slot afectado por lo mismo, tras el
+plan de corrección de las dos lineages anteriores. No se reconstruye a mano: queda para el dueño.
+
