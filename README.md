@@ -174,16 +174,36 @@ schema if it exists and builds it again from the DDL shipped in the package, whi
 is acceptable only on a test database — there is no data to preserve. Called on a
 database with real rows, it deletes them.
 
-Because the DDL and every query use unqualified table names, the pool's
-`search_path` decides which schema is used, and `createSchema` checks that the pool
-actually resolves to the schema it just created instead of writing somewhere else.
+Because that reset is irreversible, the name is guarded. `createSchema` accepts
+only lower-case identifiers and always refuses `public`, `pg_catalog`,
+`information_schema` and every `pg_*` schema. The destructive reset runs only on a
+name that starts with `catalog_test_`; any other name needs the explicit option
+`{ confirmDestructiveReset: true }`. The same validation is exported as
+`assertSchemaName(name)`, so a caller can reject a name before putting it in a
+connection's `search_path`.
 
-What the schema guarantees on its own: the article id, the variant id — unique
-across the whole catalog — and the variant sku are keys, and a compatibility
-statement cannot repeat its article, effect and folded target. What the engine
-still judges: references between aggregates — an article to its category, a value
-to its attribute, a statement to its article — carry no foreign key, exactly as in
-the in-memory adapter.
+Before dropping anything, `createSchema` reads the first entry of the pool's
+`search_path` and aborts unless it is the requested schema. The check runs before
+the drop, not after: a later check would arrive when the damage is already done.
+It uses the first entry of `search_path` rather than `current_schema()` because the
+latter is `null` before the schema exists. The reset also sets `lock_timeout` and
+`statement_timeout` for its transaction, so a schema in use fails instead of
+holding the pool.
+
+Because the DDL and every query use unqualified table names, the pool's
+`search_path` decides which schema is used; that is why the reset verifies it. A
+write transaction that cannot close cleanly — a failed `commit` or `rollback` —
+destroys its connection instead of returning it to the pool with an open or
+aborted transaction, and the original error is never replaced by the rollback's.
+Errors translated from a constraint violation carry the driver error as their
+`cause`.
+
+The schema owns the references between aggregates: `articles.category_id`
+references `categories (id)` and `category_attributes.attribute_id` references
+`attributes (id)`, both without cascade. Deleting a category that still has
+articles, or an attribute a category declares, is rejected with an error that
+names it. Lists inside an aggregate — values, variants, a variant's values and a
+statement's target — belong to their parent and are deleted with it.
 
 The article revision is a column (see `odd/tasks/actualizacion-optimista.md`) and
 the compare-and-swap is a single `update ... where id = $1 and revision = $2`, so

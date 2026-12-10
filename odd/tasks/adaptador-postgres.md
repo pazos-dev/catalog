@@ -83,6 +83,25 @@ una categoría con nombre viejo y atributos nuevos, o un enunciado borrado con o
 cualquier equipo—. Toda lectura de un agregado va en una transacción `repeatable read` de sólo lectura, y
 en una transacción las consultas de una misma conexión van en serie, nunca en paralelo.
 
+S15. **La base se usa como almacén, no como escaneo.** Tres cosas medidas por el revisor de optimización y
+que hay que corregir: el índice único de la firma en `jsonb` tiene el techo del btree (2704 bytes), así que
+un enunciado de ~30 pares falla con un error técnico y nunca entra —se indexa un resumen de tamaño fijo y la
+igualdad exacta queda en el chequeo—; los índices de orden se declaran con la misma colación del `ORDER BY`
+(`collate "C"`), porque con la colación por defecto el planificador no los puede usar y cada página hace un
+`Sort` sobre la tabla entera; y `findMatching` entra por el índice de pares en vez de recorrer el catálogo.
+Aparte, `search` no cuenta dos veces cuando no hay filtro y no mantiene índices que ninguna consulta usa.
+
+S16. **Un reinicio de esquema no puede destruir algo que no sea de prueba.** `createSchema` borra y crea, y
+hoy acepta `public` y cualquier nombre de aplicación: un argumento de configuración puede vaciar una base
+real. Ahora se niega con los esquemas del sistema y con `public`, y antes de borrar comprueba que el pool
+resuelve a ese esquema y que no tenga tablas. Además, una transacción que no cierra limpia destruye la
+conexión en vez de devolverla al pool con estado sucio, y los errores traducidos conservan su causa.
+
+S17. **El código se puede mantener.** El adaptador de artículos se parte en lectura y escritura, la
+transacción de escritura se extrae a un módulo como ya está la de lectura, el README deja de decir que no hay
+claves foráneas —las hay, y sin cascada— y las pruebas cubren las carreras de traducción, el update que
+reordena listas y los bordes que faltan.
+
 ## Tasks
 
 | ID  | Specs     | Qué entrega                                                                                        | Commit |
@@ -92,7 +111,10 @@ en una transacción las consultas de una misma conexión van en serie, nunca en 
 | T3  | S11       | Adaptador de compatibilidades: firma, cubre todos los pares y objetivo vacío, con tests              | `acdf7cd` |
 | T4  | S12, S5   | Export `./postgres`, README y registro de la entrega                                                | `8dcc0fc` |
 | T5  | S13       | Claves foráneas entre agregados, rechazo legible de las dos bajas y parity test de la lectura       | `450e8bf`, `8dcc0fc` |
-| T6  | S14       | Foto por lectura en los tres agregados, con pruebas de escritura concurrente                        |           |
+| T6  | S14       | Foto por lectura en los tres agregados, con pruebas de escritura concurrente                        | `8c7cdf0` |
+| T7  | S15       | Firma por hash, índices con la colación del orden, `findMatching` por el índice de pares            | `f5e1e5e` |
+| T8  | S16       | `createSchema` acotado a esquemas de prueba, liberación segura de la conexión y errores con causa  | `f5e1e5e` |
+| T9  | S17       | Reparto lectura/escritura del adaptador de artículos, transacción extraída, README y pruebas       | `f5e1e5e` |
 
 
 ## Log
@@ -186,4 +208,27 @@ sha256:15a7e42d…`, esperado `sha256:de3270e2…`). Pasó igual en las dos line
 y `review-48926ed1ddd7451c`, las dos trabadas en `correction_required`. Reconstruir un binding opaco está
 prohibido, así que no se insiste: es un defecto de la integración, no del candidato. Los hallazgos, en
 cambio, eran reales y están corregidos.
+
+L16. Tres revisiones pedidas por el dueño, un revisor por preocupación (seguridad, optimización y escritura
+del código), y todo lo que encontraron quedó cerrado en T7-T9:
+
+- Seguridad: `createSchema` podía vaciar el esquema `public` (aceptaba cualquier nombre y comprobaba el pool
+  después del borrado). Ahora rechaza los esquemas del sistema y `public`, exige el prefijo `catalog_test_`
+  o una confirmación explícita, verifica el `search_path` del pool antes de borrar y fija timeouts. Una
+  transacción que no cierra limpia destruye la conexión en vez de devolverla sucia al pool.
+- Optimización, todo medido: la firma en `jsonb` reventaba el techo del btree a ~30 pares (un alta que
+  nunca entraba) y ahora se indexa por `sha256` con la firma exacta en el chequeo; los índices de orden
+  pasan a `collate "C"` (página 1 de 100k: 45 ms → 0,04 ms); `findMatching` entra por el índice de pares
+  (105 ms → 5 ms a 10k); `search` hace un solo conteo; se quitó un índice redundante y se agregaron los de
+  las claves foráneas.
+- Escritura: el adaptador de artículos se partió en lector y escritor (663 → 382 + 317 líneas), la
+  transacción de escritura se extrajo, `pairKey` dejó de depender de un separador, y 12 pruebas nuevas
+  cubren las carreras de traducción, la lectura bajo escritura concurrente, el reordenamiento en el update
+  y los bordes que faltaban.
+
+Desvíos aceptados y anotados: los errores tipados de dominio y aplicación siguen sin `cause` (aceptar
+`ErrorOptions` obliga a tocar ambas jerarquías completas, fuera del alcance); y no se agregó el parámetro de
+esquema opcional a los adaptadores, porque cubrirlo a medias daría una falsa sensación de aislamiento.
+
+Verificación: `pnpm typecheck` limpio, `pnpm test` con 437 pruebas en 28 archivos, `prettier --check` limpio.
 

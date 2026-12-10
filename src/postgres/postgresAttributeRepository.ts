@@ -90,6 +90,7 @@ export default class PostgresAttributeRepository implements AttributeRepository 
 
     return new Error(
       `el atributo ${id} todavía lo declara la categoría ${declaring ?? ""}: no se puede quitar mientras la categoría lo use`,
+      { cause: error },
     );
   }
 }

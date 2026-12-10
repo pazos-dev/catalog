@@ -4,7 +4,7 @@ import type ArticleRepository from "../../src/core/domain/article/articleReposit
 import type AttributeRepository from "../../src/core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../../src/core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../../src/core/domain/compatibility/compatibilityRepository.js";
-import Postgres from "../../src/postgres/postgres.js";
+import { assertSchemaName, Postgres } from "../../src/postgres/index.js";
 
 /**
  * Base de las pruebas de integración: un Postgres real, un esquema por archivo.
@@ -33,12 +33,15 @@ const connectionString = (): string =>
   process.env["CATALOG_PG_URL"] ??
   "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
 
+/** La conexión de prueba, para las suites que arman su propio pool. */
+export const pgConnectionString = (): string => connectionString();
+
 /** Sufijo aleatorio: dos corridas del mismo archivo no comparten esquema. */
 const suffix = (): string =>
   Math.random().toString(36).slice(2, 8).padEnd(6, "0");
 
 export const openHarness = async (label: string): Promise<PostgresHarness> => {
-  const schema = `catalog_test_${label}_${suffix()}`;
+  const schema = assertSchemaName(`catalog_test_${label}_${suffix()}`);
   const pool = new Pool({
     connectionString: connectionString(),
     options: `-c search_path=${schema}`,

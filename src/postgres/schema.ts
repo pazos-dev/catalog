@@ -34,12 +34,20 @@ export const schemaStatements: readonly string[] = [
      name_folded text not null
    )`,
 
+  // La misma colación que el `ORDER BY` de la búsqueda, por la misma razón que en
+  // `articles_name_folded`.
+  `create index categories_name_folded on categories (name_folded collate "C", id collate "C")`,
+
   `create table category_attributes (
      category_id text not null references categories (id) on delete cascade,
      position integer not null,
      attribute_id text not null references attributes (id),
      primary key (category_id, position)
    )`,
+
+  // Sin este índice, comprobar la referencia al quitar un atributo recorre la
+  // declaración de todas las categorías (S13).
+  `create index category_attributes_attribute on category_attributes (attribute_id)`,
 
   // Sin cascada: el artículo se lee con su categoría, así que la baja que dejaría
   // de poder reconstruirlo se rechaza (S13).
@@ -52,8 +60,14 @@ export const schemaStatements: readonly string[] = [
    )`,
 
   // El orden de búsqueda se apoya en el nombre plegado, con el id de desempate
-  // para que las páginas sean estables (S8).
-  `create index articles_name_folded on articles (name_folded, id)`,
+  // para que las páginas sean estables (S8). Las dos columnas van con la
+  // colación del `ORDER BY`: un índice con la colación de la base no ordena igual
+  // y el planificador termina ordenando la tabla entera en cada página.
+  `create index articles_name_folded on articles (name_folded collate "C", id collate "C")`,
+
+  // Sin este índice, comprobar la referencia al quitar una categoría recorre
+  // todos los artículos (S13).
+  `create index articles_category on articles (category_id)`,
 
   `create table article_values (
      article_id text not null references articles (id) on delete cascade,
@@ -75,8 +89,9 @@ export const schemaStatements: readonly string[] = [
      constraint article_variants_position_key unique (article_id, position)
    )`,
 
-  `create index article_variants_article on article_variants (article_id)`,
-
+  // `article_variants` no lleva índice por `article_id`: el único
+  // `(article_id, position)` ya lo cubre como prefijo y otro igual sólo encarece
+  // la escritura.
   `create table article_variant_values (
      variant_id text not null references article_variants (id) on delete cascade,
      position integer not null,
@@ -88,17 +103,27 @@ export const schemaStatements: readonly string[] = [
   // `declared_at` no es una fecha: es el orden de alta, el mismo que respeta el
   // adaptador en memoria al devolver los enunciados de un artículo (S11).
   // La firma es del hecho completo y va en `jsonb`: comparar listas con `text`
-  // exige un separador, y cualquier separador puede aparecer en un valor.
+  // exige un separador, y cualquier separador puede aparecer en un valor. Lo que
+  // se indexa es su resumen `sha256`, de tamaño fijo: el `jsonb` entero no entra
+  // en el techo del btree y un objetivo largo nunca llegaría a guardarse. La
+  // igualdad exacta la hace el adaptador, que compara la firma completa.
+  // `target_count` es cuántos pares exige el enunciado, y el enunciado es
+  // inmutable: con ese número la lectura por equipo cuenta en vez de recorrer.
   `create table compatibilities (
      id text primary key,
      article_id text not null,
      effect text not null check (effect in ('include', 'exclude')),
      signature jsonb not null,
+     signature_hash text not null,
+     target_count integer not null,
      declared_at bigserial not null,
-     constraint compatibilities_signature_key unique (signature)
+     constraint compatibilities_signature_hash_key unique (signature_hash)
    )`,
 
   `create index compatibilities_article on compatibilities (article_id, declared_at)`,
+
+  // El objetivo vacío cubre cualquier equipo: se encuentra sin tocar los pares.
+  `create index compatibilities_empty_target on compatibilities (id collate "C") where target_count = 0`,
 
   `create table compatibility_targets (
      compatibility_id text not null references compatibilities (id) on delete cascade,

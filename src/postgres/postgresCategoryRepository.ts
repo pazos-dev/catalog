@@ -8,7 +8,9 @@ import type {
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import { foldText } from "../core/domain/shared/foldText.js";
 import foreignKeyViolation from "./foreignKeyViolation.js";
+import groupRows from "./groupRows.js";
 import withinSnapshot from "./withinSnapshot.js";
+import withinTransaction from "./withinTransaction.js";
 
 /** La fila tal como la devuelve Postgres: una categoría guardada. */
 type CategoryRow = {
@@ -61,38 +63,32 @@ export default class PostgresCategoryRepository implements CategoryRepository {
   }
 
   async save(category: Category): Promise<void> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query("begin");
-      await client.query(
-        `insert into categories (id, name, name_folded)
+    await withinTransaction(
+      this.pool,
+      async (client) => {
+        await client.query(
+          `insert into categories (id, name, name_folded)
          values ($1, $2, $3)
          on conflict (id) do update
            set name = excluded.name,
                name_folded = excluded.name_folded`,
-        [category.id, category.name, foldText(category.name)],
-      );
+          [category.id, category.name, foldText(category.name)],
+        );
 
-      // La lista se reemplaza entera: el orden lo declara la categoría, no la tabla.
-      await client.query(
-        "delete from category_attributes where category_id = $1",
-        [category.id],
-      );
-      await client.query(
-        `insert into category_attributes (category_id, position, attribute_id)
+        // La lista se reemplaza entera: el orden lo declara la categoría, no la tabla.
+        await client.query(
+          "delete from category_attributes where category_id = $1",
+          [category.id],
+        );
+        await client.query(
+          `insert into category_attributes (category_id, position, attribute_id)
          select $1, (position - 1)::int, attribute_id
            from unnest($2::text[]) with ordinality as declared (attribute_id, position)`,
-        [category.id, category.attributeIds],
-      );
-
-      await client.query("commit");
-    } catch (error) {
-      await client.query("rollback");
-      throw await this.translate(error, client, category);
-    } finally {
-      client.release();
-    }
+          [category.id, category.attributeIds],
+        );
+      },
+      async (error, client) => this.translate(error, client, category),
+    );
   }
 
   async remove(id: string): Promise<void> {
@@ -159,6 +155,7 @@ export default class PostgresCategoryRepository implements CategoryRepository {
     return new Error(
       `el atributo ${missing ?? category.attributeIds[0] ?? ""} no está guardado: ` +
         `la categoría ${category.id} lo declara`,
+      { cause: error },
     );
   }
 
@@ -175,6 +172,7 @@ export default class PostgresCategoryRepository implements CategoryRepository {
 
     return new Error(
       `la categoría ${id} todavía tiene artículos: no se puede quitar mientras la usen`,
+      { cause: error },
     );
   }
 
@@ -212,18 +210,11 @@ export default class PostgresCategoryRepository implements CategoryRepository {
       [rows.map((row) => row.id)],
     );
 
-    const byCategory = new Map<string, string[]>();
-
-    for (const row of declared) {
-      const ids = byCategory.get(row.category_id);
-
-      if (ids === undefined) {
-        byCategory.set(row.category_id, [row.attribute_id]);
-        continue;
-      }
-
-      ids.push(row.attribute_id);
-    }
+    const byCategory = groupRows(
+      declared,
+      (row) => row.category_id,
+      (row) => row.attribute_id,
+    );
 
     return rows.map(
       (row) => new Category(row.id, row.name, byCategory.get(row.id) ?? []),

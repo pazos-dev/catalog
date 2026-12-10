@@ -3,7 +3,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import Article from "../../src/core/domain/article/article.js";
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
+import Postgres from "../../src/postgres/postgres.js";
+import codeOf from "./codeOf.js";
 import { openHarness, type PostgresHarness } from "./postgresHarness.js";
+import racingPool from "./racingPool.js";
 
 const brand = new Attribute("a-marca", "Marca");
 const size = new Attribute("a-talle", "Talle", true);
@@ -45,16 +48,23 @@ const phone = (id: string, name: string, sku: string): Article =>
     variants: [{ id: `v-${id}`, name, sku, attributes: [] }],
   });
 
-/** El código del rechazo, para juzgar por `code` y no por tipo. */
-const codeOf = async (promise: Promise<unknown>): Promise<string> => {
-  try {
-    await promise;
-  } catch (error) {
-    return (error as { code?: string }).code ?? "SIN_CODIGO";
-  }
-
-  return "SIN_RECHAZO";
-};
+/** El artículo con otro nombre, otros valores y otras variantes: la foto lo distingue. */
+const repainted = (): Article =>
+  new Article({
+    id: "p-1",
+    name: "Remera nueva",
+    category: clothing,
+    attributes: [brand, size],
+    values: [{ attributeId: "a-marca", value: "Adidas" }],
+    variants: [
+      {
+        id: "v-3",
+        name: "Remera única",
+        sku: "REM-UNICA",
+        attributes: [{ attributeId: "a-talle", value: "L" }],
+      },
+    ],
+  });
 
 describe("PostgresArticleRepository", () => {
   let harness: PostgresHarness;
@@ -101,6 +111,10 @@ describe("PostgresArticleRepository", () => {
 
   it("devuelve null cuando no lo tiene", async () => {
     expect(await harness.articles.findById("p-1")).toBeNull();
+  });
+
+  it("no tiene estado de un artículo que no existe", async () => {
+    expect(await harness.articles.stateOf("p-1")).toBeNull();
   });
 
   it("stateOf devuelve la revisión 1 después del alta", async () => {
@@ -154,6 +168,71 @@ describe("PostgresArticleRepository", () => {
       await codeOf(harness.articles.insert(phone("p-2", "Otro", "REM-S"))),
     ).toBe("SKU_ALREADY_EXISTS");
     expect(await harness.articles.findById("p-2")).toBeNull();
+  });
+
+  it("nombra la carrera que ganó por el índice único del sku", async () => {
+    // Dos altas a la vez: gane el pre-chequeo o el índice, el rechazo se nombra
+    // igual y no queda ninguna de las dos filas a medias.
+    const results = await Promise.allSettled([
+      harness.articles.insert(phone("p-a", "Celular A", "MISMO-SKU")),
+      harness.articles.insert(phone("p-b", "Celular B", "MISMO-SKU")),
+    ]);
+    const rejected = results.flatMap((result) =>
+      result.status === "rejected" ? [result.reason as { code?: string }] : [],
+    );
+
+    expect(rejected.map((error) => error.code)).toEqual(["SKU_ALREADY_EXISTS"]);
+
+    const page = await harness.articles.search({ offset: 0, limit: 10 });
+
+    expect(page.catalogTotal).toBe(1);
+    expect(page.items[0]?.variants.map((variant) => variant.sku)).toEqual([
+      "MISMO-SKU",
+    ]);
+  });
+
+  it("nombra el rechazo de la clave primaria cuando el pre-chequeo ya pasó", async () => {
+    // El alta del otro artículo entra recién después de este chequeo de existencia,
+    // así que la que rechaza es la clave primaria y no el chequeo.
+    const late = Postgres.articles(
+      racingPool(
+        harness.pool,
+        () => harness.articles.insert(phone("p-a", "Celular A", "SKU-A")),
+        /select 1 from articles/,
+      ),
+    );
+
+    expect(await codeOf(late.insert(phone("p-a", "Celular A", "SKU-B")))).toBe(
+      "ARTICLE_ALREADY_EXISTS",
+    );
+
+    const page = await harness.articles.search({ offset: 0, limit: 10 });
+
+    expect(page.catalogTotal).toBe(1);
+    expect(page.items[0]?.variants.map((variant) => variant.sku)).toEqual([
+      "SKU-A",
+    ]);
+  });
+
+  it("nombra el rechazo del índice único cuando el pre-chequeo ya pasó", async () => {
+    // El alta del otro artículo entra recién después de este pre-chequeo, así que
+    // la que rechaza es la restricción única y no el chequeo: es la rama que traduce
+    // la violación, la que en serie nunca se alcanza.
+    const late = Postgres.articles(
+      racingPool(
+        harness.pool,
+        () => harness.articles.insert(phone("p-b", "Celular B", "MISMO-SKU")),
+        /not \(id = any/,
+      ),
+    );
+
+    expect(
+      await codeOf(late.insert(phone("p-a", "Celular A", "MISMO-SKU"))),
+    ).toBe("SKU_ALREADY_EXISTS");
+
+    const page = await harness.articles.search({ offset: 0, limit: 10 });
+
+    expect(page.catalogTotal).toBe(1);
   });
 
   it("en el update, el sku de otro artículo se rechaza y no mueve la revisión", async () => {
@@ -237,6 +316,173 @@ describe("PostgresArticleRepository", () => {
     ]);
   });
 
+  it("cuenta el total y el del catálogo sin filtro", async () => {
+    await harness.articles.insert(phone("p-1", "Bebida cola", "SKU-1"));
+    await harness.articles.insert(phone("p-2", "Aceite", "SKU-2"));
+
+    const page = await harness.articles.search({ offset: 0, limit: 10 });
+
+    // Sin filtro los dos totales son el mismo: el del catálogo.
+    expect(page.total).toBe(2);
+    expect(page.catalogTotal).toBe(2);
+  });
+
+  it("reemplaza los valores del artículo al actualizarlo", async () => {
+    await harness.articles.insert(shirt());
+
+    const repainted = new Article({
+      id: "p-1",
+      name: "Remera",
+      category: clothing,
+      attributes: [brand, size],
+      values: [{ attributeId: "a-marca", value: "Adidas" }],
+      variants: [
+        {
+          id: "v-1",
+          name: "Remera única",
+          sku: "REM-1",
+          attributes: [{ attributeId: "a-talle", value: "S" }],
+        },
+      ],
+    });
+
+    await harness.articles.update(repainted, 1);
+
+    const found = await harness.articles.findById("p-1");
+
+    expect(found?.attributes).toEqual([
+      { attributeId: "a-marca", value: "Adidas" },
+    ]);
+    expect(found?.variants.map((variant) => variant.id)).toEqual(["v-1"]);
+  });
+
+  it("devuelve la ventana vacía con el total intacto cuando se pasa del final", async () => {
+    await harness.articles.insert(phone("p-1", "Bebida", "SKU-1"));
+
+    const page = await harness.articles.search({ offset: 10, limit: 10 });
+
+    expect(page.items).toEqual([]);
+    expect(page.total).toBe(1);
+    expect(page.catalogTotal).toBe(1);
+  });
+
+  it("devuelve el artículo y sus listas del mismo instante", async () => {
+    await harness.articles.insert(shirt());
+
+    // El artículo se actualiza justo después de leer su fila: leer suelto
+    // devolvería el nombre viejo con los valores y las variantes nuevas.
+    const articles = Postgres.articles(
+      racingPool(harness.pool, () => harness.articles.update(repainted(), 1)),
+    );
+
+    const found = await articles.findById("p-1");
+
+    expect(found?.name).toBe("Remera");
+    expect(found?.attributes).toEqual([
+      { attributeId: "a-marca", value: "Nike" },
+    ]);
+    expect(found?.variants.map((variant) => variant.id)).toEqual([
+      "v-1",
+      "v-2",
+    ]);
+  });
+
+  it("devuelve la página con el artículo del mismo instante", async () => {
+    await harness.articles.insert(shirt());
+
+    const articles = Postgres.articles(
+      racingPool(harness.pool, () => harness.articles.update(repainted(), 1)),
+    );
+
+    const page = await articles.search({ offset: 0, limit: 10 });
+
+    expect(page.items.map((article) => article.name)).toEqual(["Remera"]);
+    expect(page.items[0]?.attributes).toEqual([
+      { attributeId: "a-marca", value: "Nike" },
+    ]);
+    expect(page.items[0]?.variants.map((variant) => variant.id)).toEqual([
+      "v-1",
+      "v-2",
+    ]);
+  });
+
+  it("guarda el orden nuevo de los valores y de las variantes al actualizar", async () => {
+    const color = new Attribute("a-color", "Color");
+    const material = new Attribute("a-material", "Material");
+    const volume = new Attribute("a-volumen", "Volumen", true);
+    const closure = new Attribute("a-cierre", "Cierre", true);
+    const bottles = new Category("cat-botella", "Botellas", [
+      "a-color",
+      "a-material",
+      "a-volumen",
+      "a-cierre",
+    ]);
+
+    await harness.attributes.save(color);
+    await harness.attributes.save(material);
+    await harness.attributes.save(volume);
+    await harness.attributes.save(closure);
+    await harness.categories.save(bottles);
+
+    /** Un artículo de dos valores fijos y dos variantes, con las listas al revés. */
+    const bottle = (
+      values: readonly (readonly [string, string])[],
+      variantIds: readonly string[],
+    ): Article =>
+      new Article({
+        id: "p-botella",
+        name: "Botella",
+        category: bottles,
+        attributes: [color, material, volume, closure],
+        values: values.map(([attributeId, value]) => ({ attributeId, value })),
+        variants: variantIds.map((variantId) => ({
+          id: variantId,
+          name: `Botella ${variantId}`,
+          sku: `SKU-${variantId}`,
+          attributes: [
+            { attributeId: "a-cierre", value: "Rosca" },
+            { attributeId: "a-volumen", value: "1L" },
+          ],
+        })),
+      });
+
+    await harness.articles.insert(
+      bottle(
+        [
+          ["a-material", "Vidrio"],
+          ["a-color", "Rojo"],
+        ],
+        ["v-1", "v-2"],
+      ),
+    );
+    await harness.articles.update(
+      bottle(
+        [
+          ["a-material", "Acero"],
+          ["a-color", "Azul"],
+        ],
+        ["v-2", "v-1"],
+      ),
+      1,
+    );
+
+    const found = await harness.articles.findById("p-botella");
+
+    // El orden guardado es el de la categoría, no el de la entrada.
+    expect(found?.attributes).toEqual([
+      { attributeId: "a-color", value: "Azul" },
+      { attributeId: "a-material", value: "Acero" },
+    ]);
+    expect(found?.variants.map((variant) => variant.id)).toEqual([
+      "v-2",
+      "v-1",
+    ]);
+    expect(found?.variants[0]?.attributes).toEqual([
+      { attributeId: "a-volumen", value: "1L" },
+      { attributeId: "a-cierre", value: "Rosca" },
+    ]);
+  });
+
   it("pagina y devuelve el total del filtro, no el de la ventana", async () => {
     await harness.articles.insert(phone("p-1", "Bebida cola", "SKU-1"));
     await harness.articles.insert(phone("p-2", "Bebida agua", "SKU-2"));
@@ -267,5 +513,9 @@ describe("PostgresArticleRepository", () => {
 
     expect(variants.rowCount).toBe(0);
     expect(variantsValues.rowCount).toBe(0);
+  });
+
+  it("no falla al quitar un artículo que no está", async () => {
+    await expect(harness.articles.remove("p-1")).resolves.toBeUndefined();
   });
 });
