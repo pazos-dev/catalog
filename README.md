@@ -148,52 +148,67 @@ await attributes.findById("a-color"); // null
 
 ## PostgreSQL
 
-`catalog/postgres` implements the same four ports against PostgreSQL. It is reached
-through one class with static factories, so an adapter is never built by hand:
+`catalog/postgres` implements the same four ports against PostgreSQL. `Catalog` is the
+entry point: it opens the connection and hands back the adapters, so the connection and
+the calls live in one place.
 
 ```ts
-import { Pool } from "pg";
-import { Postgres } from "catalog/postgres";
+import { Catalog } from "catalog/postgres";
 
-const pool = new Pool({
-  connectionString,
-  // The schema is chosen by search_path: queries use unqualified names.
-  options: "-c search_path=catalog",
-});
+const catalog = Catalog.open({ connectionString });
 
-await Postgres.createSchema(pool, "catalog");
+await catalog.createSchema();
 
-const articles = Postgres.articles(pool);
-const categories = Postgres.categories(pool);
-const attributes = Postgres.attributes(pool);
-const compatibilities = Postgres.compatibilities(pool);
+const articles = catalog.articles();
+const categories = catalog.categories();
+const attributes = catalog.attributes();
+const compatibilities = catalog.compatibilities();
+
+await catalog.close();
 ```
 
-`createSchema` is the whole schema story: **there are no migrations.** It drops the
-schema if it exists and builds it again from the DDL shipped in the package, which
-is acceptable only on a test database — there is no data to preserve. Called on a
-database with real rows, it deletes them.
+`Catalog.open` builds a pool whose `search_path` holds the four schemas of the catalog.
+`Catalog.withPool(pool, catalogName)` attaches to a pool the caller builds, whose
+`search_path` has to resolve those same four schemas; `Postgres.articles(pool)` — with its
+three siblings — still builds an adapter directly when that is all you need.
 
-Because that reset is irreversible, the name is guarded. `createSchema` accepts
-only lower-case identifiers and always refuses `public`, `pg_catalog`,
-`information_schema` and every `pg_*` schema. The destructive reset runs only on a
-name that starts with `catalog_test_`; any other name needs the explicit option
+A catalog is **one schema per domain** — `attributes`, `categories`, `articles` and
+`compatibilities` — named `<catalogName>_<domain>`, with `catalog` as the default name.
+Each domain keeps its DDL, its indexes and, when they become necessary, its triggers and
+views in its own folder and its own namespace, at the price of no query change: the
+adapters use unqualified table names, so only the pool's `search_path` knows the schemas
+(see `odd/tasks/esquemas-por-dominio.md`).
+
+`createSchema` is the whole schema story: **there are no migrations.** It drops the four
+schemas if they exist and builds them again from the DDL shipped in the package: the
+`.sql` of each domain in `src/postgres/schemas/<domain>/` — `tables.sql`, `indexes.sql` and,
+when they are needed, `triggers.sql` and `views.sql` — compiled into one module by
+`pnpm generate:sql`, so the published package still carries only JavaScript. The schemas
+are created in dependency order, because a schema may only reference schemas that already
+exist. That reset is acceptable only on a test database — there is no data to preserve.
+Called on a database with real rows, it deletes them.
+
+Because that reset is irreversible, the name is guarded. `createSchema` accepts only
+lower-case identifiers and always refuses `public`, `pg_catalog`, `information_schema`
+and every `pg_*` schema. The destructive reset runs only on a name that starts with
+`catalog_test_`; any other name needs the explicit option
 `{ confirmDestructiveReset: true }`. A rejected name is a `RangeError`: it is the
-caller's argument, judged before the database is touched, so nothing in the store
-failed. The same validation is exported as `assertSchemaName(name)`, so a caller
-can reject a name before putting it in a connection's `search_path`.
+caller's argument, judged before the database is touched, so nothing in the store failed.
+The same validation is exported as `assertSchemaName(name)`, so a caller can reject a name
+before putting it in a connection's `search_path`; `assertCatalogName(name)` adds the
+bound that keeps the `_compatibilities` suffix inside PostgreSQL's 63-byte identifier.
 
-Before dropping anything, `createSchema` reads the first entry of the pool's
-`search_path` and aborts unless it is the requested schema. The check runs before
-the drop, not after: a later check would arrive when the damage is already done.
-It uses the first entry of `search_path` rather than `current_schema()` because the
-latter is `null` before the schema exists. When they disagree it throws
-`PostgresSchemaMismatchError` (`POSTGRES_SCHEMA_MISMATCH`) and drops nothing. The
-reset also sets `lock_timeout` and `statement_timeout` for its transaction, so a
-schema in use fails instead of holding the pool.
+Before dropping anything, `createSchema` reads the pool's `search_path` and aborts
+unless its first four entries are the catalog's schemas, in creation order. The check runs
+before the drop, not after: a later check would arrive when the damage is already done. It
+reads `search_path` rather than `current_schema()` because the latter is `null` before
+the schema exists. When they disagree it throws `PostgresSchemaMismatchError`
+(`POSTGRES_SCHEMA_MISMATCH`) and drops nothing. The reset also sets `lock_timeout` and
+`statement_timeout` for its transaction, so a schema in use fails instead of holding the
+pool.
 
 Because the DDL and every query use unqualified table names, the pool's
-`search_path` decides which schema is used; that is why the reset verifies it. A
+`search_path` decides which schemas are used; that is why the reset verifies it. A
 write transaction that cannot close cleanly — a failed `commit` or `rollback` —
 destroys its connection instead of returning it to the pool with an open or
 aborted transaction, and the original error is never replaced by the rollback's.

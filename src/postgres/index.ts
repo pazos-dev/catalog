@@ -1,4 +1,6 @@
 export { default as Postgres } from "./postgres.js";
+export { default as Catalog, DEFAULT_CATALOG_NAME } from "./catalog.js";
+export type { CatalogOpenOptions } from "./catalog.js";
 export { assertCatalogName, assertSchemaName } from "./createSchema.js";
 export type { CreateSchemaOptions } from "./createSchema.js";
 export {

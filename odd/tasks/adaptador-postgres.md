@@ -12,10 +12,13 @@ los mismos contratos que los adaptadores en memoria, incluidos los errores nombr
 Decisión del dueño: "hcaer el porsgrees", con alcance "los 4 puertos completos".
 
 S2. **El esquema lo crea el paquete.** El DDL vive en el código, no en una carpeta de migraciones, y
-publica tablas, índices únicos y claves foráneas. Decisión del dueño: "creas los schemas".
+publica tablas, índices únicos y claves foráneas. Decisión del dueño: "creas los schemas". Ampliada por
+`esquemas-por-dominio.md` S2-S4: un archivo `.sql` por dominio, con el `.ts` generado y un esquema real por
+dominio.
 
-S3. **No hay migraciones: se borra y se crea de nuevo.** Reiniciar el esquema es `DROP SCHEMA ... CASCADE`
-más `CREATE SCHEMA` y el DDL completo. No hay versionado de esquema, ni pasos incrementales, ni
+S3. **No hay migraciones: se borra y se crea de nuevo.** Reiniciar el catálogo es `DROP SCHEMA ... CASCADE`
+de sus cuatro esquemas más `CREATE SCHEMA` y el DDL completo de cada dominio (ver `esquemas-por-dominio.md`
+S7). No hay versionado de esquema, ni pasos incrementales, ni
 `ALTER TABLE` de compatibilidad. Decisión del dueño: "no haces migraciones cambios en la bd se borra y
 crea denuevo".
 
@@ -26,8 +29,10 @@ en el arranque de cada prueba de integración.
 S5. **El acceso es una clase con métodos estáticos que delega en las implementaciones.** El adaptador no
 se instancia a mano: `Postgres.articles(pool)`, `Postgres.categories(pool)`, `Postgres.attributes(pool)` y
 `Postgres.compatibilities(pool)` devuelven la implementación del puerto correspondiente, y
-`Postgres.createSchema(pool, name)` prepara el esquema. Decisión del dueño: "un acceso mediante una
-clase con metodos estaticos que llame. alas impelementaciones".
+`Postgres.createSchema(pool, name)` prepara el catálogo. Decisión del dueño: "un acceso mediante una
+clase con metodos estaticos que llame. alas impelementaciones". La puerta de entrada que agrupa la conexión
+y los llamados es `Catalog` (`esquemas-por-dominio.md` S1); `Postgres` sigue siendo el acceso a las
+implementaciones.
 
 S6. **La revisión del artículo es una columna y el compare-and-swap es una sola sentencia.** Se hereda
 S2-S6 de `actualizacion-optimista.md`: `insert` guarda revisión 1, `update(article, expectedRevision)`
@@ -94,7 +99,7 @@ Aparte, `search` no cuenta dos veces cuando no hay filtro y no mantiene índices
 S16. **Un reinicio de esquema no puede destruir algo que no sea de prueba.** `createSchema` borra y crea, y
 hoy acepta `public` y cualquier nombre de aplicación: un argumento de configuración puede vaciar una base
 real. Ahora se niega con los esquemas del sistema y con `public`, y antes de borrar comprueba que el pool
-resuelve a ese esquema y que no tenga tablas. Además, una transacción que no cierra limpia destruye la
+resuelva los cuatro esquemas del catálogo, en orden de creación. Además, una transacción que no cierra limpia destruye la
 conexión en vez de devolverla al pool con estado sucio, y los errores traducidos conservan su causa.
 
 S17. **El código se puede mantener.** El adaptador de artículos se parte en lectura y escritura, la
@@ -117,20 +122,19 @@ la revisión se juzga antes de escribir.
 
 ## Tasks
 
-| ID  | Specs     | Qué entrega                                                                                        | Commit |
-| --- | --------- | -------------------------------------------------------------------------------------------------- | ------ |
-| T1  | S2-S5, S8, S13 | Dependencia `pg`, DDL, `Postgres.createSchema`, adaptadores de atributos y categorías, con tests   | `450e8bf` |
-| T2  | S6-S10    | Adaptador de artículos: revisión, sku único, orden, `stateOf` y búsqueda, con tests                  | `1516246` |
-| T3  | S11       | Adaptador de compatibilidades: firma, cubre todos los pares y objetivo vacío, con tests              | `acdf7cd` |
-| T4  | S12, S5   | Export `./postgres`, README y registro de la entrega                                                | `8dcc0fc` |
-| T5  | S13       | Claves foráneas entre agregados, rechazo legible de las dos bajas y parity test de la lectura       | `450e8bf`, `8dcc0fc` |
-| T6  | S14       | Foto por lectura en los tres agregados, con pruebas de escritura concurrente                        | `8c7cdf0` |
-| T7  | S15       | Firma por hash, índices con la colación del orden, `findMatching` por el índice de pares            | `d6329e0` |
-| T8  | S16       | `createSchema` acotado a esquemas de prueba, liberación segura de la conexión y errores con causa  | `d6329e0` |
-| T9  | S17       | Reparto lectura/escritura del adaptador de artículos, transacción extraída, README y pruebas       | `d6329e0` |
-| T10 | S18       | Error de infraestructura con código estable, causa conservada y `audit` en los scripts             | `cb2ac0b` |
-| T11 | S19       | Update por delta en las listas hijas, sin tocar el compare-and-swap                                | `0f456ac` |
-
+| ID  | Specs          | Qué entrega                                                                                       | Commit               |
+| --- | -------------- | ------------------------------------------------------------------------------------------------- | -------------------- |
+| T1  | S2-S5, S8, S13 | Dependencia `pg`, DDL, `Postgres.createSchema`, adaptadores de atributos y categorías, con tests  | `450e8bf`            |
+| T2  | S6-S10         | Adaptador de artículos: revisión, sku único, orden, `stateOf` y búsqueda, con tests               | `1516246`            |
+| T3  | S11            | Adaptador de compatibilidades: firma, cubre todos los pares y objetivo vacío, con tests           | `acdf7cd`            |
+| T4  | S12, S5        | Export `./postgres`, README y registro de la entrega                                              | `8dcc0fc`            |
+| T5  | S13            | Claves foráneas entre agregados, rechazo legible de las dos bajas y parity test de la lectura     | `450e8bf`, `8dcc0fc` |
+| T6  | S14            | Foto por lectura en los tres agregados, con pruebas de escritura concurrente                      | `8c7cdf0`            |
+| T7  | S15            | Firma por hash, índices con la colación del orden, `findMatching` por el índice de pares          | `d6329e0`            |
+| T8  | S16            | `createSchema` acotado a esquemas de prueba, liberación segura de la conexión y errores con causa | `d6329e0`            |
+| T9  | S17            | Reparto lectura/escritura del adaptador de artículos, transacción extraída, README y pruebas      | `d6329e0`            |
+| T10 | S18            | Error de infraestructura con código estable, causa conservada y `audit` en los scripts            | `cb2ac0b`            |
+| T11 | S19            | Update por delta en las listas hijas, sin tocar el compare-and-swap                               | `0f456ac`            |
 
 ## Log
 
@@ -299,3 +303,16 @@ pruebas de integración). La ganancia medida (2,8x en inserción, 3,5x en tamañ
 compensa romper ese contrato. Queda documentado en el README con los números, para revisitarlo si algún
 despliegue llega a ese volumen con ids generados por el motor.
 
+L25. Cambio de pedido del dueño, textual: "es que estaba el catalogo asi primero hasbun refactor del
+codigo ennposgrees para uqe organices todo crea un calog db para lanpuerta de entrada y separa los schemas
+enncsrpetas cada jno con sus index ontriger o view de ser necesario". Decisiones del cuestionario, textuales:
+
+1. "una clase que se encarga de las coneccionesby los llamados paara tenrrlontodo agrupado"; 2) "Esquema real
+   por dominio"; 3) ".sql fuente + .ts generado"; 4) "Nada nuevo por ahora". Reemplaza S2, S3, S5 y S16 de este
+   documento y abre `esquemas-por-dominio.md`, que es la fuente de verdad desde acá.
+
+L26. Entrega de `esquemas-por-dominio.md` verificada en esta rama: `pnpm generate:sql` deja el DDL al día,
+`pnpm typecheck` pasa sin errores y `pnpm test` pasa entero (463 pruebas, 30 archivos) contra el PostgreSQL
+18.6 local, con las nueve suites de integración abriendo el catálogo por `Catalog.open`. Dos cortes de
+trabajo: `33d3701` (esquemas por dominio y reinicio) y `1c229ee` (puerta de entrada). No se probó otro
+servidor ni otra versión de PostgreSQL.
