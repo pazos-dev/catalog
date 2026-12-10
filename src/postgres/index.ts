@@ -6,6 +6,7 @@ export type { CreateSchemaOptions } from "./createSchema.js";
 export {
   MAX_CATALOG_NAME_LENGTH,
   catalogDomains,
+  catalogSearchPath,
   schemaNameOf,
   schemaNamesOf,
   scriptsOf,
@@ -13,6 +14,7 @@ export {
 export type { CatalogDomain } from "./schemas/index.js";
 export { default as PostgresSession, inSnapshot } from "./session.js";
 export type {
+  PostgresOpenOptions,
   PostgresSessionOptions,
   SqlSession,
   TransactionOptions,
