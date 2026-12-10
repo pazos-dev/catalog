@@ -293,3 +293,9 @@ menos que la base: adoptarlo o no es decisión del dueño.
 L23. R3-003 cerrado: prueba de carrera para `findByVariantSku` que cambia el sku justo después de resolver el
 dueño. Se verificó que muerde rompiendo la foto a propósito (falla) y revirtiéndola (pasa).
 
+L24. Decisión del dueño sobre el último punto: los ids quedan en `text`. Pasar las columnas a `uuid` obliga a
+que el motor exija UUID como id, y hoy acepta cualquier texto no vacío (84 usos de ids como `"p-1"` sólo en las
+pruebas de integración). La ganancia medida (2,8x en inserción, 3,5x en tamaño de índice a 100k filas) no
+compensa romper ese contrato. Queda documentado en el README con los números, para revisitarlo si algún
+despliegue llega a ese volumen con ids generados por el motor.
+

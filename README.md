@@ -217,7 +217,14 @@ the compare-and-swap, the rollback reverts the revision too.
 Text folding is not delegated to the database. The adapter stores `foldText(name)`
 beside the name and filters and orders by that column, so search agrees with the
 in-memory adapter exactly and does not depend on `unaccent` or the installation's
-dictionary. List order — article values, variants, each variant's values and a
+dictionary.
+
+Ids are stored and indexed as `text`, not `uuid`, and that is a deliberate
+decision with a price: at 100k rows a `uuid` column inserts about 2,8 times cheaper
+and its index is roughly 3,5 times smaller (2,2 MB against 7,9 MB). The engine
+takes any non-empty id from the caller — the tests use `"p-1"` — so a `uuid` column
+would narrow a contract that is not the adapter's to narrow. Revisit it if a
+deployment reaches that volume with engine-generated ids only. List order — article values, variants, each variant's values and a
 statement's target — lives in a `position` column and is read back with
 `ORDER BY`.
 
