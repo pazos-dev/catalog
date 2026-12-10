@@ -129,7 +129,7 @@ la revisión se juzga antes de escribir.
 | T8  | S16       | `createSchema` acotado a esquemas de prueba, liberación segura de la conexión y errores con causa  | `d6329e0` |
 | T9  | S17       | Reparto lectura/escritura del adaptador de artículos, transacción extraída, README y pruebas       | `d6329e0` |
 | T10 | S18       | Error de infraestructura con código estable, causa conservada y `audit` en los scripts             | `cb2ac0b` |
-| T11 | S19       | Update por delta en las listas hijas, sin tocar el compare-and-swap                                | `1f0d4c4` |
+| T11 | S19       | Update por delta en las listas hijas, sin tocar el compare-and-swap                                | `0f456ac` |
 
 
 ## Log
