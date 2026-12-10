@@ -198,8 +198,9 @@ describe("PostgresArticleRepository", () => {
       racingPool(
         harness.pool,
         () => harness.articles.insert(phone("p-a", "Celular A", "SKU-A")),
-        /select 1 from articles/,
+        /select 1 from \w+\.articles/,
       ),
+      harness.catalogName,
     );
 
     expect(await codeOf(late.insert(phone("p-a", "Celular A", "SKU-B")))).toBe(
@@ -224,6 +225,7 @@ describe("PostgresArticleRepository", () => {
         () => harness.articles.insert(phone("p-b", "Celular B", "MISMO-SKU")),
         /not \(id = any/,
       ),
+      harness.catalogName,
     );
 
     expect(
@@ -373,6 +375,7 @@ describe("PostgresArticleRepository", () => {
     // devolvería el nombre viejo con los valores y las variantes nuevas.
     const articles = Postgres.articles(
       racingPool(harness.pool, () => harness.articles.update(repainted(), 1)),
+      harness.catalogName,
     );
 
     const found = await articles.findById("p-1");
@@ -392,6 +395,7 @@ describe("PostgresArticleRepository", () => {
 
     const articles = Postgres.articles(
       racingPool(harness.pool, () => harness.articles.update(repainted(), 1)),
+      harness.catalogName,
     );
 
     const page = await articles.search({ offset: 0, limit: 10 });
@@ -803,8 +807,9 @@ describe("PostgresArticleRepository", () => {
       racingPool(
         harness.pool,
         () => harness.articles.update(renamed, 1),
-        /select article_id from article_variants where sku/,
+        /select article_id from \w+\.article_variants where sku/,
       ),
+      harness.catalogName,
     );
 
     const found = await articles.findByVariantSku("REM-M");

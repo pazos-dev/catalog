@@ -1,14 +1,10 @@
-import { Pool } from "pg";
+import type { Pool } from "pg";
 
 import type ArticleRepository from "../../src/core/domain/article/articleRepository.js";
 import type AttributeRepository from "../../src/core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../../src/core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../../src/core/domain/compatibility/compatibilityRepository.js";
-import {
-  assertCatalogName,
-  Postgres,
-  schemaNamesOf,
-} from "../../src/postgres/index.js";
+import { assertCatalogName, Catalog } from "../../src/postgres/index.js";
 
 /**
  * Base de las pruebas de integración: un Postgres real, un catálogo por archivo.
@@ -18,8 +14,10 @@ import {
  * vitest corren en paralelo: dos archivos borrando y creando los mismos esquemas se
  * pisarían.
  *
- * El pool se arma acá con el `search_path` de los cuatro esquemas de dominio, que es lo
- * único que necesitan los adaptadores para trabajar con nombres sin calificar.
+ * El catálogo se abre con la puerta de entrada (`Catalog.open`), que arma el
+ * `search_path` del pool con los cuatro esquemas de dominio, así que `createSchema`
+ * encuentra su familia. Los adaptadores no dependen de ese `search_path`: cada sentencia
+ * nombra el esquema de su dominio.
  */
 export interface PostgresHarness {
   readonly pool: Pool;
@@ -50,29 +48,28 @@ const suffix = (): string =>
 
 export const openHarness = async (label: string): Promise<PostgresHarness> => {
   const catalogName = assertCatalogName(`catalog_test_${label}_${suffix()}`);
-  const schemas = schemaNamesOf(catalogName);
-  const pool = new Pool({
+  const catalog = Catalog.open({
     connectionString: connectionString(),
-    options: `-c search_path=${schemas.join(",")}`,
-    max: 4,
+    catalogName,
+    poolSize: 4,
   });
 
-  await Postgres.createSchema(pool, catalogName);
+  await catalog.createSchema();
 
   return {
-    pool,
+    pool: catalog.pool,
     catalogName,
-    schemas,
-    searchPath: schemas.join(","),
-    articles: Postgres.articles(pool),
-    attributes: Postgres.attributes(pool),
-    categories: Postgres.categories(pool),
-    compatibilities: Postgres.compatibilities(pool),
+    schemas: catalog.schemas,
+    searchPath: catalog.schemas.join(","),
+    articles: catalog.articles(),
+    attributes: catalog.attributes(),
+    categories: catalog.categories(),
+    compatibilities: catalog.compatibilities(),
     reset: async () => {
-      await Postgres.createSchema(pool, catalogName);
+      await catalog.createSchema();
     },
     close: async () => {
-      await pool.end();
+      await catalog.close();
     },
   };
 };

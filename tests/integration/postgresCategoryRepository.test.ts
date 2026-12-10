@@ -140,6 +140,7 @@ describe("PostgresCategoryRepository", () => {
           new Category("cat-ropa", "Indumentaria", ["a-color"]),
         ),
       ),
+      harness.catalogName,
     );
 
     const found = await categories.findById("cat-ropa");
@@ -162,6 +163,7 @@ describe("PostgresCategoryRepository", () => {
           new Category("cat-ropa", "Indumentaria", ["a-color"]),
         ),
       ),
+      harness.catalogName,
     );
 
     const page = await categories.search({ offset: 0, limit: 10 });

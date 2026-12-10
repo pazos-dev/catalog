@@ -1,5 +1,3 @@
-import type { Pool, PoolClient } from "pg";
-
 // Decisión del dueño (B, S22): el adaptador importa los tres errores de id de la
 // capa de aplicación para poder lanzarlos. Es la misma dependencia aceptada en
 // `inMemoryArticleRepository.ts`: mover las clases rompería la jerarquía pública.
@@ -7,51 +5,30 @@ import {
   ArticleAlreadyExistsError,
   ArticleNotFoundError,
   ArticleStaleError,
-} from "../core/application/article/articleErrors.js";
-import type Article from "../core/domain/article/article.js";
-import type { ArticleAttributeValue } from "../core/domain/article/article.js";
-import { SkuAlreadyExistsError } from "../core/domain/article/articleErrors.js";
+} from "../../core/application/article/articleErrors.js";
+import type Article from "../../core/domain/article/article.js";
+import type { ArticleAttributeValue } from "../../core/domain/article/article.js";
+import { SkuAlreadyExistsError } from "../../core/domain/article/articleErrors.js";
 import type {
   ArticleFilter,
   ArticlePage,
-} from "../core/domain/article/articleQuery.js";
-import type ArticleRepository from "../core/domain/article/articleRepository.js";
-import type { ArticleState } from "../core/domain/article/articleRepository.js";
-import type { ArticleVariantData } from "../core/domain/article/articleVariant.js";
-import { foldText } from "../core/domain/shared/foldText.js";
-import foreignKeyViolation from "./foreignKeyViolation.js";
-import PostgresArticleReader from "./postgresArticleReader.js";
-import { PostgresConstraintError } from "./postgresErrors.js";
-import uniqueViolation from "./uniqueViolation.js";
-import withinSnapshot from "./withinSnapshot.js";
-import withinTransaction from "./withinTransaction.js";
+} from "../../core/domain/article/articleQuery.js";
+import type ArticleRepository from "../../core/domain/article/articleRepository.js";
+import type { ArticleState } from "../../core/domain/article/articleRepository.js";
+import type { ArticleVariantData } from "../../core/domain/article/articleVariant.js";
+import { foldText } from "../../core/domain/shared/foldText.js";
+import { assertSchemaName } from "../createSchema.js";
+import type { CatalogSchemas } from "../schemas/index.js";
+import { diagnoseRows, type SqlSession } from "../session.js";
+import {
+  foreignKeyViolation,
+  PostgresConstraintError,
+  uniqueViolation,
+} from "../shared/index.js";
+import PostgresArticleQueries from "./queries.js";
 
 /** La primera revisión de un artículo: la del alta (S6). */
 const FIRST_REVISION = 1;
-
-/**
- * Las filas de los valores fijos tal como llegan: una por posición del arreglo.
- *
- * La posición es la del arreglo informado, no la del atributo (S7). El alta y el
- * update comparten esta forma para que no haya dos maneras de escribir la misma
- * tabla.
- */
-const articleValueRows = `select $1, (position - 1)::int, attribute_id, value
-         from unnest($2::text[], $3::text[]) with ordinality
-           as declared (attribute_id, value, position)`;
-
-/** Las filas de las variantes, en el orden del arreglo informado. */
-const variantRows = `select $1, (position - 1)::int, id, name, sku
-         from unnest($2::text[], $3::text[], $4::text[]) with ordinality
-           as declared (id, name, sku, position)`;
-
-/**
- * Las filas de los valores de todas las variantes en una sola sentencia: la
- * posición es la de cada variante, no la de la lista completa.
- */
-const variantValueRows = `select variant_id, slot, attribute_id, value
-         from unnest($1::text[], $2::int[], $3::text[], $4::text[])
-           as declared (variant_id, slot, attribute_id, value)`;
 
 /**
  * Guarda los artículos en PostgreSQL: escritura, búsqueda y compare-and-swap.
@@ -61,38 +38,63 @@ const variantValueRows = `select variant_id, slot, attribute_id, value
  * sentencia. Eso es lo que hace que dos escritores no se pisen (S6); separarlo en
  * dos pasos rompería la garantía aunque los tests en memoria siguieran verdes.
  *
- * Todo lo que escribe corre en una transacción: si el sku falla después del
- * compare-and-swap, el `rollback` revierte también la revisión (S10).
+ * Todo lo que escribe corre en la transacción de la sesión: si el sku falla después
+ * del compare-and-swap, el `rollback` revierte también la revisión (S10), y adentro
+ * de una unidad de trabajo más grande la escritura se une a la de afuera en vez de
+ * abrir otra (S1, S2).
  *
- * La reconstrucción del agregado vive en `PostgresArticleReader`, que es la única
- * forma de armarlo: las lecturas se le delegan y la búsqueda le pide los estados de
- * su ventana, para que no haya dos recorridos que puedan discrepar (S17).
+ * La reconstrucción del agregado vive en `PostgresArticleQueries`, que es la única
+ * forma de armarlo: las lecturas se le delegan, para que no haya dos recorridos que
+ * puedan discrepar (S17).
+ *
+ * Cada sentencia nombra el esquema de los artículos, así que ninguna depende del
+ * `search_path` de la conexión.
  */
 export default class PostgresArticleRepository implements ArticleRepository {
-  private readonly reader: PostgresArticleReader;
+  private readonly queries: PostgresArticleQueries;
+  /**
+   * Las filas de los valores fijos: una por posición del arreglo informado, no del
+   * atributo (S7), para que el alta y el update compartan una sola forma.
+   */
+  private readonly articleValueRows = `select $1, (position - 1)::int, attribute_id, value
+         from unnest($2::text[], $3::text[]) with ordinality
+           as declared (attribute_id, value, position)`;
+  /** Las filas de las variantes, en el orden del arreglo informado. */
+  private readonly variantRows = `select $1, (position - 1)::int, id, name, sku
+         from unnest($2::text[], $3::text[], $4::text[]) with ordinality
+           as declared (id, name, sku, position)`;
+  /** Las filas de los valores de cada variante: la posición es la de su variante. */
+  private readonly variantValueRows = `select variant_id, slot, attribute_id, value
+         from unnest($1::text[], $2::int[], $3::text[], $4::text[])
+           as declared (variant_id, slot, attribute_id, value)`;
+  /** El esquema de los artículos, ya validado como identificador. */
+  private readonly own: string;
 
-  constructor(private readonly pool: Pool) {
-    this.reader = new PostgresArticleReader(pool);
+  constructor(
+    private readonly session: SqlSession,
+    schemas: CatalogSchemas,
+  ) {
+    this.own = assertSchemaName(schemas.articles);
+    this.queries = new PostgresArticleQueries(session, schemas);
   }
 
   async findById(id: string): Promise<Article | null> {
-    return this.reader.findById(id);
+    return this.queries.findById(id);
   }
 
   async stateOf(id: string): Promise<ArticleState | null> {
-    return this.reader.stateOf(id);
+    return this.queries.stateOf(id);
   }
 
   async findByVariantSku(sku: string): Promise<Article | null> {
-    return this.reader.findByVariantSku(sku);
+    return this.queries.findByVariantSku(sku);
   }
 
   async insert(article: Article): Promise<void> {
-    await withinTransaction(
-      this.pool,
-      async (client) => {
-        const taken = await client.query(
-          "select 1 from articles where id = $1",
+    try {
+      await this.session.transaction(async () => {
+        const taken = await this.session.query(
+          `select 1 from ${this.own}.articles where id = $1`,
           [article.id],
         );
 
@@ -100,10 +102,10 @@ export default class PostgresArticleRepository implements ArticleRepository {
           throw new ArticleAlreadyExistsError(article.id);
         }
 
-        await this.ensureSkusAreFree(client, article, []);
+        await this.ensureSkusAreFree(article, []);
 
-        await client.query(
-          `insert into articles (id, name, name_folded, category_id, revision)
+        await this.session.query(
+          `insert into ${this.own}.articles (id, name, name_folded, category_id, revision)
          values ($1, $2, $3, $4, $5)`,
           [
             article.id,
@@ -114,20 +116,20 @@ export default class PostgresArticleRepository implements ArticleRepository {
           ],
         );
 
-        await this.writeValues(client, article.id, article.attributes);
-        await this.writeVariants(client, article.id, article.variants);
-      },
-      async (error, client) => this.translate(error, client, article),
-    );
+        await this.writeValues(article.id, article.attributes);
+        await this.writeVariants(article.id, article.variants);
+      });
+    } catch (error) {
+      throw await this.translate(error, article);
+    }
   }
 
   async update(article: Article, expectedRevision: number): Promise<void> {
-    await withinTransaction(
-      this.pool,
-      async (client) => {
+    try {
+      await this.session.transaction(async () => {
         // El compare-and-swap: si la revisión cambió desde la lectura, no toca nada.
-        const written = await client.query(
-          `update articles
+        const written = await this.session.query(
+          `update ${this.own}.articles
             set name = $3,
                 name_folded = $4,
                 category_id = $5,
@@ -143,74 +145,36 @@ export default class PostgresArticleRepository implements ArticleRepository {
         );
 
         if ((written.rowCount ?? 0) === 0) {
-          throw await this.rejectionOf(client, article.id, expectedRevision);
+          throw await this.rejectionOf(article.id, expectedRevision);
         }
 
         // El sku se juzga después de la revisión y sin contar los del propio
         // artículo, que se están reemplazando (S6). Si falla, revierte la revisión.
         await this.ensureSkusAreFree(
-          client,
           article,
-          await this.variantIdsOf(client, article.id),
+          await this.variantIdsOf(article.id),
         );
 
         // Las listas se escriben por delta: la fila que no cambió no se toca (S19).
-        await this.syncValues(client, article.id, article.attributes);
-        await this.syncVariants(client, article.id, article.variants);
-      },
-      async (error, client) => this.translate(error, client, article),
-    );
+        await this.syncValues(article.id, article.attributes);
+        await this.syncVariants(article.id, article.variants);
+      });
+    } catch (error) {
+      throw await this.translate(error, article);
+    }
   }
 
   async remove(id: string): Promise<void> {
-    await this.pool.query("delete from articles where id = $1", [id]);
+    await this.session.transaction(async () => {
+      await this.session.query(
+        `delete from ${this.own}.articles where id = $1`,
+        [id],
+      );
+    });
   }
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
-    // `null` desactiva el filtro: una sola consulta sirve para los dos casos.
-    const folded = filter.text === undefined ? null : foldText(filter.text);
-    const where = "($1::text is null or strpos(name_folded, $1) > 0)";
-
-    return withinSnapshot(this.pool, async (client) => {
-      // En serie: la conexión de la foto corre una consulta por vez.
-      const page = await client.query<{ id: string }>(
-        `select id from articles
-          where ${where}
-          order by name_folded collate "C", id collate "C"
-          limit $2 offset $3`,
-        [folded, filter.limit, filter.offset],
-      );
-      // Un solo recorrido da los dos conteos: sin filtro valen lo mismo, y con
-      // filtro el del catálogo es el total de la misma pasada.
-      const count = await client.query<{
-        total: number;
-        catalog_total: number;
-      }>(
-        `select count(*)::int as catalog_total,
-                count(*) filter (where ${where})::int as total
-           from articles`,
-        [folded],
-      );
-
-      // Los estados salen del lector, en la misma foto que la ventana.
-      const states = await this.reader.statesOf(
-        client,
-        page.rows.map((row) => row.id),
-      );
-
-      return {
-        // La ventana conserva el orden de la consulta, no el del mapa.
-        items: page.rows.flatMap((row) => {
-          const state = states.get(row.id);
-
-          return state === undefined ? [] : [state.article];
-        }),
-        // Total del filtro completo, no el de la ventana devuelta.
-        total: count.rows[0]?.total ?? 0,
-        // Sin filtro: cuántos artículos hay en el catálogo.
-        catalogTotal: count.rows[0]?.catalog_total ?? 0,
-      };
-    });
+    return this.queries.search(filter);
   }
 
   /**
@@ -220,12 +184,11 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * es la esperada y algo cambió desde la lectura.
    */
   private async rejectionOf(
-    client: PoolClient,
     id: string,
     expectedRevision: number,
   ): Promise<Error> {
-    const { rows } = await client.query<{ revision: number }>(
-      "select revision from articles where id = $1",
+    const { rows } = await this.session.query<{ revision: number }>(
+      `select revision from ${this.own}.articles where id = $1`,
       [id],
     );
 
@@ -237,12 +200,9 @@ export default class PostgresArticleRepository implements ArticleRepository {
   }
 
   /** Los ids de las variantes que el artículo tiene guardadas ahora mismo. */
-  private async variantIdsOf(
-    client: PoolClient,
-    articleId: string,
-  ): Promise<readonly string[]> {
-    const { rows } = await client.query<{ id: string }>(
-      "select id from article_variants where article_id = $1",
+  private async variantIdsOf(articleId: string): Promise<readonly string[]> {
+    const { rows } = await this.session.query<{ id: string }>(
+      `select id from ${this.own}.article_variants where article_id = $1`,
       [articleId],
     );
 
@@ -256,16 +216,17 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * restricción única sigue estando detrás por si dos escritores empatan.
    */
   private async ensureSkusAreFree(
-    client: PoolClient,
     article: Article,
     ownVariantIds: readonly string[],
   ): Promise<void> {
     const skus = article.variants.map((variant) => variant.sku);
-    const { rows } = await client.query<{ sku: string }>(
-      `select sku from article_variants
-        where sku = any($1::text[])
-          and not (id = any($2::text[]))`,
-      [skus, ownVariantIds],
+    const rows = await diagnoseRows(() =>
+      this.session.query<{ sku: string }>(
+        `select sku from ${this.own}.article_variants
+          where sku = any($1::text[])
+            and not (id = any($2::text[]))`,
+        [skus, ownVariantIds],
+      ),
     );
     const taken = rows[0];
 
@@ -276,7 +237,6 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
   /** Guarda los valores fijos del artículo, en su orden. */
   private async writeValues(
-    client: PoolClient,
     articleId: string,
     values: readonly ArticleAttributeValue[],
   ): Promise<void> {
@@ -284,9 +244,9 @@ export default class PostgresArticleRepository implements ArticleRepository {
       return;
     }
 
-    await client.query(
-      `insert into article_values (article_id, position, attribute_id, value)
-       ${articleValueRows}`,
+    await this.session.query(
+      `insert into ${this.own}.article_values (article_id, position, attribute_id, value)
+       ${this.articleValueRows}`,
       [
         articleId,
         values.map((value) => value.attributeId),
@@ -302,7 +262,6 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * la de cada variante, no la de la lista completa.
    */
   private async writeVariants(
-    client: PoolClient,
     articleId: string,
     variants: readonly ArticleVariantData[],
   ): Promise<void> {
@@ -310,9 +269,9 @@ export default class PostgresArticleRepository implements ArticleRepository {
       return;
     }
 
-    await client.query(
-      `insert into article_variants (article_id, position, id, name, sku)
-       ${variantRows}`,
+    await this.session.query(
+      `insert into ${this.own}.article_variants (article_id, position, id, name, sku)
+       ${this.variantRows}`,
       [
         articleId,
         variants.map((variant) => variant.id),
@@ -321,9 +280,9 @@ export default class PostgresArticleRepository implements ArticleRepository {
       ],
     );
 
-    await client.query(
-      `insert into article_variant_values (variant_id, position, attribute_id, value)
-       ${variantValueRows}`,
+    await this.session.query(
+      `insert into ${this.own}.article_variant_values (variant_id, position, attribute_id, value)
+       ${this.variantValueRows}`,
       [
         variants.flatMap((variant) => variant.attributes.map(() => variant.id)),
         variants.flatMap((variant) =>
@@ -349,18 +308,17 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * vacía no hay nada que insertar y el barrido, que arranca en 0, se lleva todo.
    */
   private async syncValues(
-    client: PoolClient,
     articleId: string,
     values: readonly ArticleAttributeValue[],
   ): Promise<void> {
     if (values.length > 0) {
-      await client.query(
-        `insert into article_values (article_id, position, attribute_id, value)
-         ${articleValueRows}
+      await this.session.query(
+        `insert into ${this.own}.article_values (article_id, position, attribute_id, value)
+         ${this.articleValueRows}
          on conflict (article_id, position) do update
             set attribute_id = excluded.attribute_id,
                 value = excluded.value
-          where (article_values.attribute_id, article_values.value)
+          where (${this.own}.article_values.attribute_id, ${this.own}.article_values.value)
                 is distinct from (excluded.attribute_id, excluded.value)`,
         [
           articleId,
@@ -370,8 +328,8 @@ export default class PostgresArticleRepository implements ArticleRepository {
       );
     }
 
-    await client.query(
-      "delete from article_values where article_id = $1 and position >= $2",
+    await this.session.query(
+      `delete from ${this.own}.article_values where article_id = $1 and position >= $2`,
       [articleId, values.length],
     );
   }
@@ -388,12 +346,11 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * valores se escriben después de las variantes.
    */
   private async syncVariants(
-    client: PoolClient,
     articleId: string,
     variants: readonly ArticleVariantData[],
   ): Promise<void> {
-    await client.query(
-      `delete from article_variants v
+    await this.session.query(
+      `delete from ${this.own}.article_variants v
         where v.article_id = $1
           and not exists (
             select 1 from unnest($2::text[], $3::int[]) as kept (id, position)
@@ -410,16 +367,16 @@ export default class PostgresArticleRepository implements ArticleRepository {
       return;
     }
 
-    await client.query(
-      `insert into article_variants (article_id, position, id, name, sku)
-       ${variantRows}
+    await this.session.query(
+      `insert into ${this.own}.article_variants (article_id, position, id, name, sku)
+       ${this.variantRows}
        on conflict (id) do update
           set article_id = excluded.article_id,
               position = excluded.position,
               name = excluded.name,
               sku = excluded.sku
-        where (article_variants.article_id, article_variants.position,
-               article_variants.name, article_variants.sku)
+        where (${this.own}.article_variants.article_id, ${this.own}.article_variants.position,
+               ${this.own}.article_variants.name, ${this.own}.article_variants.sku)
               is distinct from (excluded.article_id, excluded.position,
                                 excluded.name, excluded.sku)`,
       [
@@ -430,7 +387,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
       ],
     );
 
-    await this.syncVariantValues(client, variants);
+    await this.syncVariantValues(variants);
   }
 
   /**
@@ -442,18 +399,17 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * quedó sin valores los pierde todos.
    */
   private async syncVariantValues(
-    client: PoolClient,
     variants: readonly ArticleVariantData[],
   ): Promise<void> {
     if (variants.some((variant) => variant.attributes.length > 0)) {
-      await client.query(
-        `insert into article_variant_values (variant_id, position, attribute_id, value)
-         ${variantValueRows}
+      await this.session.query(
+        `insert into ${this.own}.article_variant_values (variant_id, position, attribute_id, value)
+         ${this.variantValueRows}
          on conflict (variant_id, position) do update
             set attribute_id = excluded.attribute_id,
                 value = excluded.value
-          where (article_variant_values.attribute_id,
-                 article_variant_values.value)
+          where (${this.own}.article_variant_values.attribute_id,
+                 ${this.own}.article_variant_values.value)
                 is distinct from (excluded.attribute_id, excluded.value)`,
         [
           variants.flatMap((variant) =>
@@ -472,8 +428,8 @@ export default class PostgresArticleRepository implements ArticleRepository {
       );
     }
 
-    await client.query(
-      `delete from article_variant_values vv
+    await this.session.query(
+      `delete from ${this.own}.article_variant_values vv
          using unnest($1::text[], $2::int[]) as kept (variant_id, kept_values)
         where vv.variant_id = kept.variant_id
           and vv.position >= kept.kept_values`,
@@ -494,14 +450,14 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * referencia del esquema: si no está guardada, el alta (o la actualización) no
    * puede quedar hecha y el rechazo nombra cuál falta (S13).
    *
+   * Corre después del cierre de la transacción y consulta la sesión, que abre su
+   * propia transacción corta: lee lo mismo que leería la conexión que falló, ya con
+   * el `rollback` hecho.
+   *
    * Toda rama cierra en un error con clase y `code` —del puerto o de
    * infraestructura— y con el error del driver como causa (S18).
    */
-  private async translate(
-    error: unknown,
-    client: PoolClient,
-    article: Article,
-  ): Promise<unknown> {
+  private async translate(error: unknown, article: Article): Promise<unknown> {
     if (foreignKeyViolation(error)) {
       return new PostgresConstraintError(
         `la categoría ${article.categoryId} no está guardada: el artículo ${article.id} no se puede guardar sin ella`,
@@ -521,8 +477,8 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
     if (violation.constraint === "article_variants_sku_key") {
       const skus = article.variants.map((variant) => variant.sku);
-      const { rows } = await client.query<{ sku: string }>(
-        "select sku from article_variants where sku = any($1::text[])",
+      const { rows } = await this.session.query<{ sku: string }>(
+        `select sku from ${this.own}.article_variants where sku = any($1::text[])`,
         [skus],
       );
 

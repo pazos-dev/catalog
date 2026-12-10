@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 
-import { PostgresSchemaMismatchError } from "./postgresErrors.js";
+import { PostgresSchemaMismatchError } from "./shared/errors.js";
 import {
   MAX_CATALOG_NAME_LENGTH,
   catalogDomains,
@@ -100,10 +100,11 @@ export const assertCatalogName = (name: string): string => {
  *
  * Antes de borrar se comprueba que el pool resuelva los cuatro esquemas, en orden, con
  * las primeras entradas de su `search_path`. Se hace antes y no después: el borrado es
- * irreversible, así que una comprobación posterior llegaría tarde. El DDL y los
- * adaptadores usan nombres sin calificar, así que escribir en otro catálogo sería
- * silencioso. El `lock_timeout` hace que un esquema en uso falle en vez de colgar el
- * pool.
+ * irreversible, así que una comprobación posterior llegaría tarde. El DDL del reinicio
+ * va sin calificar y cae donde apunta el `search_path`, así que escribir en otro
+ * catálogo sería silencioso; las consultas de los adaptadores ya no dependen de esto
+ * porque califican su esquema (S14). El `lock_timeout` hace que un esquema en uso falle
+ * en vez de colgar el pool.
  *
  * @returns los nombres de los esquemas creados, en orden de creación.
  */

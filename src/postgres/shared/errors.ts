@@ -1,4 +1,4 @@
-import InfrastructureError from "../infrastructure/infrastructureError.js";
+import InfrastructureError from "../../infrastructure/infrastructureError.js";
 
 /**
  * Una restricción del esquema rechazó la escritura y no es un rechazo del puerto.
