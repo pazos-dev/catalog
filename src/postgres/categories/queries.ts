@@ -1,12 +1,11 @@
-import type { Pool, PoolClient } from "pg";
-
 import Category from "../../core/domain/category/category.js";
 import type {
   CategoryFilter,
   CategoryPage,
 } from "../../core/domain/category/categoryQuery.js";
 import { foldText } from "../../core/domain/shared/foldText.js";
-import { groupRows, withinSnapshot } from "../shared/index.js";
+import { inSnapshot, type SqlSession } from "../session.js";
+import { groupRows } from "../shared/index.js";
 
 /** La fila tal como la devuelve Postgres: una categoría guardada. */
 type CategoryRow = {
@@ -31,11 +30,11 @@ const COLUMNS = "id, name";
  * nombre viejo con los atributos nuevos, o una categoría ya borrada con su lista.
  */
 export default class PostgresCategoryQueries {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly session: SqlSession) {}
 
   async findById(id: string): Promise<Category | null> {
-    return withinSnapshot(this.pool, async (client) => {
-      const { rows } = await client.query<CategoryRow>(
+    return inSnapshot(this.session, async () => {
+      const { rows } = await this.session.query<CategoryRow>(
         `select ${COLUMNS} from categories where id = $1`,
         [id],
       );
@@ -45,11 +44,7 @@ export default class PostgresCategoryQueries {
         return null;
       }
 
-      return new Category(
-        row.id,
-        row.name,
-        await this.attributeIdsOf(client, row.id),
-      );
+      return new Category(row.id, row.name, await this.attributeIdsOf(row.id));
     });
   }
 
@@ -58,22 +53,22 @@ export default class PostgresCategoryQueries {
     const folded = filter.text === undefined ? null : foldText(filter.text);
     const where = "($1::text is null or strpos(name_folded, $1) > 0)";
 
-    return withinSnapshot(this.pool, async (client) => {
+    return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
-      const page = await client.query<CategoryRow>(
+      const page = await this.session.query<CategoryRow>(
         `select ${COLUMNS} from categories
           where ${where}
           order by name_folded collate "C", id collate "C"
           limit $2 offset $3`,
         [folded, filter.limit, filter.offset],
       );
-      const count = await client.query<{ total: number }>(
+      const count = await this.session.query<{ total: number }>(
         `select count(*)::int as total from categories where ${where}`,
         [folded],
       );
 
       return {
-        items: await this.withAttributeIds(client, page.rows),
+        items: await this.withAttributeIds(page.rows),
         // Total del filtro completo, no el de la ventana devuelta.
         total: count.rows[0]?.total ?? 0,
       };
@@ -81,11 +76,8 @@ export default class PostgresCategoryQueries {
   }
 
   /** Los ids que declara, en el orden en que los declaró. */
-  private async attributeIdsOf(
-    client: PoolClient,
-    categoryId: string,
-  ): Promise<readonly string[]> {
-    const { rows } = await client.query<{ attribute_id: string }>(
+  private async attributeIdsOf(categoryId: string): Promise<readonly string[]> {
+    const { rows } = await this.session.query<{ attribute_id: string }>(
       `select attribute_id from category_attributes
         where category_id = $1
         order by position`,
@@ -97,14 +89,13 @@ export default class PostgresCategoryQueries {
 
   /** La página con sus atributos, en una sola consulta para toda la ventana. */
   private async withAttributeIds(
-    client: PoolClient,
     rows: readonly CategoryRow[],
   ): Promise<readonly Category[]> {
     if (rows.length === 0) {
       return [];
     }
 
-    const { rows: declared } = await client.query<{
+    const { rows: declared } = await this.session.query<{
       category_id: string;
       attribute_id: string;
     }>(

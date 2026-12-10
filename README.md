@@ -168,9 +168,23 @@ await catalog.close();
 ```
 
 `Catalog.open` builds a pool whose `search_path` holds the four schemas of the catalog.
-`Catalog.withPool(pool, catalogName)` attaches to a pool the caller builds, whose
-`search_path` has to resolve those same four schemas; `Postgres.articles(pool)` — with its
-three siblings — still builds an adapter directly when that is all you need.
+`Catalog.withPool(pool, { catalogName })` attaches to a pool the caller builds and does not
+close it; `Catalog.withSession(session)` mounts the catalog on somebody else's session — the
+inventory engine's, on the same database — so the catalog's writes land in that session's
+transaction instead of opening their own. `Postgres.articles(pool)` — with its three
+siblings — still builds an adapter directly when that is all you need.
+
+The session is one per catalog and the four adapters share it. It keeps the active client in
+`AsyncLocalStorage`, which is why no port needed a new parameter: `query()` runs on the
+client of the open transaction, and `transaction(work)` opens one or joins the one already
+open in the same async stack — no savepoints, so a nested failure rolls back the whole
+transaction, exactly as in the inventory adapter. `catalog.transaction(work)` is the
+adapter's unit of work; the engine still does not coordinate aggregates of its own.
+
+Every transaction the session opens sets `search_path` to the catalog's four schemas first
+and then to whatever extras the caller passes, so an unqualified name never resolves to a
+homonym of the system that hosts the catalog. On a borrowed session the catalog touches
+nothing: no `search_path`, no schema reset, no pool.
 
 A catalog is **one schema per domain** — `attributes`, `categories`, `articles` and
 `compatibilities` — named `<catalogName>_<domain>`, with `catalog` as the default name.
@@ -186,7 +200,9 @@ when they are needed, `triggers.sql` and `views.sql` — compiled into one modul
 `pnpm generate:sql`, so the published package still carries only JavaScript. The schemas
 are created in dependency order, because a schema may only reference schemas that already
 exist. That reset is acceptable only on a test database — there is no data to preserve.
-Called on a database with real rows, it deletes them.
+Called on a database with real rows, it deletes them. It also needs a pool of its own:
+`createSchema()` and `pool` reject on a catalog mounted on somebody else's session, because
+that schema is not the catalog's to reset.
 
 Because that reset is irreversible, the name is guarded. `createSchema` accepts only
 lower-case identifiers and always refuses `public`, `pg_catalog`, `information_schema`

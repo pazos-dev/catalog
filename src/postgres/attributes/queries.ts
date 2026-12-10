@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { SqlSession } from "../session.js";
 
 import Attribute from "../../core/domain/attribute/attribute.js";
 
@@ -19,12 +19,15 @@ const toAttribute = (row: AttributeRow): Attribute =>
  *
  * `findAll` los devuelve en el orden de alta: la tabla lleva `saved_at`, que es el
  * orden en que se guardaron y no un dato del atributo.
+ *
+ * Las dos lecturas son una sola sentencia, así que no necesitan una foto propia: van
+ * por la sesión, que las corre en el cliente ambiente.
  */
 export default class PostgresAttributeQueries {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly session: SqlSession) {}
 
   async findById(id: string): Promise<Attribute | null> {
-    const { rows } = await this.pool.query<AttributeRow>(
+    const { rows } = await this.session.query<AttributeRow>(
       `select ${COLUMNS} from attributes where id = $1`,
       [id],
     );
@@ -34,7 +37,7 @@ export default class PostgresAttributeQueries {
   }
 
   async findAll(): Promise<readonly Attribute[]> {
-    const { rows } = await this.pool.query<AttributeRow>(
+    const { rows } = await this.session.query<AttributeRow>(
       `select ${COLUMNS} from attributes order by saved_at`,
     );
 

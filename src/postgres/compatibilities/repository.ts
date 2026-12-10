@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
 
-import type { Pool, PoolClient } from "pg";
-
 import {
   CompatibilityAlreadyExistsError,
   CompatibilityNotFoundError,
@@ -11,11 +9,8 @@ import Compatibility, {
   type CompatibilityValue,
 } from "../../core/domain/compatibility/compatibility.js";
 import type CompatibilityRepository from "../../core/domain/compatibility/compatibilityRepository.js";
-import {
-  PostgresConstraintError,
-  uniqueViolation,
-  withinTransaction,
-} from "../shared/index.js";
+import type { SqlSession } from "../session.js";
+import { PostgresConstraintError, uniqueViolation } from "../shared/index.js";
 import PostgresCompatibilityQueries, { pairKey } from "./queries.js";
 
 /**
@@ -50,14 +45,16 @@ const hashOf = (signature: string): string =>
  * id guardado (S11); la restricción única sigue estando detrás por si dos
  * escritores empatan.
  *
- * Las lecturas —por id, por artículo y por equipo— se delegan a
+ * Las escrituras piden la transacción de la sesión: adentro de una unidad de trabajo
+ * más grande se unen a la de afuera, y sueltas corren en una propia (S1, S2). Las
+ * lecturas —por id, por artículo y por equipo— se delegan a
  * `PostgresCompatibilityQueries`, que las corre enteras en una sola foto (S14).
  */
 export default class PostgresCompatibilityRepository implements CompatibilityRepository {
   private readonly queries: PostgresCompatibilityQueries;
 
-  constructor(private readonly pool: Pool) {
-    this.queries = new PostgresCompatibilityQueries(pool);
+  constructor(private readonly session: SqlSession) {
+    this.queries = new PostgresCompatibilityQueries(session);
   }
 
   async findById(id: string): Promise<Compatibility | null> {
@@ -75,14 +72,13 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
   }
 
   async insert(compatibility: Compatibility): Promise<void> {
-    await withinTransaction(
-      this.pool,
-      async (client) => {
-        await this.ensureIsDeclarable(client, compatibility);
+    try {
+      await this.session.transaction(async () => {
+        await this.ensureIsDeclarable(compatibility);
 
         const signature = signatureOf(compatibility);
 
-        await client.query(
+        await this.session.query(
           `insert into compatibilities
            (id, article_id, effect, signature, signature_hash, target_count)
          values ($1, $2, $3, $4::jsonb, $5, $6)`,
@@ -96,28 +92,34 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
             compatibility.target.length,
           ],
         );
-        await this.writeTarget(client, compatibility);
-      },
-      async (error) => this.translate(error, compatibility),
-    );
+        await this.writeTarget(compatibility);
+      });
+    } catch (error) {
+      throw this.translate(error, compatibility);
+    }
   }
 
   async remove(id: string): Promise<void> {
-    const { rowCount } = await this.pool.query(
-      "delete from compatibilities where id = $1",
-      [id],
-    );
+    await this.session.transaction(async () => {
+      const { rowCount } = await this.session.query(
+        "delete from compatibilities where id = $1",
+        [id],
+      );
 
-    if ((rowCount ?? 0) === 0) {
-      throw new CompatibilityNotFoundError(id);
-    }
+      if ((rowCount ?? 0) === 0) {
+        throw new CompatibilityNotFoundError(id);
+      }
+    });
   }
 
   async removeByArticleId(articleId: string): Promise<void> {
     // Sin error cuando el artículo no declaró nada: es la limpieza de una baja.
-    await this.pool.query("delete from compatibilities where article_id = $1", [
-      articleId,
-    ]);
+    await this.session.transaction(async () => {
+      await this.session.query(
+        "delete from compatibilities where article_id = $1",
+        [articleId],
+      );
+    });
   }
 
   /**
@@ -129,11 +131,10 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
    * duplicado ni deja pasar el de verdad.
    */
   private async ensureIsDeclarable(
-    client: PoolClient,
     compatibility: Compatibility,
   ): Promise<void> {
     const signature = signatureOf(compatibility);
-    const { rows } = await client.query<{
+    const { rows } = await this.session.query<{
       id: string;
       same_signature: boolean;
     }>(
@@ -158,15 +159,12 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
   }
 
   /** Guarda el objetivo con sus pares plegados, en el orden declarado. */
-  private async writeTarget(
-    client: PoolClient,
-    compatibility: Compatibility,
-  ): Promise<void> {
+  private async writeTarget(compatibility: Compatibility): Promise<void> {
     if (compatibility.target.length === 0) {
       return;
     }
 
-    await client.query(
+    await this.session.query(
       `insert into compatibility_targets
          (compatibility_id, position, attribute_id, value, value_folded)
        select $1, (position - 1)::int, attribute_id, value, value_folded

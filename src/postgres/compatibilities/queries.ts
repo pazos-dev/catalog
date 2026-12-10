@@ -1,10 +1,9 @@
-import type { Pool, PoolClient } from "pg";
-
 import Compatibility, {
   comparableValue,
   type CompatibilityValue,
 } from "../../core/domain/compatibility/compatibility.js";
-import { groupRows, withinSnapshot } from "../shared/index.js";
+import { inSnapshot, type SqlSession } from "../session.js";
+import { groupRows } from "../shared/index.js";
 
 /** La fila del enunciado, sin su objetivo. */
 type CompatibilityRow = {
@@ -50,29 +49,26 @@ export const pairKey = (pair: CompatibilityValue): string =>
  * carga van en la misma foto.
  */
 export default class PostgresCompatibilityQueries {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly session: SqlSession) {}
 
   async findById(id: string): Promise<Compatibility | null> {
-    return withinSnapshot(this.pool, async (client) => {
-      const found = await this.load(client, [id]);
+    return inSnapshot(this.session, async () => {
+      const found = await this.load([id]);
 
       return found[0] ?? null;
     });
   }
 
   async findByArticleId(articleId: string): Promise<readonly Compatibility[]> {
-    return withinSnapshot(this.pool, async (client) => {
-      const { rows } = await client.query<{ id: string }>(
+    return inSnapshot(this.session, async () => {
+      const { rows } = await this.session.query<{ id: string }>(
         `select id from compatibilities
           where article_id = $1
           order by declared_at, id collate "C"`,
         [articleId],
       );
 
-      return this.load(
-        client,
-        rows.map((row) => row.id),
-      );
+      return this.load(rows.map((row) => row.id));
     });
   }
 
@@ -85,8 +81,8 @@ export default class PostgresCompatibilityQueries {
       ...new Map(values.map((pair) => [pairKey(pair), pair])).values(),
     ];
 
-    return withinSnapshot(this.pool, async (client) => {
-      const { rows } = await client.query<{ id: string }>(
+    return inSnapshot(this.session, async () => {
+      const { rows } = await this.session.query<{ id: string }>(
         `with equipment as (
            select * from unnest($1::text[], $2::text[])
              as pair (attribute_id, value_folded)
@@ -115,28 +111,24 @@ export default class PostgresCompatibilityQueries {
         ],
       );
 
-      return this.load(
-        client,
-        rows.map((row) => row.id),
-      );
+      return this.load(rows.map((row) => row.id));
     });
   }
 
   /** Los enunciados de esos ids, con su objetivo, en el orden pedido. */
   private async load(
-    client: PoolClient,
     ids: readonly string[],
   ): Promise<readonly Compatibility[]> {
     if (ids.length === 0) {
       return [];
     }
 
-    const { rows } = await client.query<CompatibilityRow>(
+    const { rows } = await this.session.query<CompatibilityRow>(
       `select ${COLUMNS} from compatibilities where id = any($1::text[])`,
       [ids],
     );
     const found = new Map(rows.map((row) => [row.id, row]));
-    const targets = await this.targetsOf(client, ids);
+    const targets = await this.targetsOf(ids);
 
     return ids.flatMap((id) => {
       const row = found.get(id);
@@ -156,10 +148,9 @@ export default class PostgresCompatibilityQueries {
 
   /** Los pares del objetivo de cada enunciado, en su orden. */
   private async targetsOf(
-    client: PoolClient,
     ids: readonly string[],
   ): Promise<Map<string, readonly CompatibilityValue[]>> {
-    const { rows } = await client.query<TargetRow>(
+    const { rows } = await this.session.query<TargetRow>(
       `select compatibility_id, attribute_id, value from compatibility_targets
         where compatibility_id = any($1::text[])
         order by compatibility_id, position`,

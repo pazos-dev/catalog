@@ -1,7 +1,6 @@
-import type { Pool } from "pg";
-
 import Attribute from "../../core/domain/attribute/attribute.js";
 import type AttributeRepository from "../../core/domain/attribute/attributeRepository.js";
+import { diagnoseRows, type SqlSession } from "../session.js";
 import {
   foreignKeyViolation,
   PostgresConstraintError,
@@ -20,13 +19,15 @@ import PostgresAttributeQueries from "./queries.js";
  * para que sus artículos se puedan leer, así que la clave foránea la rechaza y el
  * rechazo nombra el atributo y la categoría que lo declara (S13).
  *
- * Las lecturas se delegan a `PostgresAttributeQueries`.
+ * Las escrituras piden la transacción de la sesión: adentro de una unidad de trabajo
+ * más grande se unen a la de afuera, y sueltas corren en una propia (S1, S2). Las
+ * lecturas se delegan a `PostgresAttributeQueries`.
  */
 export default class PostgresAttributeRepository implements AttributeRepository {
   private readonly queries: PostgresAttributeQueries;
 
-  constructor(private readonly pool: Pool) {
-    this.queries = new PostgresAttributeQueries(pool);
+  constructor(private readonly session: SqlSession) {
+    this.queries = new PostgresAttributeQueries(session);
   }
 
   async findById(id: string): Promise<Attribute | null> {
@@ -38,19 +39,23 @@ export default class PostgresAttributeRepository implements AttributeRepository 
   }
 
   async save(attribute: Attribute): Promise<void> {
-    await this.pool.query(
-      `insert into attributes (id, name, creates_variant)
+    await this.session.transaction(async () => {
+      await this.session.query(
+        `insert into attributes (id, name, creates_variant)
        values ($1, $2, $3)
        on conflict (id) do update
          set name = excluded.name,
              creates_variant = excluded.creates_variant`,
-      [attribute.id, attribute.name, attribute.createsVariant],
-    );
+        [attribute.id, attribute.name, attribute.createsVariant],
+      );
+    });
   }
 
   async remove(id: string): Promise<void> {
     try {
-      await this.pool.query("delete from attributes where id = $1", [id]);
+      await this.session.transaction(async () => {
+        await this.session.query("delete from attributes where id = $1", [id]);
+      });
     } catch (error) {
       throw await this.translateRemoval(error, id);
     }
@@ -60,19 +65,22 @@ export default class PostgresAttributeRepository implements AttributeRepository 
    * Nombra el rechazo que dejó la clave foránea al quitar (S13).
    *
    * El atributo sigue guardado —la baja no se hizo—, así que la categoría que lo
-   * declara todavía se puede nombrar.
+   * declara todavía se puede nombrar. La lectura corre después del `rollback`, en una
+   * transacción propia de la sesión, y ve lo mismo que vería en la conexión que falló.
    */
   private async translateRemoval(error: unknown, id: string): Promise<unknown> {
     if (!foreignKeyViolation(error)) {
       return error;
     }
 
-    const { rows } = await this.pool.query<{ category_id: string }>(
-      `select category_id from category_attributes
-        where attribute_id = $1
-        order by category_id collate "C"
-        limit 1`,
-      [id],
+    const rows = await diagnoseRows(() =>
+      this.session.query<{ category_id: string }>(
+        `select category_id from category_attributes
+          where attribute_id = $1
+          order by category_id collate "C"
+          limit 1`,
+        [id],
+      ),
     );
     const declaring = rows[0]?.category_id;
 

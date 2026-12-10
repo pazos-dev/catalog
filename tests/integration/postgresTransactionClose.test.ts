@@ -1,8 +1,8 @@
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import withinTransaction from "../../src/postgres/shared/withinTransaction.js";
 import { PostgresTransactionCloseError } from "../../src/postgres/index.js";
+import PostgresSession from "../../src/postgres/session.js";
 import { causeCodeOf, rejectionOf } from "./codeOf.js";
 import {
   openHarness,
@@ -47,21 +47,22 @@ describe("cierre de la transacción de escritura", () => {
     const removed = new Promise<void>((resolve) =>
       pool.once("remove", resolve),
     );
+    const session = new PostgresSession(pool);
     let backend = 0;
 
     try {
       // El cierre fallido es una falla técnica con código estable, no un `Error`
       // pelado: la conexión se destruye y se conserva el error del commit (S18).
       const error = await rejectionOf(
-        withinTransaction(pool, async (client) => {
-          const { rows } = await client.query<{ pid: number }>(
+        session.transaction(async () => {
+          const { rows } = await session.query<{ pid: number }>(
             "select pg_backend_pid() as pid",
           );
           backend = rows[0]?.pid ?? 0;
 
           // El commit es el que choca con la referencia diferida: el error de la
           // sentencia no existe y el cierre queda en un estado incierto.
-          await client.query(
+          await session.query(
             "insert into deferred_probe (id, ref) values (1, 999)",
           );
         }),
@@ -88,7 +89,7 @@ describe("cierre de la transacción de escritura", () => {
       expect(rows).toEqual([]);
 
       // El pool sigue sirviendo: la próxima consulta abre una conexión nueva.
-      const probe = await pool.query<{ one: number }>("select 1 as one");
+      const probe = await session.query<{ one: number }>("select 1 as one");
 
       expect(probe.rows[0]?.one).toBe(1);
     } finally {
@@ -98,10 +99,11 @@ describe("cierre de la transacción de escritura", () => {
 
   it("devuelve la conexión al pool cuando el rollback cierra limpio", async () => {
     const pool = openPool();
+    const session = new PostgresSession(pool);
 
     try {
       await expect(
-        withinTransaction(pool, async () => {
+        session.transaction(async () => {
           throw new Error("falla de prueba");
         }),
       ).rejects.toThrow("falla de prueba");

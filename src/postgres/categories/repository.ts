@@ -1,5 +1,3 @@
-import type { Pool, PoolClient } from "pg";
-
 import Category from "../../core/domain/category/category.js";
 import type {
   CategoryFilter,
@@ -7,10 +5,10 @@ import type {
 } from "../../core/domain/category/categoryQuery.js";
 import type CategoryRepository from "../../core/domain/category/categoryRepository.js";
 import { foldText } from "../../core/domain/shared/foldText.js";
+import { diagnoseRows, type SqlSession } from "../session.js";
 import {
   foreignKeyViolation,
   PostgresConstraintError,
-  withinTransaction,
 } from "../shared/index.js";
 import PostgresCategoryQueries from "./queries.js";
 
@@ -23,14 +21,16 @@ import PostgresCategoryQueries from "./queries.js";
  * leer el código de Postgres (S13). No inventan un error de negocio: son fallas
  * técnicas del almacén, no un rechazo que el motor tenga que distinguir.
  *
- * Las lecturas —la categoría con sus atributos y la búsqueda— se delegan a
+ * Las escrituras piden la transacción de la sesión: adentro de una unidad de trabajo
+ * más grande se unen a la de afuera, y sueltas corren en una propia (S1, S2). Las
+ * lecturas —la categoría con sus atributos y la búsqueda— se delegan a
  * `PostgresCategoryQueries`, que las corre en una sola foto (S14).
  */
 export default class PostgresCategoryRepository implements CategoryRepository {
   private readonly queries: PostgresCategoryQueries;
 
-  constructor(private readonly pool: Pool) {
-    this.queries = new PostgresCategoryQueries(pool);
+  constructor(private readonly session: SqlSession) {
+    this.queries = new PostgresCategoryQueries(session);
   }
 
   async findById(id: string): Promise<Category | null> {
@@ -38,10 +38,9 @@ export default class PostgresCategoryRepository implements CategoryRepository {
   }
 
   async save(category: Category): Promise<void> {
-    await withinTransaction(
-      this.pool,
-      async (client) => {
-        await client.query(
+    try {
+      await this.session.transaction(async () => {
+        await this.session.query(
           `insert into categories (id, name, name_folded)
          values ($1, $2, $3)
          on conflict (id) do update
@@ -51,24 +50,27 @@ export default class PostgresCategoryRepository implements CategoryRepository {
         );
 
         // La lista se reemplaza entera: el orden lo declara la categoría, no la tabla.
-        await client.query(
+        await this.session.query(
           "delete from category_attributes where category_id = $1",
           [category.id],
         );
-        await client.query(
+        await this.session.query(
           `insert into category_attributes (category_id, position, attribute_id)
          select $1, (position - 1)::int, attribute_id
            from unnest($2::text[]) with ordinality as declared (attribute_id, position)`,
           [category.id, category.attributeIds],
         );
-      },
-      async (error, client) => this.translate(error, client, category),
-    );
+      });
+    } catch (error) {
+      throw await this.translate(error, category);
+    }
   }
 
   async remove(id: string): Promise<void> {
     try {
-      await this.pool.query("delete from categories where id = $1", [id]);
+      await this.session.transaction(async () => {
+        await this.session.query("delete from categories where id = $1", [id]);
+      });
     } catch (error) {
       throw this.translateRemoval(error, id);
     }
@@ -88,16 +90,17 @@ export default class PostgresCategoryRepository implements CategoryRepository {
    */
   private async translate(
     error: unknown,
-    client: PoolClient,
     category: Category,
   ): Promise<unknown> {
     if (!foreignKeyViolation(error)) {
       return error;
     }
 
-    const { rows } = await client.query<{ id: string }>(
-      "select id from attributes where id = any($1::text[])",
-      [category.attributeIds],
+    const rows = await diagnoseRows(() =>
+      this.session.query<{ id: string }>(
+        "select id from attributes where id = any($1::text[])",
+        [category.attributeIds],
+      ),
     );
     const saved = new Set(rows.map((row) => row.id));
     const missing = category.attributeIds.find(

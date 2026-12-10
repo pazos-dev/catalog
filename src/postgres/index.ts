@@ -1,6 +1,6 @@
 export { default as Postgres } from "./postgres.js";
 export { default as Catalog, DEFAULT_CATALOG_NAME } from "./catalog.js";
-export type { CatalogOpenOptions } from "./catalog.js";
+export type { CatalogBorrowedOptions, CatalogOpenOptions } from "./catalog.js";
 export { assertCatalogName, assertSchemaName } from "./createSchema.js";
 export type { CreateSchemaOptions } from "./createSchema.js";
 export {
@@ -11,6 +11,12 @@ export {
   scriptsOf,
 } from "./schemas/index.js";
 export type { CatalogDomain } from "./schemas/index.js";
+export { default as PostgresSession, inSnapshot } from "./session.js";
+export type {
+  PostgresSessionOptions,
+  SqlSession,
+  TransactionOptions,
+} from "./session.js";
 export {
   PostgresConstraintError,
   PostgresSchemaMismatchError,
