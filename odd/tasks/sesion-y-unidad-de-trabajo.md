@@ -74,7 +74,7 @@ Corte 2, `3541843`, "feat(postgres): open, borrow or share the catalog session":
 Corte 5 — las consultas calificadas (S14):
 
 - T6 — `catalogSchemasOf` más las sentencias calificadas en los ocho archivos del adaptador, `Catalog` y
-  `Postgres` pasando los esquemas, y la prueba de dos catálogos en una sesión.
+  `Postgres` pasando los esquemas, y la prueba de dos catálogos en una sesión. Commit: `d114ea4`.
 
 Corte 4 — la apertura para el host (S8):
 
