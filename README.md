@@ -146,6 +146,58 @@ await attributes.remove("a-color");
 await attributes.findById("a-color"); // null
 ```
 
+## PostgreSQL
+
+`catalog/postgres` implements the same four ports against PostgreSQL. It is reached
+through one class with static factories, so an adapter is never built by hand:
+
+```ts
+import { Pool } from "pg";
+import { Postgres } from "catalog/postgres";
+
+const pool = new Pool({
+  connectionString,
+  // The schema is chosen by search_path: queries use unqualified names.
+  options: "-c search_path=catalog",
+});
+
+await Postgres.createSchema(pool, "catalog");
+
+const articles = Postgres.articles(pool);
+const categories = Postgres.categories(pool);
+const attributes = Postgres.attributes(pool);
+const compatibilities = Postgres.compatibilities(pool);
+```
+
+`createSchema` is the whole schema story: **there are no migrations.** It drops the
+schema if it exists and builds it again from the DDL shipped in the package, which
+is acceptable only on a test database — there is no data to preserve. Called on a
+database with real rows, it deletes them.
+
+Because the DDL and every query use unqualified table names, the pool's
+`search_path` decides which schema is used, and `createSchema` checks that the pool
+actually resolves to the schema it just created instead of writing somewhere else.
+
+What the schema guarantees on its own: the article id, the variant id — unique
+across the whole catalog — and the variant sku are keys, and a compatibility
+statement cannot repeat its article, effect and folded target. What the engine
+still judges: references between aggregates — an article to its category, a value
+to its attribute, a statement to its article — carry no foreign key, exactly as in
+the in-memory adapter.
+
+The article revision is a column (see `odd/tasks/actualizacion-optimista.md`) and
+the compare-and-swap is a single `update ... where id = $1 and revision = $2`, so
+reading the revision and writing it in two steps cannot happen and a concurrent
+change cannot be lost. Writes run in a transaction: when the sku check fails after
+the compare-and-swap, the rollback reverts the revision too.
+
+Text folding is not delegated to the database. The adapter stores `foldText(name)`
+beside the name and filters and orders by that column, so search agrees with the
+in-memory adapter exactly and does not depend on `unaccent` or the installation's
+dictionary. List order — article values, variants, each variant's values and a
+statement's target — lives in a `position` column and is read back with
+`ORDER BY`.
+
 ## Application
 
 `CategoryCommands` is the use-case layer for the category aggregate: create,
