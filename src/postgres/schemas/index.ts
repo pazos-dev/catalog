@@ -40,3 +40,15 @@ export const schemaNamesOf = (base: string): readonly string[] =>
 /** Los scripts de un dominio, en el orden en que hay que aplicarlos (S3). */
 export const scriptsOf = (domain: CatalogDomain): readonly string[] =>
   generatedScripts[domain];
+
+/**
+ * El `search_path` de un catálogo: sus cuatro esquemas primero y, después, los extras.
+ *
+ * El orden es la garantía: una tabla homónima de otro motor o del sistema que hospeda no
+ * le gana a la del catálogo, porque su esquema va después. Lo usa el adaptador al abrir
+ * una sesión y lo usa un host que arma una sola sesión para todos los motores (S8).
+ */
+export const catalogSearchPath = (
+  base: string,
+  extra: readonly string[] = [],
+): readonly string[] => [...schemaNamesOf(base), ...extra];

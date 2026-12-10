@@ -16,7 +16,7 @@ import PostgresSession, {
   type SqlSession,
   type TransactionOptions,
 } from "./session.js";
-import { schemaNamesOf } from "./schemas/index.js";
+import { catalogSearchPath, schemaNamesOf } from "./schemas/index.js";
 
 /** El nombre base con el que se arma el catálogo si el llamador no elige otro. */
 export const DEFAULT_CATALOG_NAME = "catalog";
@@ -48,17 +48,6 @@ export interface CatalogBorrowedOptions {
   /** Esquemas extra después de los cuatro del catálogo, como en `open`. */
   readonly searchPath?: readonly string[];
 }
-
-/**
- * El `search_path` de la sesión: los cuatro esquemas del catálogo y, después, los extras.
- *
- * El orden es la garantía: una tabla homónima del sistema que hospeda al catálogo no le
- * gana a la del catálogo, porque su esquema va después (S4).
- */
-const searchPathOf = (
-  catalogName: string,
-  extra: readonly string[] | undefined,
-): readonly string[] => [...schemaNamesOf(catalogName), ...(extra ?? [])];
 
 /**
  * La puerta de entrada al catálogo en PostgreSQL: una clase que se encarga de la
@@ -105,7 +94,7 @@ export default class Catalog {
    */
   static open(options: CatalogOpenOptions): Catalog {
     const name = assertCatalogName(options.catalogName ?? DEFAULT_CATALOG_NAME);
-    const searchPath = searchPathOf(name, options.searchPath);
+    const searchPath = catalogSearchPath(name, options.searchPath);
 
     const pool = new Pool({
       connectionString: options.connectionString,
@@ -140,7 +129,7 @@ export default class Catalog {
 
     return new Catalog(
       new PostgresSession(pool, {
-        searchPath: searchPathOf(name, borrowed.searchPath),
+        searchPath: catalogSearchPath(name, borrowed.searchPath),
       }),
       name,
       pool,

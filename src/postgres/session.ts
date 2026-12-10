@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
+import { Pool } from "pg";
+import type { PoolClient, QueryResult, QueryResultRow } from "pg";
 
 import { PostgresTransactionCloseError } from "./shared/errors.js";
 
@@ -40,6 +41,15 @@ export interface PostgresSessionOptions {
    * transacción que la sesión abre apunta sus nombres sin calificar al catálogo, aunque
    * el pool resuelva otro esquema (S4).
    */
+  readonly searchPath?: readonly string[];
+}
+
+export interface PostgresOpenOptions {
+  /** La conexión a PostgreSQL, tal como la entiende `pg`. */
+  readonly connectionString: string;
+  /** Conexiones simultáneas del pool; sin el número, la omisión de `pg` (10). */
+  readonly poolSize?: number;
+  /** Los esquemas de la sesión, en orden. Sin la lista, la sesión no toca `search_path`. */
   readonly searchPath?: readonly string[];
 }
 
@@ -134,13 +144,59 @@ export default class PostgresSession implements SqlSession {
   private readonly connection: Pool;
   private readonly searchPath: readonly string[] | null;
   private readonly open = new AsyncLocalStorage<OpenTransaction>();
+  /** El pool que `close()` cierra: sólo el que abrió `open`. */
+  private owned: Pool | null;
 
   constructor(pool: Pool, options: PostgresSessionOptions = {}) {
     this.connection = pool;
+    this.owned = null;
     this.searchPath =
       options.searchPath === undefined
         ? null
         : options.searchPath.map(assertSearchPathEntry);
+  }
+
+  /**
+   * Abre la sesión con un pool propio: la apertura a la base, en un solo lugar (S8).
+   *
+   * Es lo que usa un host que comparte una sesión entre motores: abre una vez, reparte la
+   * sesión y cierra una vez. Abrir no conecta: `pg` abre la primera conexión con la
+   * primera consulta.
+   */
+  static open(options: PostgresOpenOptions): PostgresSession {
+    const pool = new Pool({
+      connectionString: options.connectionString,
+      ...(options.poolSize === undefined ? {} : { max: options.poolSize }),
+      // El pool también resuelve los esquemas, para que el SQL suelto del host —y
+      // `createSchema`, que corre sobre el pool— vea lo mismo que la sesión.
+      ...(options.searchPath === undefined
+        ? {}
+        : {
+            options: `-c search_path=${options.searchPath.join(",")}`,
+          }),
+    });
+
+    const session = new PostgresSession(pool, {
+      ...(options.searchPath === undefined
+        ? {}
+        : { searchPath: options.searchPath }),
+    });
+
+    session.owned = pool;
+
+    return session;
+  }
+
+  /**
+   * Cierra el pool, y sólo si lo abrió `open` (S6, S8).
+   *
+   * Una sesión sobre un pool prestado queda como estaba: cerrarlo no es de quien lo pidió
+   * prestado. Cerrar dos veces no hace nada.
+   */
+  async close(): Promise<void> {
+    const owned = this.owned;
+    this.owned = null;
+    await owned?.end();
   }
 
   /** El pool del llamador, para el SQL que no pasa por los puertos. */
