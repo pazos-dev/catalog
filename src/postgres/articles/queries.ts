@@ -1,5 +1,3 @@
-import type { Pool, PoolClient } from "pg";
-
 import Article, {
   type ArticleAttributeValue,
 } from "../../core/domain/article/article.js";
@@ -12,11 +10,8 @@ import type { ArticleVariantData } from "../../core/domain/article/articleVarian
 import Attribute from "../../core/domain/attribute/attribute.js";
 import Category from "../../core/domain/category/category.js";
 import { foldText } from "../../core/domain/shared/foldText.js";
-import {
-  groupRows,
-  PostgresStoreInconsistentError,
-  withinSnapshot,
-} from "../shared/index.js";
+import { inSnapshot, type SqlSession } from "../session.js";
+import { groupRows, PostgresStoreInconsistentError } from "../shared/index.js";
 
 /** La fila del artículo: sus datos fijos y la revisión guardada (S6). */
 type ArticleRow = {
@@ -77,23 +72,23 @@ type DeclaredRow = {
  * comprobación de `rebuild` queda como red, no como sostén.
  */
 export default class PostgresArticleQueries {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly session: SqlSession) {}
 
   async findById(id: string): Promise<Article | null> {
     return (await this.stateOf(id))?.article ?? null;
   }
 
   async stateOf(id: string): Promise<ArticleState | null> {
-    return withinSnapshot(this.pool, async (client) => {
-      const states = await this.statesOf(client, [id]);
+    return inSnapshot(this.session, async () => {
+      const states = await this.statesOf([id]);
 
       return states.get(id) ?? null;
     });
   }
 
   async findByVariantSku(sku: string): Promise<Article | null> {
-    return withinSnapshot(this.pool, async (client) => {
-      const { rows } = await client.query<{ article_id: string }>(
+    return inSnapshot(this.session, async () => {
+      const { rows } = await this.session.query<{ article_id: string }>(
         "select article_id from article_variants where sku = $1",
         [sku],
       );
@@ -105,7 +100,7 @@ export default class PostgresArticleQueries {
 
       // El dueño y el artículo se leen en la misma foto: si el sku se movió en el
       // medio, la lectura no inventa un artículo que ya no lo tiene.
-      const states = await this.statesOf(client, [owner.article_id]);
+      const states = await this.statesOf([owner.article_id]);
 
       return states.get(owner.article_id)?.article ?? null;
     });
@@ -116,9 +111,9 @@ export default class PostgresArticleQueries {
     const folded = filter.text === undefined ? null : foldText(filter.text);
     const where = "($1::text is null or strpos(name_folded, $1) > 0)";
 
-    return withinSnapshot(this.pool, async (client) => {
+    return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
-      const page = await client.query<{ id: string }>(
+      const page = await this.session.query<{ id: string }>(
         `select id from articles
           where ${where}
           order by name_folded collate "C", id collate "C"
@@ -127,7 +122,7 @@ export default class PostgresArticleQueries {
       );
       // Un solo recorrido da los dos conteos: sin filtro valen lo mismo, y con
       // filtro el del catálogo es el total de la misma pasada.
-      const count = await client.query<{
+      const count = await this.session.query<{
         total: number;
         catalog_total: number;
       }>(
@@ -138,10 +133,7 @@ export default class PostgresArticleQueries {
       );
 
       // Los estados salen de la misma foto que la ventana.
-      const states = await this.statesOf(
-        client,
-        page.rows.map((row) => row.id),
-      );
+      const states = await this.statesOf(page.rows.map((row) => row.id));
 
       return {
         // La ventana conserva el orden de la consulta, no el del mapa.
@@ -162,23 +154,20 @@ export default class PostgresArticleQueries {
    * Arma los artículos pedidos con todo lo que necesitan para construirse: la
    * categoría, sus atributos declarados, los valores y las variantes.
    *
-   * Recibe la conexión y no el pool porque tiene que correr dentro de la foto que
+   * Consulta la sesión y no el pool porque tiene que correr dentro de la foto que
    * abrió quien llama: la búsqueda lo usa para la ventana que acaba de leer.
    *
    * Son consultas por lote para toda la ventana, no por artículo: la búsqueda no
    * paga una consulta por cada resultado.
    */
-  async statesOf(
-    client: PoolClient,
-    ids: readonly string[],
-  ): Promise<Map<string, ArticleState>> {
+  async statesOf(ids: readonly string[]): Promise<Map<string, ArticleState>> {
     const states = new Map<string, ArticleState>();
 
     if (ids.length === 0) {
       return states;
     }
 
-    const { rows } = await client.query<ArticleRow>(
+    const { rows } = await this.session.query<ArticleRow>(
       `select a.id, a.name, a.category_id, a.revision, c.name as category_name
          from articles a
          join categories c on c.id = a.category_id
@@ -190,7 +179,7 @@ export default class PostgresArticleQueries {
       return states;
     }
 
-    const articles = await this.rebuild(client, rows);
+    const articles = await this.rebuild(rows);
 
     for (const row of rows) {
       const article = articles.get(row.id);
@@ -205,17 +194,16 @@ export default class PostgresArticleQueries {
 
   /** Reconstruye los agregados de esas filas con sus listas ordenadas. */
   private async rebuild(
-    client: PoolClient,
     rows: readonly ArticleRow[],
   ): Promise<Map<string, Article>> {
     const articleIds = rows.map((row) => row.id);
     const categoryIds = [...new Set(rows.map((row) => row.category_id))];
 
     // En serie: la conexión de la foto corre una consulta por vez.
-    const declared = await this.declaredAttributes(client, categoryIds);
-    const values = await this.valuesOf(client, articleIds);
-    const variants = await this.variantsOf(client, articleIds);
-    const attributes = await this.attributesOf(client, declared);
+    const declared = await this.declaredAttributes(categoryIds);
+    const values = await this.valuesOf(articleIds);
+    const variants = await this.variantsOf(articleIds);
+    const attributes = await this.attributesOf(declared);
     const articleOf = new Map<string, Article>();
 
     for (const row of rows) {
@@ -254,10 +242,9 @@ export default class PostgresArticleQueries {
 
   /** Los atributos que declara cada categoría, en orden. */
   private async declaredAttributes(
-    client: PoolClient,
     categoryIds: readonly string[],
   ): Promise<Map<string, readonly string[]>> {
-    const { rows } = await client.query<DeclaredRow>(
+    const { rows } = await this.session.query<DeclaredRow>(
       `select category_id, attribute_id from category_attributes
         where category_id = any($1::text[])
         order by category_id, position`,
@@ -273,7 +260,6 @@ export default class PostgresArticleQueries {
 
   /** Las definiciones de esos atributos, por id. */
   private async attributesOf(
-    client: PoolClient,
     declared: Map<string, readonly string[]>,
   ): Promise<Map<string, Attribute>> {
     const ids = [...new Set([...declared.values()].flat())];
@@ -282,7 +268,7 @@ export default class PostgresArticleQueries {
       return new Map();
     }
 
-    const { rows } = await client.query<AttributeRow>(
+    const { rows } = await this.session.query<AttributeRow>(
       "select id, name, creates_variant from attributes where id = any($1::text[])",
       [ids],
     );
@@ -297,10 +283,9 @@ export default class PostgresArticleQueries {
 
   /** Los valores fijos de esos artículos, en orden. */
   private async valuesOf(
-    client: PoolClient,
     articleIds: readonly string[],
   ): Promise<Map<string, readonly ArticleAttributeValue[]>> {
-    const { rows } = await client.query<ValueRow>(
+    const { rows } = await this.session.query<ValueRow>(
       `select article_id, attribute_id, value from article_values
         where article_id = any($1::text[])
         order by article_id, position`,
@@ -316,10 +301,9 @@ export default class PostgresArticleQueries {
 
   /** Las variantes de esos artículos con sus valores, en orden. */
   private async variantsOf(
-    client: PoolClient,
     articleIds: readonly string[],
   ): Promise<Map<string, readonly ArticleVariantData[]>> {
-    const { rows } = await client.query<VariantRow>(
+    const { rows } = await this.session.query<VariantRow>(
       `select id, article_id, name, sku from article_variants
         where article_id = any($1::text[])
         order by article_id, position`,
@@ -330,10 +314,7 @@ export default class PostgresArticleQueries {
       return new Map();
     }
 
-    const valuesOf = await this.variantValuesOf(
-      client,
-      rows.map((row) => row.id),
-    );
+    const valuesOf = await this.variantValuesOf(rows.map((row) => row.id));
 
     return groupRows(
       rows,
@@ -349,10 +330,9 @@ export default class PostgresArticleQueries {
 
   /** Los valores de esas variantes, en orden. */
   private async variantValuesOf(
-    client: PoolClient,
     variantIds: readonly string[],
   ): Promise<Map<string, readonly ArticleAttributeValue[]>> {
-    const { rows } = await client.query<VariantValueRow>(
+    const { rows } = await this.session.query<VariantValueRow>(
       `select variant_id, attribute_id, value from article_variant_values
         where variant_id = any($1::text[])
         order by variant_id, position`,

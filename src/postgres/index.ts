@@ -11,6 +11,12 @@ export {
   scriptsOf,
 } from "./schemas/index.js";
 export type { CatalogDomain } from "./schemas/index.js";
+export { default as PostgresSession, inSnapshot } from "./session.js";
+export type {
+  PostgresSessionOptions,
+  SqlSession,
+  TransactionOptions,
+} from "./session.js";
 export {
   PostgresConstraintError,
   PostgresSchemaMismatchError,

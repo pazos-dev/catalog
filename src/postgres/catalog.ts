@@ -8,7 +8,11 @@ import createSchema, {
   assertCatalogName,
   type CreateSchemaOptions,
 } from "./createSchema.js";
-import Postgres from "./postgres.js";
+import PostgresArticleRepository from "./articles/repository.js";
+import PostgresAttributeRepository from "./attributes/repository.js";
+import PostgresCategoryRepository from "./categories/repository.js";
+import PostgresCompatibilityRepository from "./compatibilities/repository.js";
+import PostgresSession from "./session.js";
 import { schemaNamesOf } from "./schemas/index.js";
 
 /** El nombre base con el que se arma el catálogo si el llamador no elige otro. */
@@ -34,12 +38,20 @@ export interface CatalogOpenOptions {
  * que es lo único que necesitan los adaptadores para trabajar con nombres sin
  * calificar (S6). `Catalog.withPool` hace lo mismo sobre un pool que arma el llamador,
  * que entonces se encarga de ese `search_path`.
+ *
+ * La sesión es una por catálogo y se comparte con los cuatro adaptadores: dos escrituras
+ * que salgan de esta instancia caen en el mismo cliente —y en la misma transacción, si
+ * el llamador abrió una— en vez de abrir cada una la suya (S1).
  */
 export default class Catalog {
+  private readonly session: PostgresSession;
+
   private constructor(
     private readonly connection: Pool,
     private readonly name: string,
-  ) {}
+  ) {
+    this.session = new PostgresSession(connection);
+  }
 
   /**
    * Abre el catálogo: un pool propio, con el `search_path` de sus cuatro esquemas.
@@ -101,19 +113,19 @@ export default class Catalog {
   }
 
   articles(): ArticleRepository {
-    return Postgres.articles(this.connection);
+    return new PostgresArticleRepository(this.session);
   }
 
   categories(): CategoryRepository {
-    return Postgres.categories(this.connection);
+    return new PostgresCategoryRepository(this.session);
   }
 
   attributes(): AttributeRepository {
-    return Postgres.attributes(this.connection);
+    return new PostgresAttributeRepository(this.session);
   }
 
   compatibilities(): CompatibilityRepository {
-    return Postgres.compatibilities(this.connection);
+    return new PostgresCompatibilityRepository(this.session);
   }
 
   /** Cierra el pool, que no se puede volver a usar después. */

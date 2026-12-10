@@ -9,6 +9,7 @@ import PostgresArticleRepository from "./articles/repository.js";
 import PostgresAttributeRepository from "./attributes/repository.js";
 import PostgresCategoryRepository from "./categories/repository.js";
 import PostgresCompatibilityRepository from "./compatibilities/repository.js";
+import PostgresSession from "./session.js";
 
 /**
  * Acceso a los adaptadores de PostgreSQL: una clase con métodos estáticos que
@@ -18,22 +19,26 @@ import PostgresCompatibilityRepository from "./compatibilities/repository.js";
  * elige el `search_path` del pool. `Catalog` es la puerta de entrada que arma ese pool
  * y este acceso; `createSchema` crea los esquemas y comprueba que el pool los resuelva
  * antes de borrar: si no coincide, falla en vez de escribir en otro lado (S16).
+ *
+ * Cada método arma la sesión de su adaptador sobre el pool que recibe. Compartir una
+ * sesión entre adaptadores —para que dos escrituras caigan en la misma transacción— es
+ * lo que hace quien los pide todos juntos: `Catalog`.
  */
 export default class Postgres {
   static articles(pool: Pool): ArticleRepository {
-    return new PostgresArticleRepository(pool);
+    return new PostgresArticleRepository(new PostgresSession(pool));
   }
 
   static categories(pool: Pool): CategoryRepository {
-    return new PostgresCategoryRepository(pool);
+    return new PostgresCategoryRepository(new PostgresSession(pool));
   }
 
   static attributes(pool: Pool): AttributeRepository {
-    return new PostgresAttributeRepository(pool);
+    return new PostgresAttributeRepository(new PostgresSession(pool));
   }
 
   static compatibilities(pool: Pool): CompatibilityRepository {
-    return new PostgresCompatibilityRepository(pool);
+    return new PostgresCompatibilityRepository(new PostgresSession(pool));
   }
 
   /**
