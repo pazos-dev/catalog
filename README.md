@@ -186,6 +186,37 @@ and then to whatever extras the caller passes, so an unqualified name never reso
 homonym of the system that hosts the catalog. On a borrowed session the catalog touches
 nothing: no `search_path`, no schema reset, no pool.
 
+### One session for every engine
+
+`PostgresSession.open` is the whole opening: it creates the pool, fixes the `search_path` and
+`close()` ends only that pool. A host — a NestJS backend, for instance — opens it once, hands
+the same object to every engine and closes it on shutdown:
+
+```ts
+const session = PostgresSession.open({
+  connectionString: config.databaseUrl,
+  searchPath: catalogSearchPath("catalog", ["inventory", "public"]),
+});
+
+const catalog = Catalog.withSession(session, { catalogName: "catalog" });
+
+// inside a use case, once for the whole operation
+await session.transaction(async () => {
+  await catalog.articles().insert(article);
+  await inventory.stocks.move(movement); // the inventory adapter, on the same session
+});
+
+// onApplicationShutdown
+await session.close();
+```
+
+Sharing it comes with two rules. The transaction is the host's: it wraps the whole operation,
+every engine's write inside it lands on the same client, and there is one commit or one
+rollback. And one session serves one catalog plus the engines whose tables have other names —
+two catalogs on the same session would both resolve their unqualified `articles` to the first
+schema in the path, so each catalog gets its own session while the other engines share the
+host's.
+
 A catalog is **one schema per domain** — `attributes`, `categories`, `articles` and
 `compatibilities` — named `<catalogName>_<domain>`, with `catalog` as the default name.
 Each domain keeps its DDL, its indexes and, when they become necessary, its triggers and

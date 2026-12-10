@@ -40,6 +40,14 @@ S7. **La atomicidad se prueba, no se supone.** Con dos puertos del catálogo en 
 rollback deja los dos sin cambios y el commit guarda los dos. Dos sesiones no ven lo que la otra no commiteó.
 Una sesión cuyo pool resuelve `public` primero sigue leyendo las tablas del catálogo.
 
+S8. **La apertura a la base vive en un solo lugar.** `PostgresSession.open({ connectionString, poolSize,
+searchPath })` abre el pool, fija el `search_path` y `close()` cierra sólo ese pool;
+`catalogSearchPath(base, extras)` compone la lista con la familia del catálogo primero. Un host —el back en
+NestJS— abre una sesión, la reparte con `Catalog.withSession` y la cierra al apagar. **Una sesión sirve a un
+catálogo y a los motores cuyas tablas tengan otros nombres**: los nombres sin calificar resuelven al primer
+esquema del `search_path`, así que dos catálogos sobre una misma sesión escribirían en la misma tabla y cada
+uno necesita la suya. Decisión del dueño: "dejalo listo para eso".
+
 ## Tasks
 
 Corte 1, `c228e62`, "feat(postgres): give the adapter a session with an ambient transaction":
@@ -53,6 +61,11 @@ Corte 2, `3541843`, "feat(postgres): open, borrow or share the catalog session":
 - T3 — `Catalog.open` / `withPool` / `withSession` / `transaction` / `close`, y `diagnoseRows` para el
   diagnóstico posterior a un rechazo. S3, S5, S6.
 - T4 — Pruebas de atomicidad, aislamiento y `search_path`; README y este documento. S7.
+
+Corte 4 — la apertura para el host (S8):
+
+- T5 — `PostgresSession.open` / `close` con dueño del pool, `catalogSearchPath` y la prueba de una sesión
+  del host sirviendo a un catálogo con `public` alcanzable.
 
 Corte 3, `56bf7f0`, "test(postgres): pin two concurrent transactions of one catalog apart":
 
@@ -90,3 +103,11 @@ L6. Decisiones de la entrega: `Catalog.withPool` pasó a recibir opciones (`{ ca
 aceptando el nombre suelto por compatibilidad; la sesión propia es una por catálogo y la comparten los cuatro
 adaptadores; `Postgres.*` sigue armando una sesión por adaptador sobre el pool que recibe, que es lo que
 esperaba quien ya configuraba el `search_path` del pool.
+
+L7. Lo que se aprendió al armar el corte 4: la sesión del host sirve a **un** catálogo. El adaptador usa
+nombres sin calificar —`select … from attributes`— y el `search_path` resuelve al primer esquema que tenga esa
+tabla, así que dos catálogos sobre una sesión escriben los dos en la familia del primero. Se probó y se vio: el
+segundo catálogo no encontraba su propio atributo. Lo que sí funciona es el caso que importa: un catálogo más
+los otros motores (inventario, workflow) en la misma sesión, porque sus tablas se llaman distinto. Queda
+documentado como límite, con la salida si algún día se quiere multi-catálogo en una sesión: calificar las
+tablas del adaptador.
