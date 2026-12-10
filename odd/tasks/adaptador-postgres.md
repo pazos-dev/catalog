@@ -1,0 +1,139 @@
+# Adaptador Postgres del motor de catálogo
+
+Issue #2 (`pazos-dev/catalog`), rama `rewrite/engine-v2`. Persiste los cuatro puertos del motor
+—artículos, categorías, atributos y compatibilidades— contra PostgreSQL, con el esquema en el paquete y
+sin migraciones: la base de prueba se borra y se crea de nuevo.
+
+## Specs
+
+S1. **Postgres persiste los cuatro puertos.** `ArticleRepository`, `CategoryRepository`,
+`AttributeRepository` y `CompatibilityRepository` tienen implementación contra PostgreSQL que cumple
+los mismos contratos que los adaptadores en memoria, incluidos los errores nombrados por `code`.
+Decisión del dueño: "hcaer el porsgrees", con alcance "los 4 puertos completos".
+
+S2. **El esquema lo crea el paquete.** El DDL vive en el código, no en una carpeta de migraciones, y
+publica tablas, índices únicos y claves foráneas. Decisión del dueño: "creas los schemas".
+
+S3. **No hay migraciones: se borra y se crea de nuevo.** Reiniciar el esquema es `DROP SCHEMA ... CASCADE`
+más `CREATE SCHEMA` y el DDL completo. No hay versionado de esquema, ni pasos incrementales, ni
+`ALTER TABLE` de compatibilidad. Decisión del dueño: "no haces migraciones cambios en la bd se borra y
+crea denuevo".
+
+S4. **Es una base de prueba: no hay datos que preservar.** Decisión del dueño: "esto es todo prueba no
+hya datosnreales". Eso es lo que hace aceptable el borrado de S3 y lo que permite que el reinicio corra
+en el arranque de cada prueba de integración.
+
+S5. **El acceso es una clase con métodos estáticos que delega en las implementaciones.** El adaptador no
+se instancia a mano: `Postgres.articles(pool)`, `Postgres.categories(pool)`, `Postgres.attributes(pool)` y
+`Postgres.compatibilities(pool)` devuelven la implementación del puerto correspondiente, y
+`Postgres.createSchema(pool, name)` prepara el esquema. Decisión del dueño: "un acceso mediante una
+clase con metodos estaticos que llame. alas impelementaciones".
+
+S6. **La revisión del artículo es una columna y el compare-and-swap es una sola sentencia.** Se hereda
+S2-S6 de `actualizacion-optimista.md`: `insert` guarda revisión 1, `update(article, expectedRevision)`
+escribe `revision + 1` en un `UPDATE ... WHERE id = $1 AND revision = $2` y, si no afectó ninguna fila,
+distingue `ARTICLE_NOT_FOUND` de `ARTICLE_STALE`. Leer la revisión y escribirla en dos pasos está
+prohibido: rompe la garantía aunque los tests en memoria sigan verdes.
+
+S7. **El orden es significativo y se guarda.** `Article.values`, `Article.variants`,
+`ArticleVariant.attributes` y `Compatibility.target` son listas ordenadas: cada una lleva su columna de
+posición y se leen con `ORDER BY`. Guardarlas como conjunto cambia el agregado.
+
+S8. **El plegado de texto lo escribe el adaptador, no la base.** La búsqueda filtra por `text` sobre el
+nombre sin distinguir mayúsculas ni acentos y ordena por nombre plegado, con la misma regla que el
+motor: el adaptador guarda una columna con `foldText(name)` y la usa en `WHERE` y `ORDER BY ... , id`.
+No se usa `unaccent` ni otra extensión, para que la paridad con el adaptador en memoria sea exacta y no
+dependa de diccionarios de la instalación.
+
+S9. **La unicidad dura es del almacén, y el rechazo se nombra como en memoria.** El id de artículo es
+clave primaria (`ARTICLE_ALREADY_EXISTS`), el id de variante es clave primaria por sí mismo —S9 de
+`actualizacion-optimista.md`: único en todo el catálogo, garantía de la infraestructura— y el sku de
+variante lleva índice único global (`SKU_ALREADY_EXISTS`). El adaptador comprueba antes de escribir
+para respetar el orden de S6, y traduce la violación de restricción si la carrera ganó igual: en ningún
+caso queda una fila escrita.
+
+S10. **Un rechazo no deja nada escrito.** `insert` y `update` corren en una transacción: el chequeo de
+sku posterior al compare-and-swap, si falla, revierte también el cambio de revisión.
+
+S11. **La compatibilidad guarda su firma plegada.** El duplicado se juzga por artículo, efecto y conjunto
+de pares plegados sin importar el orden —S7 de `compatibilidad.md`—, así que la tabla lleva una columna
+de firma con índice único y el adaptador la calcula con la misma función que usa la búsqueda. Cubre
+cuando están todos los pares del objetivo, y el objetivo vacío cubre cualquier equipo: eso lo resuelve
+la consulta, no el dominio.
+
+S12. **Los tests de integración son la prueba, y corren contra un Postgres real.** Viven en
+`tests/integration/` con el sufijo `postgres`, reciben la conexión por `CATALOG_PG_URL` (por defecto la
+instancia local de desarrollo) y cada archivo usa su propio esquema, para no pisarse entre procesos.
+
+S13. **La categoría con artículos no se borra, y la clave foránea lo impone.** Decisión del dueño ante
+el defecto que encontró el verificador: la lectura del artículo dependía de que la categoría y las
+definiciones de sus atributos siguieran existiendo, así que borrar la categoría dejaba artículos
+ilegibles o hacía lanzar un error técnico. Ahora `articles.category_id` referencia `categories (id)` y
+`category_attributes.attribute_id` referencia `attributes (id)`, las dos sin cascada: la baja se
+rechaza con un error que nombra la categoría o el atributo. Es una desviación deliberada de la paridad
+con el adaptador en memoria, que acepta las dos bajas; el motor llega a esta regla sin cambiar su
+flujo, porque `CategoryCommands.persist` guarda los atributos nuevos antes de la categoría y el alta de
+artículo resuelve la categoría antes de construirla. Consecuencia asumida: un alta de artículo con una
+categoría nunca guardada se rechaza, y lo mismo una categoría que declare un atributo inexistente.
+
+## Tasks
+
+| ID  | Specs     | Qué entrega                                                                                        | Commit |
+| --- | --------- | -------------------------------------------------------------------------------------------------- | ------ |
+| T1  | S2-S5, S8, S13 | Dependencia `pg`, DDL, `Postgres.createSchema`, adaptadores de atributos y categorías, con tests   | `450e8bf` |
+| T2  | S6-S10    | Adaptador de artículos: revisión, sku único, orden, `stateOf` y búsqueda, con tests                  | `1516246` |
+| T3  | S11       | Adaptador de compatibilidades: firma, cubre todos los pares y objetivo vacío, con tests              | `acdf7cd` |
+| T4  | S12, S5   | Export `./postgres`, README y registro de la entrega                                                | `8dcc0fc` |
+| T5  | S13       | Claves foráneas entre agregados, rechazo legible de las dos bajas y parity test de la lectura       | `450e8bf`, `8dcc0fc` |
+
+
+## Log
+
+L1. Pedido del dueño: "dale ok vamos. hcaer el porsgrees creas los schemas un acceso mediante una clase
+con metodos estaticos que llame. alas impelementaciones. no haces migraciones cambios en la bd se borra
+y crea denuevo esto es todo prueba no hya datosnreales."
+
+L2. Decisiones del dueño sobre el corte: alcance "los 4 puertos completos" y driver
+"pg (node-postgres) + @types/pg".
+
+L3. Entorno verificado por el agente: PostgreSQL 18.6 escuchando en `127.0.0.1:5432`, conexión válida
+con `postgres:postgres`; por socket peer no hay rol `zero` y `sudo` pide contraseña, así que el adaptador
+y los tests van por TCP. No hay Docker en la máquina y no hace falta.
+
+L4. Decisiones del agente al implementar, todas dentro de S1-S12 y ninguna que cambie el contrato:
+ninguna clave foránea entre agregados (artículo→categoría, valor→atributo, compatibilidad→artículo),
+porque el adaptador en memoria tampoco las tiene y una baja dejaría de comportarse igual; el orden se
+desempata con `collate "C"` para parecerse al `<` de JavaScript; la firma de compatibilidad va en
+`jsonb` —con `text` hacía falta un separador y todo separador puede aparecer en un valor, y además
+Postgres no acepta bytes nulos en un texto—; y cada archivo de test usa su propio esquema, porque los
+procesos de vitest corren en paralelo.
+
+L5. Verificación del agente: `pnpm typecheck` limpio, `pnpm test` con 394 pruebas en 24 archivos (46 de
+ellas de integración contra el Postgres real), `prettier --check` limpio.
+
+L6. Pendiente de decisión del dueño: los commits. El acuerdo del proyecto es no commitear sin orden
+explícita, así que T1-T4 quedan sin commit hasta que la dé.
+
+L7. Hallazgo del verificador independiente (bloqueante): la lectura del artículo se apoyaba en las tablas
+`categories` y `attributes`, así que borrar la categoría con `CategoryCommands.remove` dejaba el
+artículo invisible (`findById` null y página incoherente con `total` en 1) y borrar un atributo declarado
+hacía lanzar un error técnico. El adaptador en memoria devuelve el artículo en los dos casos.
+
+L8. Decisión del dueño: "Prohibir borrar la categoría mientras tenga artículos". Queda como S13, con
+claves foráneas sin cascada y también para el atributo que una categoría declara: el motor ya guarda los
+atributos antes que la categoría, así que la regla no le cambia el flujo.
+
+L9. Corrección de T5 por un writer delegado: las dos claves foráneas, `foreignKeyViolation.ts` para
+detectar el `23503` y las dos bajas traducidas a errores técnicos legibles; la baja del atributo también
+se traduce en el adaptador de atributos. Pruebas nuevas en `postgresArticleParity.test.ts` y las
+existentes de categoría ahora guardan los atributos que declaran. Verificación del agente sobre el árbol
+final: `pnpm typecheck` limpio, `pnpm test` con 399 pruebas en 25 archivos, `prettier --check` limpio.
+
+L10. Pendiente de decisión del dueño: cómo se commitea. El cambio son unos 2500 renglones nuevos entre
+`src/postgres/`, `tests/integration/` y el documento, muy por encima del corte de 400 por unidad de
+revisión, y el acuerdo del proyecto prohíbe commitear sin orden explícita.
+
+L11. Orden del dueño: "Sí: commitear en cuatro unidades de trabajo". Quedaron cinco, porque el registro
+del documento va en su propio commit, como en la entrega anterior: `450e8bf` (esquema, atributos y
+categorías, con las claves foráneas de S13), `1516246` (artículos), `acdf7cd` (compatibilidades),
+`8dcc0fc` (README y parity test) y el commit de este documento.
