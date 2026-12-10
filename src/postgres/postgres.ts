@@ -3,10 +3,12 @@ import type { Pool } from "pg";
 import type ArticleRepository from "../core/domain/article/articleRepository.js";
 import type AttributeRepository from "../core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
+import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
 import createSchema from "./createSchema.js";
 import PostgresArticleRepository from "./postgresArticleRepository.js";
 import PostgresAttributeRepository from "./postgresAttributeRepository.js";
 import PostgresCategoryRepository from "./postgresCategoryRepository.js";
+import PostgresCompatibilityRepository from "./postgresCompatibilityRepository.js";
 
 /**
  * Acceso a los adaptadores de PostgreSQL: una clase con métodos estáticos que
@@ -27,6 +29,10 @@ export default class Postgres {
 
   static attributes(pool: Pool): AttributeRepository {
     return new PostgresAttributeRepository(pool);
+  }
+
+  static compatibilities(pool: Pool): CompatibilityRepository {
+    return new PostgresCompatibilityRepository(pool);
   }
 
   /**

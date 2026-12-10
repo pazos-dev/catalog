@@ -3,6 +3,7 @@ import { Pool } from "pg";
 import type ArticleRepository from "../../src/core/domain/article/articleRepository.js";
 import type AttributeRepository from "../../src/core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../../src/core/domain/category/categoryRepository.js";
+import type CompatibilityRepository from "../../src/core/domain/compatibility/compatibilityRepository.js";
 import Postgres from "../../src/postgres/postgres.js";
 
 /**
@@ -22,6 +23,7 @@ export interface PostgresHarness {
   readonly articles: ArticleRepository;
   readonly attributes: AttributeRepository;
   readonly categories: CategoryRepository;
+  readonly compatibilities: CompatibilityRepository;
   /** Borra el esquema y lo vuelve a crear: cada prueba arranca vacía (S3, S4). */
   reset(): Promise<void>;
   close(): Promise<void>;
@@ -51,6 +53,7 @@ export const openHarness = async (label: string): Promise<PostgresHarness> => {
     articles: Postgres.articles(pool),
     attributes: Postgres.attributes(pool),
     categories: Postgres.categories(pool),
+    compatibilities: Postgres.compatibilities(pool),
     reset: async () => {
       await Postgres.createSchema(pool, schema);
     },
