@@ -78,13 +78,20 @@ export default interface ArticleRepository {
   remove(id: string): Promise<void>;
 
   /**
-   * Devuelve la ventana pedida más el total del mismo filtro.
+   * Devuelve la ventana pedida y, si se piden, los conteos del mismo filtro (S7).
    *
-   * El adaptador filtra por `text` sobre el nombre sin distinguir mayúsculas ni
-   * acentos, ordena por nombre plegado y desempata por `id` para que las páginas
-   * sean estables. `total` cuenta el filtro completo, no la ventana, y
-   * `catalogTotal` cuenta el catálogo entero sin filtro. Una ventana más allá
-   * del total devuelve `items` vacío: no es un error.
+   * El adaptador saca los tokens de `text` con `searchTokens` y entra el artículo que
+   * coincide con **alguno** como substring del nombre plegado (S1, S2). El orden es
+   * `match_score DESC, name_folded COLLATE "C", id COLLATE "C"` y, sin tokens,
+   * `name_folded COLLATE "C", id COLLATE "C"`, para que las páginas sean estables
+   * (S3). `total` cuenta el filtro completo, no la ventana, y `catalogTotal` cuenta el
+   * catálogo entero sin filtro; con `counts: "none"` ninguna de las dos claves viaja.
+   * Una ventana más allá del total devuelve `items` vacío: no es un error.
+   *
+   * La ventana se corta en `limit + 1` filas para saber si hay página siguiente y, si
+   * la hay, `nextCursor` es la posición de la última fila entregada, ya codificada: el
+   * llamador sólo la devuelve (S4, S5). Con `cursor`, la lectura empieza en esa
+   * posición y `offset` no se aplica.
    */
   search(filter: ArticleFilter): Promise<ArticlePage>;
 }

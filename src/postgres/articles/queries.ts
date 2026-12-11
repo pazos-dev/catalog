@@ -1,6 +1,10 @@
 import Article, {
   type ArticleAttributeValue,
 } from "../../core/domain/article/article.js";
+import {
+  encodeArticleCursor,
+  type ArticleCursor,
+} from "../../core/domain/article/articleCursor.js";
 import type {
   ArticleFilter,
   ArticlePage,
@@ -9,7 +13,7 @@ import type { ArticleState } from "../../core/domain/article/articleRepository.j
 import type { ArticleVariantData } from "../../core/domain/article/articleVariant.js";
 import Attribute from "../../core/domain/attribute/attribute.js";
 import Category from "../../core/domain/category/category.js";
-import { foldText } from "../../core/domain/shared/foldText.js";
+import { searchTokens } from "../../core/domain/shared/searchTokens.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
 import { inSnapshot, type SqlSession } from "../session.js";
@@ -58,6 +62,35 @@ type DeclaredRow = {
   category_id: string;
   attribute_id: string;
 };
+
+/** Una fila de la ventana: el id y lo que el cursor necesita de ella (S4). */
+type WindowRow = {
+  id: string;
+  name_folded: string;
+  match_score: number;
+};
+
+/** Los dos conteos de una búsqueda, en una sola pasada (S7). */
+type CountRow = {
+  total: number;
+  catalog_total: number;
+};
+
+/** La ventana a ejecutar y los parámetros que numera, en orden. */
+interface WindowQuery {
+  readonly text: string;
+  readonly params: readonly unknown[];
+}
+
+/**
+ * El patrón de `LIKE` de un token: el token como substring literal (S2).
+ *
+ * Los comodines de `LIKE` se escapan: un texto "100%" busca el porcentaje, no
+ * cualquier cosa, y así el adaptador coincide con el que busca en memoria, que usa
+ * `includes`. La barra invertida se escapa primero porque es el carácter de escape.
+ */
+const likePatternOf = (token: string): string =>
+  `%${token.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
 
 /**
  * Lee los artículos guardados en PostgreSQL y los reconstruye enteros.
@@ -126,47 +159,165 @@ export default class PostgresArticleQueries {
   }
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
-    // `null` desactiva el filtro: una sola consulta sirve para los dos casos.
-    const folded = filter.text === undefined ? null : foldText(filter.text);
-    const where = "($1::text is null or strpos(name_folded, $1) > 0)";
+    const tokens = searchTokens(filter.text);
+    const counts = filter.counts ?? "exact";
 
     return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
-      const page = await this.session.query<{ id: string }>(
-        `select id from ${this.own}.articles
-          where ${where}
-          order by name_folded collate "C", id collate "C"
-          limit $2 offset $3`,
-        [folded, filter.limit, filter.offset],
-      );
-      // Un solo recorrido da los dos conteos: sin filtro valen lo mismo, y con
-      // filtro el del catálogo es el total de la misma pasada.
-      const count = await this.session.query<{
-        total: number;
-        catalog_total: number;
-      }>(
-        `select count(*)::int as catalog_total,
-                count(*) filter (where ${where})::int as total
-           from ${this.own}.articles`,
-        [folded],
-      );
-
+      const window = this.windowOf(tokens, filter);
+      const page = await this.session.query<WindowRow>(window.text, [
+        ...window.params,
+      ]);
+      // Se pidió una fila de más: si vino, hay página siguiente (S5).
+      const delivered = page.rows.slice(0, filter.limit);
+      const last = delivered[delivered.length - 1];
       // Los estados salen de la misma foto que la ventana.
-      const states = await this.statesOf(page.rows.map((row) => row.id));
+      const states = await this.statesOf(delivered.map((row) => row.id));
+      const counted = counts === "exact" ? await this.countOf(tokens) : null;
 
       return {
         // La ventana conserva el orden de la consulta, no el del mapa.
-        items: page.rows.flatMap((row) => {
+        items: delivered.flatMap((row) => {
           const state = states.get(row.id);
 
           return state === undefined ? [] : [state.article];
         }),
         // Total del filtro completo, no el de la ventana devuelta.
-        total: count.rows[0]?.total ?? 0,
-        // Sin filtro: cuántos artículos hay en el catálogo.
-        catalogTotal: count.rows[0]?.catalog_total ?? 0,
+        ...(counted === null
+          ? {}
+          : { total: counted.total, catalogTotal: counted.catalog_total }),
+        // La última página no emite cursor: no hay nada después (S5).
+        nextCursor:
+          page.rows.length > filter.limit && last !== undefined
+            ? encodeArticleCursor({
+                // Con tokens el score es parte de la posición; sin ellos no (S4).
+                matchScore: tokens.length === 0 ? null : last.match_score,
+                nameFolded: last.name_folded,
+                id: last.id,
+              })
+            : null,
       };
     });
+  }
+
+  /**
+   * El SQL de la ventana: tokens, orden por coincidencias y cursor keyset (S2-S5).
+   *
+   * Los patrones de `LIKE` ocupan los primeros parámetros; después van los del cursor
+   * y al final el límite —y el desplazamiento, cuando no hay cursor—. La comparación
+   * keyset lleva `collate "C"` en los parámetros porque es la colación del índice:
+   * sin ella el planificador no lo usa como rango (S4, L7).
+   */
+  private windowOf(
+    tokens: readonly string[],
+    filter: ArticleFilter,
+  ): WindowQuery {
+    const patterns = tokens.map(likePatternOf);
+    const scored = patterns.length > 0;
+    const params: unknown[] = [...patterns];
+    const keyset =
+      filter.cursor === undefined
+        ? []
+        : [this.keysetOf(filter.cursor, scored, params)];
+    const limitAt = params.length + 1;
+    const offsetAt = filter.cursor === undefined ? limitAt + 1 : null;
+
+    params.push(filter.limit + 1);
+
+    if (offsetAt !== null) {
+      params.push(filter.offset);
+    }
+
+    const text = [
+      `select id, name_folded, match_score`,
+      `  from (${this.matchedOf(patterns)}) matched`,
+      ...(keyset.length === 0 ? [] : [` where ${keyset[0]}`]),
+      ` order by ${scored ? "match_score desc, " : ""}name_folded collate "C", id collate "C"`,
+      ` limit $${limitAt}${offsetAt === null ? "" : ` offset $${offsetAt}`}`,
+    ].join("\n");
+
+    return { text, params };
+  }
+
+  /**
+   * La subconsulta que filtra por tokens y calcula `match_score` (S2, S3).
+   *
+   * Sin tokens no hay subconsulta que valga: el score es cero y entran todos. Con
+   * tokens, el `or` de los `LIKE` es la semántica de la búsqueda y el índice trigram
+   * la acelera; el score cuenta cuántos de esos `or` coincidieron.
+   */
+  private matchedOf(patterns: readonly string[]): string {
+    if (patterns.length === 0) {
+      return `select id, name_folded, 0::int as match_score from ${this.own}.articles`;
+    }
+
+    const score = patterns
+      .map((_, index) => `(name_folded like $${index + 1})::int`)
+      .join(" + ");
+    const any = patterns
+      .map((_, index) => `name_folded like $${index + 1}`)
+      .join(" or ");
+
+    return [
+      `select id, name_folded, (${score})::int as match_score from ${this.own}.articles`,
+      `       where ${any}`,
+    ].join("\n");
+  }
+
+  /**
+   * La condición keyset de la posición del cursor (S4).
+   *
+   * Sin tokens la posición es `(name_folded, id)`, la comparación de fila de siempre.
+   * Con tokens el orden arranca por `match_score` descendente, así que la comparación
+   * de fila sola no alcanza: el keyset es "menos coincidencias, o las mismas y después
+   * en el nombre y el id". Un cursor que no corresponde a la búsqueda no llega acá: lo
+   * rechaza la aplicación (S11), y si llegara no devolvería filas.
+   */
+  private keysetOf(
+    cursor: ArticleCursor,
+    scored: boolean,
+    params: unknown[],
+  ): string {
+    const scoreAt = scored ? params.length + 1 : null;
+    const nameAt = params.length + (scored ? 2 : 1);
+    const idAt = nameAt + 1;
+
+    params.push(
+      ...(scoreAt === null ? [] : [cursor.matchScore]),
+      cursor.nameFolded,
+      cursor.id,
+    );
+
+    const afterName = `(name_folded, id) > ($${nameAt} collate "C", $${idAt} collate "C")`;
+
+    return scoreAt === null
+      ? afterName
+      : `(match_score < $${scoreAt} or (match_score = $${scoreAt} and ${afterName}))`;
+  }
+
+  /**
+   * Los dos conteos en una sola pasada, sin la ventana (S7).
+   *
+   * Sin filtro los dos totales valen lo mismo; con filtro, el del catálogo es el total
+   * de la misma pasada. Esta consulta es justo la que `counts: "none"` evita.
+   */
+  private async countOf(tokens: readonly string[]): Promise<CountRow> {
+    const patterns = tokens.map(likePatternOf);
+    const any = patterns
+      .map((_, index) => `name_folded like $${index + 1}`)
+      .join(" or ");
+
+    const { rows } = await this.session.query<CountRow>(
+      `select count(*)::int as catalog_total,${
+        patterns.length === 0
+          ? " count(*)::int as total"
+          : ` count(*) filter (where ${any})::int as total`
+      }
+         from ${this.own}.articles`,
+      patterns,
+    );
+
+    return rows[0] ?? { total: 0, catalog_total: 0 };
   }
 
   /**

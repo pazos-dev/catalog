@@ -8,6 +8,10 @@ import {
 } from "../core/application/article/articleErrors.js";
 import type Article from "../core/domain/article/article.js";
 import { SkuAlreadyExistsError } from "../core/domain/article/articleErrors.js";
+import {
+  encodeArticleCursor,
+  type ArticleCursor,
+} from "../core/domain/article/articleCursor.js";
 import type {
   ArticleFilter,
   ArticlePage,
@@ -15,15 +19,44 @@ import type {
 import type ArticleRepository from "../core/domain/article/articleRepository.js";
 import type { ArticleState } from "../core/domain/article/articleRepository.js";
 import { foldText } from "../core/domain/shared/foldText.js";
+import {
+  matchScoreOf,
+  searchTokens,
+} from "../core/domain/shared/searchTokens.js";
 
-/** Artículo con su nombre ya plegado: se pliega una vez y se reusa. */
-interface FoldedArticle {
+/** Artículo con su nombre plegado y sus coincidencias: se calculan una vez. */
+interface MatchedArticle {
   readonly article: Article;
   readonly key: string;
+  readonly score: number;
 }
 
-/** Orden por nombre plegado, con desempate final por id: páginas estables. */
-const byFoldedName = (left: FoldedArticle, right: FoldedArticle): number => {
+/**
+ * El artículo con su nombre plegado y sus coincidencias, calculados una sola vez.
+ *
+ * El plegado es el mismo que usa el filtro del adaptador SQL sobre `name_folded`, así
+ * que las dos implementaciones cuentan y ordenan igual (S10).
+ */
+const matchOf = (
+  article: Article,
+  tokens: readonly string[],
+): MatchedArticle => {
+  const key = foldText(article.name);
+
+  return { article, key, score: matchScoreOf(key, tokens) };
+};
+
+/**
+ * Orden de la página: más coincidencias primero, después nombre plegado e id (S3).
+ *
+ * Sin tokens el score vale cero para todos y la comparación empieza en el nombre: el
+ * orden es el de siempre.
+ */
+const byMatches = (left: MatchedArticle, right: MatchedArticle): number => {
+  if (left.score !== right.score) {
+    return right.score - left.score;
+  }
+
   if (left.key !== right.key) {
     return left.key < right.key ? -1 : 1;
   }
@@ -33,6 +66,26 @@ const byFoldedName = (left: FoldedArticle, right: FoldedArticle): number => {
   }
 
   return left.article.id < right.article.id ? -1 : 1;
+};
+
+/**
+ * Indica si la fila va después de la posición que marca el cursor (S4).
+ *
+ * La comparación es la del keyset y va en el orden de la página: primero las
+ * coincidencias —de mayor a menor— y después el nombre plegado y el id. Un cursor sin
+ * score viene de una búsqueda sin tokens, así que todos los scores son cero y la
+ * comparación arranca en el nombre.
+ */
+const afterCursor = (entry: MatchedArticle, cursor: ArticleCursor): boolean => {
+  if (cursor.matchScore !== null && entry.score !== cursor.matchScore) {
+    return entry.score < cursor.matchScore;
+  }
+
+  if (entry.key !== cursor.nameFolded) {
+    return entry.key > cursor.nameFolded;
+  }
+
+  return entry.article.id > cursor.id;
 };
 
 /** La revisión del alta: el primer guardado de un artículo (S2). */
@@ -137,26 +190,44 @@ export default class InMemoryArticleRepository implements ArticleRepository {
   }
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
-    const folded = filter.text === undefined ? null : foldText(filter.text);
+    const tokens = searchTokens(filter.text);
+    const counts = filter.counts ?? "exact";
+    const cursor = filter.cursor ?? null;
 
-    // Un solo plegado por artículo: el filtro y el orden reusan la misma clave.
-    const entries: FoldedArticle[] = [...this.stored.values()].map(
-      ({ article }) => ({ article, key: foldText(article.name) }),
-    );
+    // Un solo plegado por artículo: el filtro, el score y el orden reusan la clave.
+    const matched: MatchedArticle[] = [...this.stored.values()]
+      .map(({ article }) => matchOf(article, tokens))
+      // Algún token alcanza para entrar; sin tokens entran todos (S2).
+      .filter((entry) => tokens.length === 0 || entry.score > 0)
+      // Copia ordenada: el orden guardado no cambia por consultar.
+      .sort(byMatches);
 
-    // Copia ordenada: el orden guardado no cambia por consultar.
-    const matches = entries
-      .filter((entry) => folded === null || entry.key.includes(folded))
-      .sort(byFoldedName);
+    // Se lee una fila de más: si aparece, hay página siguiente (S5).
+    const window =
+      cursor === null
+        ? matched.slice(filter.offset, filter.offset + filter.limit + 1)
+        : matched
+            .filter((entry) => afterCursor(entry, cursor))
+            .slice(0, filter.limit + 1);
+    const delivered = window.slice(0, filter.limit);
+    const last = delivered[delivered.length - 1];
 
     return {
-      items: matches
-        .slice(filter.offset, filter.offset + filter.limit)
-        .map((entry) => entry.article),
+      items: delivered.map((entry) => entry.article),
       // Total del filtro completo, no el de la ventana devuelta.
-      total: matches.length,
-      // Sin filtro: cuántos artículos hay en el catálogo.
-      catalogTotal: this.stored.size,
+      ...(counts === "exact"
+        ? { total: matched.length, catalogTotal: this.stored.size }
+        : {}),
+      // La última página no emite cursor: no hay nada después (S5).
+      nextCursor:
+        window.length > filter.limit && last !== undefined
+          ? encodeArticleCursor({
+              // Con tokens el score es parte de la posición; sin ellos no (S4).
+              matchScore: tokens.length === 0 ? null : last.score,
+              nameFolded: last.key,
+              id: last.article.id,
+            })
+          : null,
     };
   }
 }

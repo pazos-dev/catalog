@@ -1,4 +1,12 @@
 import type Article from "../../domain/article/article.js";
+import {
+  decodeArticleCursor,
+  type ArticleCursor,
+} from "../../domain/article/articleCursor.js";
+import type {
+  ArticleCounts,
+  ArticlePage,
+} from "../../domain/article/articleQuery.js";
 import type ArticleRepository from "../../domain/article/articleRepository.js";
 import type Compatibility from "../../domain/compatibility/compatibility.js";
 import type { CompatibilityValue } from "../../domain/compatibility/compatibility.js";
@@ -8,13 +16,22 @@ import {
   resolveVerdict,
   type CompatibilityVerdict,
 } from "../../domain/compatibility/compatibilityVerdict.js";
+import { searchTokens } from "../../domain/shared/searchTokens.js";
 import { resolvePage } from "../shared/searchPage.js";
+import { InvalidCursorError } from "../shared/invalidCursorError.js";
+import { InvalidPageError } from "../shared/invalidPageError.js";
 import { groupStatementsByArticle } from "../shared/compatibilityGroups.js";
+import {
+  countCacheKeyOf,
+  type ArticleSearchCountCacheOptions,
+} from "./articleSearchCountCache.js";
 
-/** Página pedida por el llamador: las dos partes son opcionales. */
+/** Página pedida por el llamador: las tres partes son opcionales. */
 export interface ArticleSearchPage {
   readonly offset?: number;
   readonly limit?: number;
+  /** Cursor que emitió una página anterior; el llamador lo devuelve tal cual (S4). */
+  readonly cursor?: string;
 }
 
 /** Equipo sobre el que se pregunta: los pares que describen el aparato (S24). */
@@ -44,16 +61,43 @@ export interface ArticleSearchInput {
   readonly text?: string;
   readonly page?: ArticleSearchPage;
   readonly compatibilities?: ArticleCompatibilityRequest;
+  /**
+   * Conteos pedidos: `"exact"` (el default) cuenta como hoy y `"none"` no cuenta (S7).
+   *
+   * El default es el que no rompe al consumidor: el camino rápido es opt-in (L6).
+   */
+  readonly counts?: ArticleCounts;
 }
 
 /** Lectura resuelta: la ventana, el total del filtro y el del catálogo. */
 export interface ArticleSearchResult {
   readonly items: readonly ArticleSearchItem[];
-  readonly total: number;
-  readonly catalogTotal: number;
+  /** Ausente con `counts: "none"`: no viaja una cuenta que nadie pidió (S7). */
+  readonly total?: number;
+  readonly catalogTotal?: number;
   readonly offset: number;
   readonly limit: number;
+  /** Cursor opaco de la página siguiente, o `null` en la última (S5). */
+  readonly nextCursor: string | null;
+  readonly hasMore: boolean;
 }
+
+/** Los dos conteos de una página, cuando se pidieron (S7). */
+export interface ArticleSearchCounts {
+  readonly total: number;
+  readonly catalogTotal: number;
+}
+
+/**
+ * Los conteos que el adaptador entregó, o `null` si no los contó (S7).
+ *
+ * Contar es opcional, así que las dos claves viajan juntas o no viajan: media cuenta
+ * no es una respuesta, es un descuido.
+ */
+const countsOf = (found: ArticlePage): ArticleSearchCounts | null =>
+  found.total === undefined || found.catalogTotal === undefined
+    ? null
+    : { total: found.total, catalogTotal: found.catalogTotal };
 
 /**
  * Consultas de artículo: solo lectura, sin mutar nada.
@@ -66,17 +110,23 @@ export interface ArticleSearchResult {
  * respuesta con el artículo y lo que sirve (S24): la alternativa sería una
  * lectura por artículo, que es justo el costo que la spec evita. El puerto se
  * lee una sola vez por página, y sólo si el pedido trae el equipo.
+ *
+ * La caché de conteos es un tercer puerto opcional (S8). Sin él no hay caché: el
+ * motor no elige por su cuenta una coherencia que el llamador no pidió.
  */
 export default class ArticleQueries {
   private readonly _articleRepository: ArticleRepository;
   private readonly _compatibilityRepository: CompatibilityRepository;
+  private readonly _countCache: ArticleSearchCountCacheOptions | undefined;
 
   constructor(
     articleRepository: ArticleRepository,
     compatibilityRepository: CompatibilityRepository,
+    countCache?: ArticleSearchCountCacheOptions,
   ) {
     this._articleRepository = articleRepository;
     this._compatibilityRepository = compatibilityRepository;
+    this._countCache = countCache;
   }
 
   async search(input: ArticleSearchInput): Promise<ArticleSearchResult> {
@@ -86,13 +136,29 @@ export default class ArticleQueries {
     const equipment =
       requested === undefined ? null : Equipment.from(requested.values);
     const page = resolvePage(input.page);
+    const tokens = searchTokens(input.text);
+    const cursor = this.cursorOf(input.page?.cursor, tokens);
+    const counts = input.counts ?? "exact";
+    const offset = this.offsetOf(page.offset, cursor);
+    const key = countCacheKeyOf(tokens);
+    // Sin conteos pedidos no hay nada que cachear; con ellos, la caché puede
+    // ahorrarse la pasada completa (S7, S8).
+    const cached = counts === "exact" ? await this.readCounts(key) : null;
 
     const found = await this._articleRepository.search({
       // `text` se omite cuando no vino: ausente es "todos", no vacío.
       ...(input.text === undefined ? {} : { text: input.text }),
-      offset: page.offset,
+      offset,
       limit: page.limit,
+      ...(cursor === null ? {} : { cursor }),
+      // Con los conteos en la mano, el adaptador no vuelve a contar (S7).
+      counts: cached === null ? counts : "none",
     });
+    const counted = cached ?? countsOf(found);
+
+    if (cached === null && counted !== null) {
+      await this.writeCounts(key, counted);
+    }
 
     return {
       items:
@@ -103,11 +169,92 @@ export default class ArticleQueries {
               equipment,
               requested.values,
             ),
-      total: found.total,
-      catalogTotal: found.catalogTotal,
-      offset: page.offset,
+      ...(counted === null
+        ? {}
+        : { total: counted.total, catalogTotal: counted.catalogTotal }),
+      offset,
       limit: page.limit,
+      nextCursor: found.nextCursor,
+      hasMore: found.nextCursor !== null,
     };
+  }
+
+  /**
+   * Los conteos guardados para esa clave, o `null` si no hay caché o no hay entrada.
+   *
+   * Sin puerto inyectado no hay caché (S8): el motor no arma una por su cuenta.
+   */
+  private async readCounts(key: string): Promise<ArticleSearchCounts | null> {
+    return this._countCache === undefined
+      ? null
+      : await this._countCache.cache.read(key);
+  }
+
+  /** Guarda los conteos con el TTL que eligió el llamador, si hay caché (S8). */
+  private async writeCounts(
+    key: string,
+    value: ArticleSearchCounts,
+  ): Promise<void> {
+    if (this._countCache === undefined) {
+      return;
+    }
+
+    await this._countCache.cache.write(key, value, this._countCache.ttlSeconds);
+  }
+
+  /**
+   * El desplazamiento que viaja al puerto: el pedido, o cero si hay cursor (S4).
+   *
+   * Un cursor y un desplazamiento juntos se contradicen —el cursor ya es la
+   * posición—, así que el motor lo rechaza en vez de ignorar uno de los dos: un
+   * recorte silencioso es justo lo que la página nunca hace.
+   */
+  private offsetOf(offset: number, cursor: ArticleCursor | null): number {
+    if (cursor === null) {
+      return offset;
+    }
+
+    if (offset !== 0) {
+      throw new InvalidPageError(
+        `el desplazamiento ${offset} no se combina con un cursor: el cursor ya es la posición`,
+      );
+    }
+
+    return 0;
+  }
+
+  /**
+   * El cursor pedido, ya decodificado y del tipo que corresponde a la búsqueda (S4).
+   *
+   * Un cursor de otra búsqueda es un error y no una página vacía: sin tokens el
+   * cursor lleva `(nombre, id)` y con tokens lleva `(coincidencias, nombre, id)`, así
+   * que devolverlo donde no va saltearía artículos en silencio (S11).
+   */
+  private cursorOf(
+    text: string | undefined,
+    tokens: readonly string[],
+  ): ArticleCursor | null {
+    if (text === undefined) {
+      return null;
+    }
+
+    const cursor = decodeArticleCursor(text);
+
+    if (cursor === null) {
+      throw new InvalidCursorError(`"${text}" no se puede decodificar`);
+    }
+
+    const scored = cursor.matchScore !== null;
+
+    if (scored === tokens.length > 0) {
+      return cursor;
+    }
+
+    throw new InvalidCursorError(
+      scored
+        ? `"${text}" lleva coincidencias y la búsqueda no tiene tokens`
+        : `"${text}" no lleva coincidencias y la búsqueda tiene tokens`,
+    );
   }
 
   /**
