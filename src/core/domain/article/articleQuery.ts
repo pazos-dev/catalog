@@ -1,6 +1,9 @@
 import type Article from "./article.js";
 import type { ArticleCursor } from "./articleCursor.js";
 
+/** Cuánto cuenta el adaptador: `"exact"` cuenta, `"none"` evita la pasada (S7). */
+export type ArticleCounts = "none" | "exact";
+
 /**
  * Filtro de lectura que el adaptador resuelve: qué buscar y qué ventana.
  *
@@ -20,15 +23,17 @@ export interface ArticleFilter {
   readonly limit: number;
   /** Posición desde donde seguir; con cursor, el desplazamiento no se aplica (S4). */
   readonly cursor?: ArticleCursor;
+  /** Por omisión `"none"`: el llamador pide los conteos cuando los va a mostrar (S7). */
+  readonly counts?: ArticleCounts;
 }
 
 /** Ventana de artículos con el total del filtro y el del catálogo completo. */
 export interface ArticlePage {
   readonly items: readonly Article[];
-  /** Coincidencias del filtro: el total que sirve para paginar. */
-  readonly total: number;
-  /** Artículos del catálogo, sin aplicar el filtro. */
-  readonly catalogTotal: number;
+  /** Coincidencias del filtro; ausente cuando se pidió no contar (S7). */
+  readonly total?: number;
+  /** Artículos del catálogo, sin aplicar el filtro; ausente sin conteos (S7). */
+  readonly catalogTotal?: number;
   /** Cursor opaco de la página siguiente, o `null` si no queda nada (S5). */
   readonly nextCursor: string | null;
 }

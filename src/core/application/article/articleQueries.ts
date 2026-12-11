@@ -3,6 +3,10 @@ import {
   decodeArticleCursor,
   type ArticleCursor,
 } from "../../domain/article/articleCursor.js";
+import type {
+  ArticleCounts,
+  ArticlePage,
+} from "../../domain/article/articleQuery.js";
 import type ArticleRepository from "../../domain/article/articleRepository.js";
 import type Compatibility from "../../domain/compatibility/compatibility.js";
 import type { CompatibilityValue } from "../../domain/compatibility/compatibility.js";
@@ -16,10 +20,15 @@ import {
   ordersByMatchScore,
   searchTokens,
 } from "../../domain/shared/searchTokens.js";
+import InMemoryArticleSearchCountCache from "./inMemoryArticleSearchCountCache.js";
 import { resolvePage } from "../shared/searchPage.js";
 import { InvalidCursorError } from "../shared/invalidCursorError.js";
 import { InvalidPageError } from "../shared/invalidPageError.js";
 import { groupStatementsByArticle } from "../shared/compatibilityGroups.js";
+import {
+  countCacheKeyOf,
+  type ArticleSearchCountCacheOptions,
+} from "./articleSearchCountCache.js";
 
 /** Página pedida por el llamador: las tres partes son opcionales. */
 export interface ArticleSearchPage {
@@ -56,19 +65,47 @@ export interface ArticleSearchInput {
   readonly text?: string;
   readonly page?: ArticleSearchPage;
   readonly compatibilities?: ArticleCompatibilityRequest;
+  /**
+   * Conteos pedidos: `"none"` (el default) no cuenta y `"exact"` cuenta y cachea (S7).
+   *
+   * El default es el que no le cobra la pasada completa a una página que no muestra los
+   * números: pedirlos es opt-in (L12).
+   */
+  readonly counts?: ArticleCounts;
 }
 
 /** Lectura resuelta: la ventana, el total del filtro y el del catálogo. */
 export interface ArticleSearchResult {
   readonly items: readonly ArticleSearchItem[];
-  readonly total: number;
-  readonly catalogTotal: number;
+  /** Ausente con `counts: "none"`: no viaja una cuenta que nadie pidió (S7). */
+  readonly total?: number;
+  readonly catalogTotal?: number;
   readonly offset: number;
   readonly limit: number;
   /** Cursor opaco de la página siguiente, o `null` en la última (S5). */
   readonly nextCursor: string | null;
   readonly hasMore: boolean;
 }
+
+/** Los dos conteos de una página, cuando se pidieron (S7). */
+export interface ArticleSearchCounts {
+  readonly total: number;
+  readonly catalogTotal: number;
+}
+
+/**
+ * Los conteos que el adaptador entregó, o `null` si no los contó (S7).
+ *
+ * Contar es opcional, así que las dos claves viajan juntas o no viajan: media cuenta
+ * no es una respuesta, es un descuido.
+ */
+const countsOf = (found: ArticlePage): ArticleSearchCounts | null =>
+  found.total === undefined || found.catalogTotal === undefined
+    ? null
+    : { total: found.total, catalogTotal: found.catalogTotal };
+
+/** Cuánto vale por defecto un conteo cacheado, en segundos (S8). */
+export const DEFAULT_COUNT_TTL_SECONDS = 30;
 
 /**
  * Consultas de artículo: solo lectura, sin mutar nada.
@@ -81,17 +118,31 @@ export interface ArticleSearchResult {
  * respuesta con el artículo y lo que sirve (S24): la alternativa sería una
  * lectura por artículo, que es justo el costo que la spec evita. El puerto se
  * lee una sola vez por página, y sólo si el pedido trae el equipo.
+ *
+ * La caché de conteos es un tercer puerto opcional (S8). Por omisión el motor arma una
+ * en el proceso: pedir conteos no puede pagar la pasada completa en cada página.
  */
 export default class ArticleQueries {
   private readonly _articleRepository: ArticleRepository;
   private readonly _compatibilityRepository: CompatibilityRepository;
+  private readonly _countCache: ArticleSearchCountCacheOptions | null;
 
   constructor(
     articleRepository: ArticleRepository,
     compatibilityRepository: CompatibilityRepository,
+    countCache?: ArticleSearchCountCacheOptions | null,
   ) {
     this._articleRepository = articleRepository;
     this._compatibilityRepository = compatibilityRepository;
+    // Sin caché explícita el motor cachea en el proceso: pedir conteos no puede costar
+    // la pasada completa en cada página (S8). `null` la apaga.
+    this._countCache =
+      countCache === undefined
+        ? {
+            cache: new InMemoryArticleSearchCountCache(),
+            ttlSeconds: DEFAULT_COUNT_TTL_SECONDS,
+          }
+        : countCache;
   }
 
   async search(input: ArticleSearchInput): Promise<ArticleSearchResult> {
@@ -104,7 +155,12 @@ export default class ArticleQueries {
     const tokens = searchTokens(input.text);
     // El cursor se juzga antes de leer: uno de otra búsqueda no llega al puerto (S11).
     const cursor = this.cursorOf(input.page?.cursor, tokens);
+    const counts = input.counts ?? "none";
     const offset = this.offsetOf(page.offset, cursor);
+    const key = countCacheKeyOf(tokens);
+    // Sin conteos pedidos no hay nada que cachear; con ellos, la caché puede
+    // ahorrarse la pasada completa (S7, S8).
+    const cached = counts === "exact" ? await this.readCounts(key) : null;
 
     const found = await this._articleRepository.search({
       // `text` se omite cuando no vino: ausente es "todos", no vacío.
@@ -112,7 +168,14 @@ export default class ArticleQueries {
       offset,
       limit: page.limit,
       ...(cursor === null ? {} : { cursor }),
+      // Con los conteos en la mano, el adaptador no vuelve a contar (S7).
+      counts: cached === null ? counts : "none",
     });
+    const counted = cached ?? countsOf(found);
+
+    if (cached === null && counted !== null) {
+      await this.writeCounts(key, counted);
+    }
 
     return {
       items:
@@ -123,13 +186,38 @@ export default class ArticleQueries {
               equipment,
               requested.values,
             ),
-      total: found.total,
-      catalogTotal: found.catalogTotal,
+      ...(counted === null
+        ? {}
+        : { total: counted.total, catalogTotal: counted.catalogTotal }),
       offset,
       limit: page.limit,
       nextCursor: found.nextCursor,
       hasMore: found.nextCursor !== null,
     };
+  }
+
+  /**
+   * Los conteos guardados para esa clave, o `null` si no hay entrada.
+   *
+   * Por defecto hay caché: pedir conteos no puede pagar la pasada completa cada vez.
+   * Un llamador que quiera el número siempre fresco pasa `null` al constructor (S8).
+   */
+  private async readCounts(key: string): Promise<ArticleSearchCounts | null> {
+    return this._countCache === null
+      ? null
+      : await this._countCache.cache.read(key);
+  }
+
+  /** Guarda los conteos con el TTL que eligió el llamador, si hay caché (S8). */
+  private async writeCounts(
+    key: string,
+    value: ArticleSearchCounts,
+  ): Promise<void> {
+    if (this._countCache === null) {
+      return;
+    }
+
+    await this._countCache.cache.write(key, value, this._countCache.ttlSeconds);
   }
 
   /**

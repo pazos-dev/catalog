@@ -7,8 +7,9 @@ export const MAX_SEARCH_TOKENS = 8;
  * Los tokens de una búsqueda: plegados, sin vacíos, sin repetir y en el orden del
  * texto (S1).
  *
- * Es la única regla de tokenización del motor: la comparten los dos adaptadores. Un
- * texto vacío o en blanco no es un token vacío: es una búsqueda sin texto.
+ * Es la única regla de tokenización del motor: la comparten los dos adaptadores y la
+ * aplicación, que necesita los mismos tokens para la clave de la caché de conteos
+ * (S8). Un texto vacío o en blanco no es un token vacío: es una búsqueda sin texto.
  */
 export const searchTokens = (text: string | undefined): readonly string[] => {
   if (text === undefined) {

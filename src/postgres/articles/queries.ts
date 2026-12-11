@@ -73,7 +73,7 @@ type WindowRow = {
   match_score: number;
 };
 
-/** Los dos conteos de una búsqueda, en una sola pasada. */
+/** Los dos conteos de una búsqueda, en una sola pasada (S7). */
 type CountRow = {
   total: number;
   catalog_total: number;
@@ -163,6 +163,7 @@ export default class PostgresArticleQueries {
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
     const tokens = searchTokens(filter.text);
+    const counts = filter.counts ?? "exact";
     // Con un solo token el score no discrimina: se ordena por nombre (S3, enmendada).
     const scoreOrder = ordersByMatchScore(tokens);
 
@@ -175,9 +176,9 @@ export default class PostgresArticleQueries {
       // Se pidió una fila de más: si vino, hay página siguiente (S5).
       const delivered = page.rows.slice(0, filter.limit);
       const last = delivered[delivered.length - 1];
-      const count = await this.countOf(tokens);
       // Los estados salen de la misma foto que la ventana.
       const states = await this.statesOf(delivered.map((row) => row.id));
+      const counted = counts === "exact" ? await this.countOf(tokens) : null;
 
       return {
         // La ventana conserva el orden de la consulta, no el del mapa.
@@ -187,9 +188,9 @@ export default class PostgresArticleQueries {
           return state === undefined ? [] : [state.article];
         }),
         // Total del filtro completo, no el de la ventana devuelta.
-        total: count.total,
-        // Sin filtro: cuántos artículos hay en el catálogo.
-        catalogTotal: count.catalog_total,
+        ...(counted === null
+          ? {}
+          : { total: counted.total, catalogTotal: counted.catalog_total }),
         // La última página no emite cursor: no hay nada después (S5).
         nextCursor:
           page.rows.length > filter.limit && last !== undefined
@@ -247,8 +248,8 @@ export default class PostgresArticleQueries {
    * La subconsulta que filtra por tokens y calcula `match_score` (S2, S3).
    *
    * Sin tokens no hay subconsulta que valga: el score es cero y entran todos. Con
-   * tokens, el `or` de los `LIKE` es la semántica de la búsqueda y el score cuenta
-   * cuántos de esos `or` coincidieron.
+   * tokens, el `or` de los `LIKE` es la semántica de la búsqueda y el índice trigram
+   * la acelera; el score cuenta cuántos de esos `or` coincidieron.
    */
   private matchedOf(patterns: readonly string[]): string {
     if (patterns.length === 0) {
@@ -300,10 +301,10 @@ export default class PostgresArticleQueries {
   }
 
   /**
-   * Los dos conteos en una sola pasada, sin la ventana.
+   * Los dos conteos en una sola pasada, sin la ventana (S7).
    *
    * Sin filtro los dos totales valen lo mismo; con filtro, el del catálogo es el total
-   * de la misma pasada y el del filtro cuenta a los que entran por algún token (S2).
+   * de la misma pasada. Esta consulta es justo la que `counts: "none"` evita.
    */
   private async countOf(tokens: readonly string[]): Promise<CountRow> {
     const patterns = tokens.map(likePatternOf);

@@ -180,6 +180,25 @@ describe("InMemoryArticleRepository", () => {
     expect(page.total).toBe(3);
   });
 
+  it("no devuelve las claves de conteo cuando el filtro pide counts none (S7)", async () => {
+    const repository = await repositoryWith([
+      articleOf("p-1", "Celulares"),
+      articleOf("p-2", "Carnes"),
+    ]);
+
+    const page = await repository.search({
+      text: "celu",
+      offset: 0,
+      limit: 1,
+      counts: "none",
+    });
+
+    expect(idsOf(page)).toEqual(["p-1"]);
+    // Sin conteos pedidos las dos claves no viajan: media cuenta no es respuesta.
+    expect(page).not.toHaveProperty("total");
+    expect(page).not.toHaveProperty("catalogTotal");
+  });
+
   it("cuenta el catálogo completo aparte del total del filtro", async () => {
     const repository = await repositoryWith([
       articleOf("p-1", "Celulares"),

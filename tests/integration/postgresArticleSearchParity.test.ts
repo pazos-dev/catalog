@@ -52,8 +52,11 @@ const idsOf = (result: ArticleSearchResult): readonly string[] =>
 /** Lo que las dos implementaciones tienen que contestar igual. */
 const snapshotOf = (result: ArticleSearchResult) => ({
   ids: idsOf(result),
-  total: result.total,
-  catalogTotal: result.catalogTotal,
+  // Ausentes cuando nadie los pidió: la ausencia también es parte del contrato (S7).
+  ...(result.total === undefined ? {} : { total: result.total }),
+  ...(result.catalogTotal === undefined
+    ? {}
+    : { catalogTotal: result.catalogTotal }),
   offset: result.offset,
   limit: result.limit,
   hasMore: result.hasMore,
@@ -123,7 +126,7 @@ const pagesOf = async (
   throw new Error("la paginación no terminó: el cursor no cierra");
 };
 
-/** Los pedidos que barren el contrato: tokens, comodines y ventana. */
+/** Los pedidos que barren el contrato: tokens, comodines, conteos y ventana. */
 const requests: readonly ArticleSearchInput[] = [
   {},
   { text: "dis" },
@@ -132,6 +135,7 @@ const requests: readonly ArticleSearchInput[] = [
   { text: "   " },
   { text: "100%" },
   { text: "zzz" },
+  { text: "dis", counts: "none" },
   { page: { limit: 3 } },
   { text: "a15", page: { limit: 2 } },
 ];
@@ -188,7 +192,7 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
   };
 
   it("entra el artículo si algún token aparece en el nombre (S2)", async () => {
-    const { fromPostgres } = await both({ text: "cable a15" });
+    const { fromPostgres } = await both({ text: "cable a15", counts: "exact" });
 
     // "cable hdmi" entra por el primer token y los A15 por el segundo: es un OR.
     expect(idsOf(fromPostgres)).toEqual(["p-4", "p-1", "p-5", "p-3", "p-8"]);
@@ -233,8 +237,8 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
   });
 
   it("un texto en blanco es una búsqueda sin texto, no un token vacío (S1)", async () => {
-    const blank = await both({ text: "   " });
-    const without = await both({});
+    const blank = await both({ text: "   ", counts: "exact" });
+    const without = await both({ counts: "exact" });
 
     expect(snapshotOf(blank.fromPostgres)).toEqual(
       snapshotOf(without.fromPostgres),
@@ -255,6 +259,7 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
     // "cable" es el noveno: si se mirara, "cable hdmi" entraría.
     const { fromPostgres } = await both({
       text: "t1 t2 t3 t4 t5 t6 t7 t8 cable",
+      counts: "exact",
     });
 
     expect(idsOf(fromPostgres)).toEqual([]);
@@ -262,8 +267,8 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
   });
 
   it("trata los comodines del LIKE como texto literal en los dos adaptadores (S2)", async () => {
-    const percent = await both({ text: "%" });
-    const underscore = await both({ text: "_" });
+    const percent = await both({ text: "%", counts: "exact" });
+    const underscore = await both({ text: "_", counts: "exact" });
 
     // Sin escapar, "%" sería "cualquier cosa" y traería el catálogo entero.
     expect(idsOf(percent.fromPostgres)).toEqual(["p-6"]);
@@ -424,5 +429,21 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
 
     // La posición no se busca en la tabla: la continuación sigue en el mismo lugar.
     expect(idsOf(next.fromPostgres)).toEqual(["p-2", "p-3"]);
+  });
+
+  it("por omisión no cuenta y con counts exact cuenta igual en los dos (S7)", async () => {
+    const defaulted = await both({ text: "dis a15" });
+
+    for (const result of [defaulted.fromMemory, defaulted.fromPostgres]) {
+      expect(result).not.toHaveProperty("total");
+      expect(result).not.toHaveProperty("catalogTotal");
+    }
+
+    const counted = await both({ text: "dis a15", counts: "exact" });
+
+    for (const result of [counted.fromMemory, counted.fromPostgres]) {
+      expect(result.total).toBe(5);
+      expect(result.catalogTotal).toBe(seeds.length);
+    }
   });
 });

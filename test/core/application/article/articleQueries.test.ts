@@ -242,7 +242,7 @@ describe("ArticleQueries", () => {
   it("devuelve la primera página por defecto: offset 0 y límite 20", async () => {
     const { queries } = await scenario(manySeeds(25));
 
-    const result = await queries.search({});
+    const result = await queries.search({ counts: "exact" });
 
     expect(result.offset).toBe(0);
     expect(result.limit).toBe(20);
@@ -261,7 +261,7 @@ describe("ArticleQueries", () => {
       { id: "p-3", name: "CELULARES baratos" },
     ]);
 
-    const result = await queries.search({ text: "celu" });
+    const result = await queries.search({ text: "celu", counts: "exact" });
 
     expect(result.total).toBe(2);
     expect(idsOf(result)).toEqual(["p-1", "p-3"]);
@@ -274,7 +274,7 @@ describe("ArticleQueries", () => {
       { id: "p-3", name: "CELULARES baratos" },
     ]);
 
-    const result = await queries.search({ text: "celu" });
+    const result = await queries.search({ text: "celu", counts: "exact" });
 
     expect(result.total).toBe(2);
     expect(result.catalogTotal).toBe(3);
@@ -286,8 +286,11 @@ describe("ArticleQueries", () => {
       { id: "p-2", name: "Carnes" },
     ]);
 
-    const all = await queries.search({});
-    const windowed = await queries.search({ page: { offset: 1, limit: 1 } });
+    const all = await queries.search({ counts: "exact" });
+    const windowed = await queries.search({
+      page: { offset: 1, limit: 1 },
+      counts: "exact",
+    });
 
     expect(all.catalogTotal).toBe(all.total);
     expect(windowed.catalogTotal).toBe(2);
@@ -302,7 +305,11 @@ describe("ArticleQueries", () => {
       { id: "p-3", name: "Zapatos" },
     ]);
 
-    const result = await queries.search({ text: "celu", page: { offset: 10 } });
+    const result = await queries.search({
+      text: "celu",
+      page: { offset: 10 },
+      counts: "exact",
+    });
 
     expect(result.items).toEqual([]);
     expect(result.total).toBe(1);
@@ -312,7 +319,10 @@ describe("ArticleQueries", () => {
   it("devuelve la página siguiente con el offset pedido", async () => {
     const { queries } = await scenario(manySeeds(25));
 
-    const result = await queries.search({ page: { offset: 20 } });
+    const result = await queries.search({
+      page: { offset: 20 },
+      counts: "exact",
+    });
 
     expect(result.offset).toBe(20);
     expect(result.limit).toBe(20);
@@ -323,7 +333,10 @@ describe("ArticleQueries", () => {
   it("devuelve una página vacía cuando se pasa del total, sin tocar el total", async () => {
     const { queries } = await scenario(manySeeds(25));
 
-    const result = await queries.search({ page: { offset: 100 } });
+    const result = await queries.search({
+      page: { offset: 100 },
+      counts: "exact",
+    });
 
     expect(result.items).toEqual([]);
     expect(result.total).toBe(25);
@@ -336,7 +349,7 @@ describe("ArticleQueries", () => {
       { id: "p-2", name: "Carnes" },
     ]);
 
-    const result = await queries.search({ text: "celu" });
+    const result = await queries.search({ text: "celu", counts: "exact" });
 
     expect(idsOf(result)).toEqual(["p-1"]);
     expect(result.total).toBe(1);
@@ -562,6 +575,7 @@ describe("ArticleQueries", () => {
     const result = await queries.search({
       page: { offset: 20 },
       compatibilities: { values: [pair("at-marca", "Samsung")] },
+      counts: "exact",
     });
 
     expect(idsOf(result)).toEqual(["p-21", "p-22", "p-23", "p-24", "p-25"]);

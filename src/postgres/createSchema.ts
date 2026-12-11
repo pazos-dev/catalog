@@ -21,6 +21,12 @@ const TEST_PREFIX = "catalog_test_";
 /** El prefijo de los esquemas internos de PostgreSQL (`pg_temp`, `pg_toast`, …). */
 const SYSTEM_PREFIX = "pg_";
 
+/** La extensión que necesita el índice de búsqueda por trigramas (S9). */
+const TRIGRAM_EXTENSION = "pg_trgm";
+
+/** El esquema donde se instala si no está: `public` es el que nadie borra. */
+const EXTENSION_SCHEMA = "public";
+
 export interface CreateSchemaOptions {
   /**
    * Permite borrar un catálogo que no lleva el prefijo de prueba. Es la válvula de
@@ -131,6 +137,10 @@ const createSchema = async (
   let clean = false;
 
   try {
+    // Antes de la transacción: si otra conexión la está instalando en este momento,
+    // el `create` de acá rechaza y la comprobación de después lee el resultado en vez
+    // de caer en una transacción abortada (S9).
+    await ensureTrigramExtension(client);
     await client.query("begin");
     opened = true;
 
@@ -181,6 +191,50 @@ const createSchema = async (
 /** El `search_path` de un dominio: su esquema primero y después los demás. */
 const searchPathFor = (schemas: readonly string[], current: string): string =>
   [current, ...schemas.filter((name) => name !== current)].join(", ");
+
+/** Indica si la extensión ya está instalada, en el esquema que sea. */
+const extensionInstalled = async (client: PoolClient): Promise<boolean> => {
+  const { rows } = await client.query(
+    "select 1 from pg_extension where extname = $1",
+    [TRIGRAM_EXTENSION],
+  );
+
+  return rows.length > 0;
+};
+
+/**
+ * Instala `pg_trgm` si falta: es la única dependencia de PostgreSQL del catálogo (S9).
+ *
+ * El índice de búsqueda por trigramas es la razón, y no hace falta nada más de la
+ * extensión. Se instala en `public` y no en un esquema del catálogo: el reinicio borra
+ * los esquemas del catálogo con cascada y se llevaría la extensión, que comparten
+ * otros catálogos y otras suites que corren en paralelo. Si ya está instalada —en
+ * `public` o en cualquier otro esquema— `if not exists` la deja donde está: el índice
+ * resuelve su opclass desde `pg_extension.extnamespace`, así que no depende del
+ * `search_path` de la conexión.
+ *
+ * Corre fuera de la transacción del reinicio a propósito. Dos reinicios simultáneos
+ * pueden instalar la extensión a la vez y el que pierde recibe el rechazo del catálogo
+ * (`duplicate_object` o una clave única de `pg_extension`); ahí se vuelve a comprobar
+ * y, si el otro ya la dejó, sigue. Adentro de la transacción esa comprobación sería
+ * imposible: la transacción quedaría abortada.
+ */
+const ensureTrigramExtension = async (client: PoolClient): Promise<void> => {
+  if (await extensionInstalled(client)) {
+    return;
+  }
+
+  try {
+    await client.query(
+      `create extension if not exists ${TRIGRAM_EXTENSION} schema ${EXTENSION_SCHEMA}`,
+    );
+  } catch (error) {
+    // Otro reinicio ganó la carrera: si la extensión ya está, sirve igual.
+    if (!(await extensionInstalled(client))) {
+      throw error;
+    }
+  }
+};
 
 /**
  * Comprueba, antes del borrado, que las conexiones del pool resuelven este catálogo.

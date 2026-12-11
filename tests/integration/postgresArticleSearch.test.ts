@@ -7,6 +7,7 @@ import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
 import {
   Catalog,
+  schemaNameOf,
   type SqlSession,
   type TransactionOptions,
 } from "../../src/postgres/index.js";
@@ -61,7 +62,7 @@ class RecordingSession implements SqlSession {
   }
 }
 
-describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5)", () => {
+describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S9)", () => {
   let harness: PostgresHarness;
 
   beforeAll(async () => {
@@ -139,6 +140,45 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5)", () 
 
     // Orden plegado: "cable", "disco a02", "disco a15", "funda a15".
     expect(idsOf(page)).toEqual(["p-2", "p-1"]);
+  });
+
+  it("sin counts pedidos no corre la pasada de conteo y no devuelve las claves (S7)", async () => {
+    await seed(catalog);
+    const { articles, statements } = recordingArticles();
+
+    const page = await articles.search({
+      text: "dis a15",
+      offset: 0,
+      limit: 1,
+      counts: "none",
+    });
+
+    expect(idsOf(page)).toEqual(["p-1"]);
+    expect(page).not.toHaveProperty("total");
+    expect(page).not.toHaveProperty("catalogTotal");
+    // La consulta de conteo es la pasada completa que `counts: "none"` evita (S7).
+    expect(
+      statements.filter((text) => text.includes("as catalog_total")),
+    ).toEqual([]);
+  });
+
+  it("con counts exact corre la pasada de conteo y devuelve los dos números (S7)", async () => {
+    await seed(catalog);
+    const { articles, statements } = recordingArticles();
+
+    const page = await articles.search({
+      text: "dis a15",
+      offset: 0,
+      limit: 1,
+      counts: "exact",
+    });
+
+    expect(idsOf(page)).toEqual(["p-1"]);
+    expect(page.total).toBe(3);
+    expect(page.catalogTotal).toBe(4);
+    expect(
+      statements.filter((text) => text.includes("as catalog_total")),
+    ).toHaveLength(1);
   });
 
   it("el total cuenta a los que entran por algún token, no la ventana (S2)", async () => {
@@ -246,5 +286,61 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5)", () 
     // El límite que viaja es el pedido más la fila que revela si hay página (S5).
     expect(windowed?.values).toEqual([6, 0]);
     expect(keyset?.values).toEqual(["disco a02", "p-2", 6]);
+  });
+
+  it("instala pg_trgm y crea el índice trigram con el opclass cualificado (S9)", async () => {
+    const extension = await harness.pool.query<{ schema: string }>(
+      `select n.nspname as schema
+         from pg_extension e
+         join pg_namespace n on n.oid = e.extnamespace
+        where e.extname = 'pg_trgm'`,
+    );
+    const extensionSchema = extension.rows[0]?.schema;
+
+    expect(extensionSchema).toBeDefined();
+
+    const articles = schemaNameOf(harness.catalogName, "articles");
+    const { rows } = await harness.pool.query<{ indexdef: string }>(
+      `select indexdef from pg_indexes
+        where schemaname = $1 and indexname = 'articles_name_folded_trgm'`,
+      [articles],
+    );
+
+    expect(rows).toHaveLength(1);
+    // El opclass se resuelve desde el esquema real de la extensión y no desde el
+    // `search_path` de la conexión: sin cualificarlo, esta máquina falla con 42704 (S9).
+    expect(rows[0]?.indexdef).toContain(`${extensionSchema}.gin_trgm_ops`);
+    expect(rows[0]?.indexdef).toMatch(/USING gin \(name_folded /);
+  });
+
+  it("el índice trigram es sólo velocidad: sin él la búsqueda devuelve lo mismo (S9)", async () => {
+    await seed([
+      ["p-1", "Disco A15"],
+      ["p-2", "Funda A15"],
+    ]);
+    const articles = schemaNameOf(harness.catalogName, "articles");
+    const text = "dis a15";
+
+    const withIndex = await harness.articles.search({
+      text,
+      offset: 0,
+      limit: 10,
+      counts: "exact",
+    });
+
+    await harness.pool.query(
+      `drop index ${articles}.articles_name_folded_trgm`,
+    );
+
+    const withoutIndex = await harness.articles.search({
+      text,
+      offset: 0,
+      limit: 10,
+      counts: "exact",
+    });
+
+    // El índice no cambia el resultado: sólo el plan.
+    expect(idsOf(withoutIndex)).toEqual(idsOf(withIndex));
+    expect(withoutIndex.total).toBe(withIndex.total);
   });
 });

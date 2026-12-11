@@ -211,6 +211,7 @@ export default class InMemoryArticleRepository implements ArticleRepository {
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
     const tokens = searchTokens(filter.text);
+    const counts = filter.counts ?? "exact";
     const cursor = filter.cursor ?? null;
 
     // Con un solo token el score no discrimina: se ordena por nombre (S3, enmendada).
@@ -236,9 +237,9 @@ export default class InMemoryArticleRepository implements ArticleRepository {
     return {
       items: delivered.map((entry) => entry.article),
       // Total del filtro completo, no el de la ventana devuelta.
-      total: matched.length,
-      // Sin filtro: cuántos artículos hay en el catálogo.
-      catalogTotal: this.stored.size,
+      ...(counts === "exact"
+        ? { total: matched.length, catalogTotal: this.stored.size }
+        : {}),
       // La última página no emite cursor: no hay nada después (S5).
       nextCursor:
         window.length > filter.limit && last !== undefined
