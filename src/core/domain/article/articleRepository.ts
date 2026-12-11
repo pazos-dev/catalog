@@ -80,11 +80,13 @@ export default interface ArticleRepository {
   /**
    * Devuelve la ventana pedida más el total del mismo filtro.
    *
-   * El adaptador filtra por `text` sobre el nombre sin distinguir mayúsculas ni
-   * acentos, ordena por nombre plegado y desempata por `id` para que las páginas
-   * sean estables. `total` cuenta el filtro completo, no la ventana, y
-   * `catalogTotal` cuenta el catálogo entero sin filtro. Una ventana más allá
-   * del total devuelve `items` vacío: no es un error.
+   * El adaptador saca los tokens de `text` con `searchTokens` y entra el artículo que
+   * coincide con **alguno** como substring del nombre plegado (S1, S2). El orden es
+   * `match_score DESC, name_folded COLLATE "C", id COLLATE "C"` y, sin tokens —o con
+   * uno solo, en el que el score no discrimina—, el de siempre: `name_folded COLLATE
+   * "C", id COLLATE "C"`, para que las páginas sean estables (S3). `total` cuenta el
+   * filtro completo, no la ventana, y `catalogTotal` cuenta el catálogo entero sin
+   * filtro. Una ventana más allá del total devuelve `items` vacío: no es un error.
    */
   search(filter: ArticleFilter): Promise<ArticlePage>;
 }

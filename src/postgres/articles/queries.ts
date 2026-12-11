@@ -9,7 +9,10 @@ import type { ArticleState } from "../../core/domain/article/articleRepository.j
 import type { ArticleVariantData } from "../../core/domain/article/articleVariant.js";
 import Attribute from "../../core/domain/attribute/attribute.js";
 import Category from "../../core/domain/category/category.js";
-import { foldText } from "../../core/domain/shared/foldText.js";
+import {
+  ordersByMatchScore,
+  searchTokens,
+} from "../../core/domain/shared/searchTokens.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
 import { inSnapshot, type SqlSession } from "../session.js";
@@ -58,6 +61,28 @@ type DeclaredRow = {
   category_id: string;
   attribute_id: string;
 };
+
+/** Los dos conteos de una búsqueda, en una sola pasada. */
+type CountRow = {
+  total: number;
+  catalog_total: number;
+};
+
+/** La ventana a ejecutar y los parámetros que numera, en orden. */
+interface WindowQuery {
+  readonly text: string;
+  readonly params: readonly unknown[];
+}
+
+/**
+ * El patrón de `LIKE` de un token: el token como substring literal (S2).
+ *
+ * Los comodines de `LIKE` se escapan: un texto "100%" busca el porcentaje, no
+ * cualquier cosa, y así el adaptador coincide con el que busca en memoria, que usa
+ * `includes`. La barra invertida se escapa primero porque es el carácter de escape.
+ */
+const likePatternOf = (token: string): string =>
+  `%${token.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
 
 /**
  * Lee los artículos guardados en PostgreSQL y los reconstruye enteros.
@@ -126,31 +151,15 @@ export default class PostgresArticleQueries {
   }
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
-    // `null` desactiva el filtro: una sola consulta sirve para los dos casos.
-    const folded = filter.text === undefined ? null : foldText(filter.text);
-    const where = "($1::text is null or strpos(name_folded, $1) > 0)";
+    const tokens = searchTokens(filter.text);
 
     return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
-      const page = await this.session.query<{ id: string }>(
-        `select id from ${this.own}.articles
-          where ${where}
-          order by name_folded collate "C", id collate "C"
-          limit $2 offset $3`,
-        [folded, filter.limit, filter.offset],
-      );
-      // Un solo recorrido da los dos conteos: sin filtro valen lo mismo, y con
-      // filtro el del catálogo es el total de la misma pasada.
-      const count = await this.session.query<{
-        total: number;
-        catalog_total: number;
-      }>(
-        `select count(*)::int as catalog_total,
-                count(*) filter (where ${where})::int as total
-           from ${this.own}.articles`,
-        [folded],
-      );
-
+      const window = this.windowOf(tokens, filter);
+      const page = await this.session.query<{ id: string }>(window.text, [
+        ...window.params,
+      ]);
+      const count = await this.countOf(tokens);
       // Los estados salen de la misma foto que la ventana.
       const states = await this.statesOf(page.rows.map((row) => row.id));
 
@@ -162,11 +171,88 @@ export default class PostgresArticleQueries {
           return state === undefined ? [] : [state.article];
         }),
         // Total del filtro completo, no el de la ventana devuelta.
-        total: count.rows[0]?.total ?? 0,
+        total: count.total,
         // Sin filtro: cuántos artículos hay en el catálogo.
-        catalogTotal: count.rows[0]?.catalog_total ?? 0,
+        catalogTotal: count.catalog_total,
       };
     });
+  }
+
+  /**
+   * El SQL de la ventana: tokens, orden por coincidencias y ventana (S2, S3).
+   *
+   * Los patrones de `LIKE` ocupan los primeros parámetros; después van el límite y el
+   * desplazamiento. El orden por `match_score` sólo aparece con dos o más tokens: con
+   * uno el score es constante y ordenar por él sólo cambia el plan (S3, L11).
+   */
+  private windowOf(
+    tokens: readonly string[],
+    filter: ArticleFilter,
+  ): WindowQuery {
+    const patterns = tokens.map(likePatternOf);
+    const scored = ordersByMatchScore(tokens);
+    const limitAt = patterns.length + 1;
+    const offsetAt = limitAt + 1;
+    const params: unknown[] = [...patterns, filter.limit, filter.offset];
+
+    const text = [
+      `select id`,
+      `  from (${this.matchedOf(patterns)}) matched`,
+      ` order by ${scored ? "match_score desc, " : ""}name_folded collate "C", id collate "C"`,
+      ` limit $${limitAt} offset $${offsetAt}`,
+    ].join("\n");
+
+    return { text, params };
+  }
+
+  /**
+   * La subconsulta que filtra por tokens y calcula `match_score` (S2, S3).
+   *
+   * Sin tokens no hay subconsulta que valga: el score es cero y entran todos. Con
+   * tokens, el `or` de los `LIKE` es la semántica de la búsqueda y el score cuenta
+   * cuántos de esos `or` coincidieron.
+   */
+  private matchedOf(patterns: readonly string[]): string {
+    if (patterns.length === 0) {
+      return `select id, name_folded, 0::int as match_score from ${this.own}.articles`;
+    }
+
+    const score = patterns
+      .map((_, index) => `(name_folded like $${index + 1})::int`)
+      .join(" + ");
+    const any = patterns
+      .map((_, index) => `name_folded like $${index + 1}`)
+      .join(" or ");
+
+    return [
+      `select id, name_folded, (${score})::int as match_score from ${this.own}.articles`,
+      `       where ${any}`,
+    ].join("\n");
+  }
+
+  /**
+   * Los dos conteos en una sola pasada, sin la ventana.
+   *
+   * Sin filtro los dos totales valen lo mismo; con filtro, el del catálogo es el total
+   * de la misma pasada y el del filtro cuenta a los que entran por algún token (S2).
+   */
+  private async countOf(tokens: readonly string[]): Promise<CountRow> {
+    const patterns = tokens.map(likePatternOf);
+    const any = patterns
+      .map((_, index) => `name_folded like $${index + 1}`)
+      .join(" or ");
+
+    const { rows } = await this.session.query<CountRow>(
+      `select count(*)::int as catalog_total,${
+        patterns.length === 0
+          ? " count(*)::int as total"
+          : ` count(*) filter (where ${any})::int as total`
+      }
+         from ${this.own}.articles`,
+      patterns,
+    );
+
+    return rows[0] ?? { total: 0, catalog_total: 0 };
   }
 
   /**
