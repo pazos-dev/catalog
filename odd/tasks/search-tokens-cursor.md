@@ -33,16 +33,19 @@ Todo medido antes de escribir código: los números de referencia están en `## 
 - S6. **`offset` sigue existiendo.** Se conserva `page.offset` para los llamadores
   actuales y se documenta su costo (O(offset) sobre el índice). El cursor es el
   camino para profundizar; ninguno de los dos rompe el contrato vigente.
-- S7. **Conteos optativos.** `counts: "none" | "exact"`, **default `"exact"`** para
-  no romper consumidores. Con `"none"` las claves `total` y `catalogTotal` no
-  viajan (el tipo las declara opcionales) y se evita la pasada completa sobre la
-  relación. Con `"exact"` se comporta como hoy.
-- S8. **Caché de conteos con TTL.** Puerto `ArticleSearchCountCache`
-  (`read(key)`, `write(key, value, ttlSeconds)`) que recibe `ArticleQueries`. Se
-  entrega una implementación in-memory con TTL. La clave es la lista de tokens
+- S7. **Conteos optativos, por omisión ausentes.** `counts: "none" | "exact"`,
+  **default `"none"` (L12)**: las claves `total` y `catalogTotal` sólo viajan cuando
+  el llamador las pide, y así la página no paga la pasada completa sobre la
+  relación (66–180 ms medidos). Con `"exact"` se cuenta y se cachea.
+- S8. **Caché de conteos con TTL, por defecto encendida (L12).** Puerto
+  `ArticleSearchCountCache` (`read(key)`, `write(key, value, ttlSeconds)`) que
+  recibe `ArticleQueries`. Cuando el llamador no inyecta nada, el motor arma una
+  implementación in-memory con `DEFAULT_COUNT_TTL_SECONDS = 30`; pasar `null` la
+  apaga y pasar `{ cache, ttlSeconds }` manda. La clave es la lista de tokens
   ordenada alfabéticamente (el score no depende del orden). **No hay invalidación
-  por escritura**: la spec lo dice y el README lo repite; el llamador elige el TTL
-  sabiendo que un alta no refresca el número. Sin puerto inyectado no hay caché.
+  por escritura**: el TTL es la única cota de frescura, así que un alta no refresca
+  el número hasta que vence. La implementación vive en la capa de aplicación porque
+  es el default del motor: la aplicación no puede depender de un adaptador.
 - S9. **Índice trigram.** `create extension if not exists pg_trgm` al crear el
   esquema, más un índice GIN `articles_name_folded_trgm` sobre
   `(name_folded gin_trgm_ops)`. El opclass se resuelve desde el esquema real de la
@@ -95,6 +98,7 @@ defecto a corregir en silencio.
 - L5 (decisión del usuario): las tres cosas ahora, en unidades separadas.
 - L6 (decisión del padre): default `counts: "exact"` y `offset` conservado, para no romper a los consumidores actuales (el paquete lo consume la app de inventario). El camino rápido es opt-in y queda documentado.
 - L7 (evidencia): el keyset sin `collate "C"` en la comparación cae a 93–100 ms porque el planner no lo usa como rango; el índice es `(name_folded COLLATE "C", id COLLATE "C")`.
+- L12 (decisión del usuario, reemplaza L6): "deja el conteonpara elnwue lo pida y cachealo". El default de `counts` pasa a `"none"` y la caché de conteos pasa a estar encendida por defecto con TTL de 30 s (`null` la apaga). Consecuencia aceptada: un llamador que hoy lee `result.total` sin pedirlo deja de recibirlo y tiene que pasar `counts: "exact"`; es un cambio de comportamiento del contrato, no de tipos.
 - L11 (evidencia, enmienda de S3): la primera corrida con el motor nuevo midió peor que el viejo en dos caminos. Uno era ruido —la máquina pasó de loadavg 4,8 a 33,5 durante la corrida— y el otro era real: con **un solo token** el `order by match_score desc` es constante y el planificador abandona el recorrido ordenado del índice por un `Gather Merge` + sort de 91k filas (489 ms contra 302 ms). La regla del score pasó a `ordersByMatchScore(tokens) = tokens.length > 1`, compartida por aplicación y adaptadores, y el cursor de un token dejó de llevar score.
 - L8 (evidencia): el ranking por coincidencias es el costo real (326 ms con GIN, 1.036 ms con full-text) y no hay índice que lo evite; se acepta por decisión del llamador.
 - L9 (verificación del padre): suite completa 551/551 en 42 archivos, `pnpm typecheck` y `pnpm build` en 0. Revisado a mano: `likePatternOf` escapa `\`, `%` y `_`; la numeración de parámetros del keyset (`scoreAt/nameAt/idAt/limitAt/offsetAt`) es correcta con y sin tokens; el `collate "C"` viaja en los dos parámetros de la comparación; el opclass del GIN se resuelve desde `pg_extension.extnamespace` y el bloque falla ruidoso si falta la extensión; el cursor se rechaza en la aplicación antes de tocar el puerto.

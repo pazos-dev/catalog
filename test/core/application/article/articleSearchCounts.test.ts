@@ -106,7 +106,7 @@ const catalog = (): readonly Article[] => [
 
 /** El motor y el adaptador real, con la caché que se le pida. */
 const scenarioWith = async (
-  cache?: ArticleSearchCountCache,
+  cache?: ArticleSearchCountCache | null,
   ttlSeconds = 60,
 ) => {
   const inner = new InMemoryArticleRepository();
@@ -119,7 +119,12 @@ const scenarioWith = async (
   const queries = new ArticleQueries(
     repository,
     new InMemoryCompatibilityRepository(),
-    cache === undefined ? undefined : { cache, ttlSeconds },
+    // `undefined` deja la caché por omisión del motor; `null` la apaga (S8).
+    cache === undefined
+      ? undefined
+      : cache === null
+        ? null
+        : { cache, ttlSeconds },
   );
 
   return {
@@ -136,7 +141,7 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
     const cache = new RecordingCountCache();
     const { queries } = await scenarioWith(cache, 30);
 
-    await queries.search({ text: "dis a15" });
+    await queries.search({ text: "dis a15", counts: "exact" });
 
     expect(cache.writes).toEqual([
       { key: "a15 dis", value: { total: 3, catalogTotal: 4 }, ttl: 30 },
@@ -147,8 +152,12 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
     const cache = new RecordingCountCache();
     const { queries, repository } = await scenarioWith(cache);
 
-    const first = await queries.search({ text: "dis" });
-    const second = await queries.search({ text: "dis", page: { limit: 1 } });
+    const first = await queries.search({ text: "dis", counts: "exact" });
+    const second = await queries.search({
+      text: "dis",
+      page: { limit: 1 },
+      counts: "exact",
+    });
 
     expect(second.total).toBe(first.total);
     expect(second.catalogTotal).toBe(first.catalogTotal);
@@ -161,8 +170,8 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
     const cache = new RecordingCountCache();
     const { queries } = await scenarioWith(cache);
 
-    await queries.search({ text: "dis a15" });
-    await queries.search({ text: "a15 dis" });
+    await queries.search({ text: "dis a15", counts: "exact" });
+    await queries.search({ text: "a15 dis", counts: "exact" });
 
     expect(cache.reads).toEqual(["a15 dis", "a15 dis"]);
     expect(cache.writes).toHaveLength(1);
@@ -182,9 +191,9 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
     const cache = new RecordingCountCache();
     const { queries, insert } = await scenarioWith(cache);
 
-    const before = await queries.search({ text: "cable" });
+    const before = await queries.search({ text: "cable", counts: "exact" });
     await insert(articleOf("p-5", "Cable HDMI"));
-    const after = await queries.search({ text: "cable" });
+    const after = await queries.search({ text: "cable", counts: "exact" });
 
     expect(before.total).toBe(1);
     // El alta no invalida: el número sigue siendo el cacheado hasta que expire (S8).
@@ -192,12 +201,27 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
     expect(cache.writes).toHaveLength(1);
   });
 
-  it("sin puerto inyectado cuenta siempre", async () => {
+  it("sin caché inyectada el motor cachea igual", async () => {
     const { queries, repository } = await scenarioWith();
 
-    await queries.search({ text: "dis" });
-    await queries.search({ text: "dis" });
+    await queries.search({ text: "dis", counts: "exact" });
+    await queries.search({ text: "dis", counts: "exact" });
 
+    // La caché por omisión evita la segunda pasada completa: el puerto cuenta una
+    // sola vez y la segunda lectura llega sin pedir conteos (S7, S8).
+    expect(repository.filters.map((filter) => filter.counts)).toEqual([
+      "exact",
+      "none",
+    ]);
+  });
+
+  it("con null en el constructor no hay caché", async () => {
+    const { queries, repository } = await scenarioWith(null);
+
+    await queries.search({ text: "dis", counts: "exact" });
+    await queries.search({ text: "dis", counts: "exact" });
+
+    // Sin caché cada búsqueda cuenta: el motor no elige por su cuenta (S8).
     expect(repository.filters.map((filter) => filter.counts)).toEqual([
       "exact",
       "exact",
@@ -208,9 +232,10 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
     const cache = new RecordingCountCache();
     const { queries } = await scenarioWith(cache);
 
-    const first = await queries.search({ page: { limit: 1 } });
+    const first = await queries.search({ page: { limit: 1 }, counts: "exact" });
     const second = await queries.search({
       page: { limit: 1, cursor: first.nextCursor ?? "" },
+      counts: "exact",
     });
 
     expect(idsOf(first)).toEqual(["p-4"]);

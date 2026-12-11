@@ -23,7 +23,7 @@ export interface ArticleFilter {
   readonly limit: number;
   /** Posición desde donde seguir; con cursor, el desplazamiento no se aplica (S4). */
   readonly cursor?: ArticleCursor;
-  /** Por omisión `"exact"`, para no romper a los llamadores de hoy (S7, L6). */
+  /** Por omisión `"none"`: el llamador pide los conteos cuando los va a mostrar (S7). */
   readonly counts?: ArticleCounts;
 }
 

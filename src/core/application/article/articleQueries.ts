@@ -20,6 +20,7 @@ import {
   ordersByMatchScore,
   searchTokens,
 } from "../../domain/shared/searchTokens.js";
+import InMemoryArticleSearchCountCache from "./inMemoryArticleSearchCountCache.js";
 import { resolvePage } from "../shared/searchPage.js";
 import { InvalidCursorError } from "../shared/invalidCursorError.js";
 import { InvalidPageError } from "../shared/invalidPageError.js";
@@ -65,7 +66,7 @@ export interface ArticleSearchInput {
   readonly page?: ArticleSearchPage;
   readonly compatibilities?: ArticleCompatibilityRequest;
   /**
-   * Conteos pedidos: `"exact"` (el default) cuenta como hoy y `"none"` no cuenta (S7).
+   * Conteos pedidos: `"none"` (el default) no cuenta y `"exact"` cuenta y cachea (S7).
    *
    * El default es el que no rompe al consumidor: el camino rápido es opt-in (L6).
    */
@@ -117,19 +118,30 @@ const countsOf = (found: ArticlePage): ArticleSearchCounts | null =>
  * La caché de conteos es un tercer puerto opcional (S8). Sin él no hay caché: el
  * motor no elige por su cuenta una coherencia que el llamador no pidió.
  */
+/** Cuánto vale por defecto un conteo cacheado, en segundos (S8). */
+export const DEFAULT_COUNT_TTL_SECONDS = 30;
+
 export default class ArticleQueries {
   private readonly _articleRepository: ArticleRepository;
   private readonly _compatibilityRepository: CompatibilityRepository;
-  private readonly _countCache: ArticleSearchCountCacheOptions | undefined;
+  private readonly _countCache: ArticleSearchCountCacheOptions | null;
 
   constructor(
     articleRepository: ArticleRepository,
     compatibilityRepository: CompatibilityRepository,
-    countCache?: ArticleSearchCountCacheOptions,
+    countCache?: ArticleSearchCountCacheOptions | null,
   ) {
     this._articleRepository = articleRepository;
     this._compatibilityRepository = compatibilityRepository;
-    this._countCache = countCache;
+    // Sin caché explícita el motor cachea en el proceso: pedir conteos no puede costar
+    // la pasada completa en cada página (S8). `null` la apaga.
+    this._countCache =
+      countCache === undefined
+        ? {
+            cache: new InMemoryArticleSearchCountCache(),
+            ttlSeconds: DEFAULT_COUNT_TTL_SECONDS,
+          }
+        : countCache;
   }
 
   async search(input: ArticleSearchInput): Promise<ArticleSearchResult> {
@@ -141,7 +153,7 @@ export default class ArticleQueries {
     const page = resolvePage(input.page);
     const tokens = searchTokens(input.text);
     const cursor = this.cursorOf(input.page?.cursor, tokens);
-    const counts = input.counts ?? "exact";
+    const counts = input.counts ?? "none";
     const offset = this.offsetOf(page.offset, cursor);
     const key = countCacheKeyOf(tokens);
     // Sin conteos pedidos no hay nada que cachear; con ellos, la caché puede
@@ -183,12 +195,13 @@ export default class ArticleQueries {
   }
 
   /**
-   * Los conteos guardados para esa clave, o `null` si no hay caché o no hay entrada.
+   * Los conteos guardados para esa clave, o `null` si no hay entrada.
    *
-   * Sin puerto inyectado no hay caché (S8): el motor no arma una por su cuenta.
+   * Por defecto hay caché: pedir conteos no puede pagar la pasada completa cada vez.
+   * Un llamador que quiera el número siempre fresco pasa `null` al constructor (S8).
    */
   private async readCounts(key: string): Promise<ArticleSearchCounts | null> {
-    return this._countCache === undefined
+    return this._countCache === null
       ? null
       : await this._countCache.cache.read(key);
   }
@@ -198,7 +211,7 @@ export default class ArticleQueries {
     key: string,
     value: ArticleSearchCounts,
   ): Promise<void> {
-    if (this._countCache === undefined) {
+    if (this._countCache === null) {
       return;
     }
 

@@ -155,7 +155,7 @@ describe("ArticleQueries: tokens y orden (S1-S3)", () => {
   it("con un solo token mantiene el substring del nombre, sin anclaje", async () => {
     const { queries } = await scenarioWith(catalog());
 
-    const result = await queries.search({ text: "und" });
+    const result = await queries.search({ text: "und", counts: "exact" });
 
     expect(idsOf(result)).toEqual(["p-3"]);
     expect(result.total).toBe(1);
@@ -163,19 +163,26 @@ describe("ArticleQueries: tokens y orden (S1-S3)", () => {
 });
 
 describe("ArticleQueries: conteos y offset (S6, S7, L6)", () => {
-  it("cuenta por omisión y conserva la página con offset", async () => {
+  it("no cuenta por omisión y cuenta cuando se pide, conservando la página con offset", async () => {
     const { queries, repository } = await scenarioWith(catalog());
+    const page = { offset: 1, limit: 2 };
 
-    const result = await queries.search({ page: { offset: 1, limit: 2 } });
+    const defaulted = await queries.search({ page });
+    const counted = await queries.search({ page, counts: "exact" });
 
-    expect(result.total).toBe(4);
-    expect(result.catalogTotal).toBe(4);
-    expect(result.offset).toBe(1);
-    expect(result.limit).toBe(2);
-    expect(idsOf(result)).toEqual(["p-2", "p-1"]);
-    // El default que no puede cambiar: la aplicación resuelve "exact" y el
-    // adaptador no aplica reglas propias (S7, L6).
-    expect(repository.filters[0]).toMatchObject({ counts: "exact" });
+    // El default no cuenta: las claves que nadie pidió no viajan (S7, L6).
+    expect(defaulted).not.toHaveProperty("total");
+    expect(defaulted).not.toHaveProperty("catalogTotal");
+    expect(repository.filters[0]).toMatchObject({ counts: "none" });
+
+    // Pedidos, la aplicación resuelve "exact" y el adaptador no aplica reglas
+    // propias (S7, L6).
+    expect(counted.total).toBe(4);
+    expect(counted.catalogTotal).toBe(4);
+    expect(counted.offset).toBe(1);
+    expect(counted.limit).toBe(2);
+    expect(idsOf(counted)).toEqual(["p-2", "p-1"]);
+    expect(repository.filters[1]).toMatchObject({ counts: "exact" });
   });
 
   it("no manda las claves de conteo cuando se piden sin conteos", async () => {
@@ -263,7 +270,10 @@ describe("ArticleQueries: cursor (S4, S5)", () => {
     const { queries } = await scenarioWith(catalog());
     const withoutText = await queries.search({ page: { limit: 1 } });
     // Dos tokens: es la búsqueda que ordena por coincidencias y por eso su cursor las lleva.
-    const withText = await queries.search({ text: "dis a15", page: { limit: 1 } });
+    const withText = await queries.search({
+      text: "dis a15",
+      page: { limit: 1 },
+    });
 
     // Dos tokens también acá: con uno solo el cursor no lleva score y sería válido.
     const textOnPlain = await rejectionOf(() =>
