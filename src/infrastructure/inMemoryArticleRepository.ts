@@ -21,6 +21,7 @@ import type { ArticleState } from "../core/domain/article/articleRepository.js";
 import { foldText } from "../core/domain/shared/foldText.js";
 import {
   matchScoreOf,
+  ordersByMatchScore,
   searchTokens,
 } from "../core/domain/shared/searchTokens.js";
 
@@ -57,6 +58,25 @@ const byMatches = (left: MatchedArticle, right: MatchedArticle): number => {
     return right.score - left.score;
   }
 
+  if (left.key !== right.key) {
+    return left.key < right.key ? -1 : 1;
+  }
+
+  if (left.article.id === right.article.id) {
+    return 0;
+  }
+
+  return left.article.id < right.article.id ? -1 : 1;
+};
+
+/**
+ * Orden sin score: nombre plegado y después id (S3, enmendada).
+ *
+ * Con un solo token el score no discrimina —vale lo mismo para todas las filas que
+ * pasan el filtro—, así que la página se ordena como siempre y el cursor no lleva
+ * score.
+ */
+const byName = (left: MatchedArticle, right: MatchedArticle): number => {
   if (left.key !== right.key) {
     return left.key < right.key ? -1 : 1;
   }
@@ -194,13 +214,15 @@ export default class InMemoryArticleRepository implements ArticleRepository {
     const counts = filter.counts ?? "exact";
     const cursor = filter.cursor ?? null;
 
+    // Con un solo token el score no discrimina: se ordena por nombre (S3, enmendada).
+    const scoreOrder = ordersByMatchScore(tokens);
     // Un solo plegado por artículo: el filtro, el score y el orden reusan la clave.
     const matched: MatchedArticle[] = [...this.stored.values()]
       .map(({ article }) => matchOf(article, tokens))
       // Algún token alcanza para entrar; sin tokens entran todos (S2).
       .filter((entry) => tokens.length === 0 || entry.score > 0)
       // Copia ordenada: el orden guardado no cambia por consultar.
-      .sort(byMatches);
+      .sort(scoreOrder ? byMatches : byName);
 
     // Se lee una fila de más: si aparece, hay página siguiente (S5).
     const window =
@@ -222,8 +244,8 @@ export default class InMemoryArticleRepository implements ArticleRepository {
       nextCursor:
         window.length > filter.limit && last !== undefined
           ? encodeArticleCursor({
-              // Con tokens el score es parte de la posición; sin ellos no (S4).
-              matchScore: tokens.length === 0 ? null : last.score,
+              // El score es parte de la posición sólo cuando ordena (S4).
+              matchScore: scoreOrder ? last.score : null,
               nameFolded: last.key,
               id: last.article.id,
             })

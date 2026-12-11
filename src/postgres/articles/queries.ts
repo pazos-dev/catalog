@@ -13,7 +13,10 @@ import type { ArticleState } from "../../core/domain/article/articleRepository.j
 import type { ArticleVariantData } from "../../core/domain/article/articleVariant.js";
 import Attribute from "../../core/domain/attribute/attribute.js";
 import Category from "../../core/domain/category/category.js";
-import { searchTokens } from "../../core/domain/shared/searchTokens.js";
+import {
+  ordersByMatchScore,
+  searchTokens,
+} from "../../core/domain/shared/searchTokens.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
 import { inSnapshot, type SqlSession } from "../session.js";
@@ -161,6 +164,8 @@ export default class PostgresArticleQueries {
   async search(filter: ArticleFilter): Promise<ArticlePage> {
     const tokens = searchTokens(filter.text);
     const counts = filter.counts ?? "exact";
+    // Con un solo token el score no discrimina: se ordena por nombre (S3, enmendada).
+    const scoreOrder = ordersByMatchScore(tokens);
 
     return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
@@ -190,8 +195,8 @@ export default class PostgresArticleQueries {
         nextCursor:
           page.rows.length > filter.limit && last !== undefined
             ? encodeArticleCursor({
-                // Con tokens el score es parte de la posición; sin ellos no (S4).
-                matchScore: tokens.length === 0 ? null : last.match_score,
+                // El score es parte de la posición sólo cuando ordena (S4).
+                matchScore: scoreOrder ? last.match_score : null,
                 nameFolded: last.name_folded,
                 id: last.id,
               })
@@ -213,7 +218,7 @@ export default class PostgresArticleQueries {
     filter: ArticleFilter,
   ): WindowQuery {
     const patterns = tokens.map(likePatternOf);
-    const scored = patterns.length > 0;
+    const scored = ordersByMatchScore(tokens);
     const params: unknown[] = [...patterns];
     const keyset =
       filter.cursor === undefined

@@ -262,11 +262,13 @@ describe("ArticleQueries: cursor (S4, S5)", () => {
   it("rechaza un cursor de una búsqueda de otro tipo", async () => {
     const { queries } = await scenarioWith(catalog());
     const withoutText = await queries.search({ page: { limit: 1 } });
-    const withText = await queries.search({ text: "dis", page: { limit: 1 } });
+    // Dos tokens: es la búsqueda que ordena por coincidencias y por eso su cursor las lleva.
+    const withText = await queries.search({ text: "dis a15", page: { limit: 1 } });
 
+    // Dos tokens también acá: con uno solo el cursor no lleva score y sería válido.
     const textOnPlain = await rejectionOf(() =>
       queries.search({
-        text: "dis",
+        text: "dis a15",
         page: { cursor: withoutText.nextCursor ?? "" },
       }),
     );
@@ -278,6 +280,31 @@ describe("ArticleQueries: cursor (S4, S5)", () => {
     expect(textOnPlain).toMatchObject({ code: "CURSOR_INVALID" });
     expect(plainOnText).toBeInstanceOf(InvalidCursorError);
     expect(plainOnText).toMatchObject({ code: "CURSOR_INVALID" });
+  });
+
+  it("con un solo token el cursor no lleva coincidencias (S3 enmendada)", async () => {
+    const { queries } = await scenarioWith(catalog());
+    const single = await queries.search({ text: "dis", page: { limit: 1 } });
+
+    // Un token vale lo mismo en todas las filas: el orden es el del nombre y el
+    // cursor no lleva score, así que una búsqueda de dos tokens no lo acepta.
+    const onTwoTokens = await rejectionOf(() =>
+      queries.search({
+        text: "dis a15",
+        page: { cursor: single.nextCursor ?? "" },
+      }),
+    );
+
+    expect(onTwoTokens).toBeInstanceOf(InvalidCursorError);
+
+    // Y sigue sirviendo para continuar la búsqueda de la que salió.
+    const next = await queries.search({
+      text: "dis",
+      page: { cursor: single.nextCursor ?? "", limit: 1 },
+    });
+
+    // Primera página con "dis": p-2 ("disco a02") por nombre; la siguiente es p-1.
+    expect(idsOf(next)).toEqual(["p-1"]);
   });
 
   it("rechaza el cursor junto con un desplazamiento que lo contradice", async () => {

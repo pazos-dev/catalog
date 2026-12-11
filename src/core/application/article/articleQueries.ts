@@ -16,7 +16,10 @@ import {
   resolveVerdict,
   type CompatibilityVerdict,
 } from "../../domain/compatibility/compatibilityVerdict.js";
-import { searchTokens } from "../../domain/shared/searchTokens.js";
+import {
+  ordersByMatchScore,
+  searchTokens,
+} from "../../domain/shared/searchTokens.js";
 import { resolvePage } from "../shared/searchPage.js";
 import { InvalidCursorError } from "../shared/invalidCursorError.js";
 import { InvalidPageError } from "../shared/invalidPageError.js";
@@ -246,14 +249,14 @@ export default class ArticleQueries {
 
     const scored = cursor.matchScore !== null;
 
-    if (scored === tokens.length > 0) {
+    if (scored === ordersByMatchScore(tokens)) {
       return cursor;
     }
 
     throw new InvalidCursorError(
       scored
-        ? `"${text}" lleva coincidencias y la búsqueda no tiene tokens`
-        : `"${text}" no lleva coincidencias y la búsqueda tiene tokens`,
+        ? `"${text}" lleva coincidencias y la búsqueda no ordena por coincidencias`
+        : `"${text}" no lleva coincidencias y la búsqueda ordena por coincidencias`,
     );
   }
 

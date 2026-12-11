@@ -16,6 +16,11 @@ Todo medido antes de escribir código: los números de referencia están en `## 
 - S3. **Orden por coincidencias.** `match_score` es la cantidad de tokens que
   aparecen en el nombre. El orden es `match_score DESC, name_folded COLLATE "C",
   id COLLATE "C"`. Sin tokens, el orden es `name_folded COLLATE "C", id COLLATE "C"`.
+  **Enmendada (L11):** el orden por score aplica sólo con **dos o más tokens**. Con
+  uno solo el score es constante —todas las filas que pasan el filtro valen 1—, así
+  que ordenar por él no cambia el resultado y sí cambia el plan (489 ms medidos
+  contra los 302 ms del recorrido por nombre). Con un solo token el cursor no lleva
+  `matchScore`, y el cursor de una búsqueda de un token no continúa una de dos.
 - S4. **Cursor (keyset).** La paginación por cursor es un string opaco que emite el
   motor; el llamador nunca lo construye. Sin tokens el cursor lleva
   `(nameFolded, id)`; con tokens lleva `(matchScore, nameFolded, id)`. Comparación
@@ -90,6 +95,7 @@ defecto a corregir en silencio.
 - L5 (decisión del usuario): las tres cosas ahora, en unidades separadas.
 - L6 (decisión del padre): default `counts: "exact"` y `offset` conservado, para no romper a los consumidores actuales (el paquete lo consume la app de inventario). El camino rápido es opt-in y queda documentado.
 - L7 (evidencia): el keyset sin `collate "C"` en la comparación cae a 93–100 ms porque el planner no lo usa como rango; el índice es `(name_folded COLLATE "C", id COLLATE "C")`.
+- L11 (evidencia, enmienda de S3): la primera corrida con el motor nuevo midió peor que el viejo en dos caminos. Uno era ruido —la máquina pasó de loadavg 4,8 a 33,5 durante la corrida— y el otro era real: con **un solo token** el `order by match_score desc` es constante y el planificador abandona el recorrido ordenado del índice por un `Gather Merge` + sort de 91k filas (489 ms contra 302 ms). La regla del score pasó a `ordersByMatchScore(tokens) = tokens.length > 1`, compartida por aplicación y adaptadores, y el cursor de un token dejó de llevar score.
 - L8 (evidencia): el ranking por coincidencias es el costo real (326 ms con GIN, 1.036 ms con full-text) y no hay índice que lo evite; se acepta por decisión del llamador.
 - L9 (verificación del padre): suite completa 551/551 en 42 archivos, `pnpm typecheck` y `pnpm build` en 0. Revisado a mano: `likePatternOf` escapa `\`, `%` y `_`; la numeración de parámetros del keyset (`scoreAt/nameAt/idAt/limitAt/offsetAt`) es correcta con y sin tokens; el `collate "C"` viaja en los dos parámetros de la comparación; el opclass del GIN se resuelve desde `pg_extension.extnamespace` y el bloque falla ruidoso si falta la extensión; el cursor se rechaza en la aplicación antes de tocar el puerto.
 - L10 (entrega): las tres unidades quedaron en **un solo commit** (`fa635a9`, 2.185 líneas). No se partieron porque `src/core/application/article/articleQueries.ts` y `src/postgres/articles/queries.ts` concentran las tres concerns (tokens, cursor y conteos): cualquier corte por hunks dejaría un commit que no compila. Partirlas de verdad exige separar antes esos dos archivos, y eso es una decisión aparte. `README.md` quedó sin commitear porque ya traía 134 líneas sin commitear del humano: mezclarlas habría sido peor.
