@@ -87,6 +87,11 @@ export default interface ArticleRepository {
    * "C", id COLLATE "C"`, para que las páginas sean estables (S3). `total` cuenta el
    * filtro completo, no la ventana, y `catalogTotal` cuenta el catálogo entero sin
    * filtro. Una ventana más allá del total devuelve `items` vacío: no es un error.
+   *
+   * La ventana se corta en `limit + 1` filas para saber si hay página siguiente y, si
+   * la hay, `nextCursor` es la posición de la última fila entregada, ya codificada: el
+   * llamador sólo la devuelve (S4, S5). Con `cursor`, la lectura empieza en esa
+   * posición y `offset` no se aplica.
    */
   search(filter: ArticleFilter): Promise<ArticlePage>;
 }

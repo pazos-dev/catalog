@@ -8,6 +8,10 @@ import {
 } from "../core/application/article/articleErrors.js";
 import type Article from "../core/domain/article/article.js";
 import { SkuAlreadyExistsError } from "../core/domain/article/articleErrors.js";
+import {
+  encodeArticleCursor,
+  type ArticleCursor,
+} from "../core/domain/article/articleCursor.js";
 import type {
   ArticleFilter,
   ArticlePage,
@@ -69,7 +73,8 @@ const byMatches = (left: MatchedArticle, right: MatchedArticle): number => {
  * Orden sin score: nombre plegado y después id (S3, enmendada).
  *
  * Con un solo token el score no discrimina —vale lo mismo para todas las filas que
- * pasan el filtro—, así que la página se ordena como siempre.
+ * pasan el filtro—, así que la página se ordena como siempre y el cursor no lleva
+ * score.
  */
 const byName = (left: MatchedArticle, right: MatchedArticle): number => {
   if (left.key !== right.key) {
@@ -81,6 +86,26 @@ const byName = (left: MatchedArticle, right: MatchedArticle): number => {
   }
 
   return left.article.id < right.article.id ? -1 : 1;
+};
+
+/**
+ * Indica si la fila va después de la posición que marca el cursor (S4).
+ *
+ * La comparación es la del keyset y va en el orden de la página: primero las
+ * coincidencias —de mayor a menor— y después el nombre plegado y el id. Un cursor sin
+ * score viene de una búsqueda sin tokens, así que todos los scores son cero y la
+ * comparación arranca en el nombre.
+ */
+const afterCursor = (entry: MatchedArticle, cursor: ArticleCursor): boolean => {
+  if (cursor.matchScore !== null && entry.score !== cursor.matchScore) {
+    return entry.score < cursor.matchScore;
+  }
+
+  if (entry.key !== cursor.nameFolded) {
+    return entry.key > cursor.nameFolded;
+  }
+
+  return entry.article.id > cursor.id;
 };
 
 /** La revisión del alta: el primer guardado de un artículo (S2). */
@@ -186,23 +211,44 @@ export default class InMemoryArticleRepository implements ArticleRepository {
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
     const tokens = searchTokens(filter.text);
+    const cursor = filter.cursor ?? null;
 
+    // Con un solo token el score no discrimina: se ordena por nombre (S3, enmendada).
+    const scoreOrder = ordersByMatchScore(tokens);
     // Un solo plegado por artículo: el filtro, el score y el orden reusan la clave.
     const matched: MatchedArticle[] = [...this.stored.values()]
       .map(({ article }) => matchOf(article, tokens))
       // Algún token alcanza para entrar; sin tokens entran todos (S2).
       .filter((entry) => tokens.length === 0 || entry.score > 0)
       // Copia ordenada: el orden guardado no cambia por consultar.
-      .sort(ordersByMatchScore(tokens) ? byMatches : byName);
+      .sort(scoreOrder ? byMatches : byName);
+
+    // Se lee una fila de más: si aparece, hay página siguiente (S5).
+    const window =
+      cursor === null
+        ? matched.slice(filter.offset, filter.offset + filter.limit + 1)
+        : matched
+            .filter((entry) => afterCursor(entry, cursor))
+            .slice(0, filter.limit + 1);
+    const delivered = window.slice(0, filter.limit);
+    const last = delivered[delivered.length - 1];
 
     return {
-      items: matched
-        .slice(filter.offset, filter.offset + filter.limit)
-        .map((entry) => entry.article),
+      items: delivered.map((entry) => entry.article),
       // Total del filtro completo, no el de la ventana devuelta.
       total: matched.length,
       // Sin filtro: cuántos artículos hay en el catálogo.
       catalogTotal: this.stored.size,
+      // La última página no emite cursor: no hay nada después (S5).
+      nextCursor:
+        window.length > filter.limit && last !== undefined
+          ? encodeArticleCursor({
+              // El score es parte de la posición sólo cuando ordena (S4).
+              matchScore: scoreOrder ? last.score : null,
+              nameFolded: last.key,
+              id: last.article.id,
+            })
+          : null,
     };
   }
 }

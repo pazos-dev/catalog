@@ -38,6 +38,8 @@ const idsOf = (page: ArticlePage): readonly string[] =>
  */
 class RecordingSession implements SqlSession {
   readonly statements: string[] = [];
+  /** Las sentencias con sus parámetros: el `limit` que viaja no está en el texto. */
+  readonly calls: { text: string; values: readonly unknown[] }[] = [];
 
   constructor(private readonly inner: SqlSession) {}
 
@@ -46,6 +48,7 @@ class RecordingSession implements SqlSession {
     values?: readonly unknown[],
   ): Promise<QueryResult<Row>> {
     this.statements.push(text);
+    this.calls.push({ text, values: values ?? [] });
 
     return this.inner.query<Row>(text, values);
   }
@@ -58,7 +61,7 @@ class RecordingSession implements SqlSession {
   }
 }
 
-describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S3)", () => {
+describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5)", () => {
   let harness: PostgresHarness;
 
   beforeAll(async () => {
@@ -92,6 +95,7 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S3)", () 
 
     return {
       statements: session.statements,
+      calls: session.calls,
       articles: Catalog.withSession(session, {
         catalogName: harness.catalogName,
       }).articles(),
@@ -173,5 +177,74 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S3)", () 
     // Un texto en blanco no deja tokens ni patrones: no hay LIKE que aplicar (S1).
     expect(blank).not.toContain("match_score desc");
     expect(blank).not.toContain(" like ");
+  });
+
+  it('sin tokens el keyset compara nombre e id con collate "C" (S4)', async () => {
+    await seed(catalog);
+    const { articles, calls } = recordingArticles();
+
+    await articles.search({
+      offset: 0,
+      limit: 2,
+      cursor: { matchScore: null, nameFolded: "disco a02", id: "p-2" },
+    });
+
+    const window = calls.find((call) =>
+      call.text.includes("where (name_folded, id) >"),
+    );
+
+    expect(window).toBeDefined();
+    // El `collate "C"` es obligatorio en la comparación: sin él el planner no usa
+    // el índice como rango (S4, L7).
+    expect(window?.text).toContain(
+      '(name_folded, id) > ($1 collate "C", $2 collate "C")',
+    );
+    // Con cursor no hay desplazamiento que sumar: el cursor ya es la posición.
+    expect(window?.text).not.toContain("offset");
+  });
+
+  it('con dos tokens el keyset ordena por score y lleva collate "C" (S4, L7)', async () => {
+    await seed(catalog);
+    const { articles, calls } = recordingArticles();
+
+    await articles.search({
+      text: "dis a15",
+      offset: 0,
+      limit: 2,
+      cursor: { matchScore: 2, nameFolded: "disco a15", id: "p-1" },
+    });
+
+    const window = calls.find((call) =>
+      call.text.includes("where (match_score <"),
+    );
+
+    expect(window).toBeDefined();
+    // Menos coincidencias, o las mismas y después en el nombre y el id (S4).
+    expect(window?.text).toContain(
+      "(match_score < $3 or (match_score = $3 and",
+    );
+    expect(window?.text).toContain(
+      '(name_folded, id) > ($4 collate "C", $5 collate "C")',
+    );
+  });
+
+  it("la ventana lee una fila de más, con y sin cursor (S5)", async () => {
+    await seed(catalog);
+    const { articles, calls } = recordingArticles();
+
+    await articles.search({ offset: 0, limit: 5 });
+    await articles.search({
+      offset: 0,
+      limit: 5,
+      cursor: { matchScore: null, nameFolded: "disco a02", id: "p-2" },
+    });
+
+    const windows = calls.filter((call) => call.text.includes(" limit "));
+    const [windowed, keyset] = windows;
+
+    expect(windows).toHaveLength(2);
+    // El límite que viaja es el pedido más la fila que revela si hay página (S5).
+    expect(windowed?.values).toEqual([6, 0]);
+    expect(keyset?.values).toEqual(["disco a02", "p-2", 6]);
   });
 });

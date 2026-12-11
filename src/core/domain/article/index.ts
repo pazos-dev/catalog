@@ -5,6 +5,7 @@ export {
   type ArticleType,
 } from "./article.js";
 export { InvalidArticleError, SkuAlreadyExistsError } from "./articleErrors.js";
+export type { ArticleCursor } from "./articleCursor.js";
 export type { ArticleFilter, ArticlePage } from "./articleQuery.js";
 export type {
   default as ArticleRepository,

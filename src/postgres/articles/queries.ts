@@ -1,6 +1,10 @@
 import Article, {
   type ArticleAttributeValue,
 } from "../../core/domain/article/article.js";
+import {
+  encodeArticleCursor,
+  type ArticleCursor,
+} from "../../core/domain/article/articleCursor.js";
 import type {
   ArticleFilter,
   ArticlePage,
@@ -60,6 +64,13 @@ type AttributeRow = {
 type DeclaredRow = {
   category_id: string;
   attribute_id: string;
+};
+
+/** Una fila de la ventana: el id y lo que el cursor necesita de ella (S4). */
+type WindowRow = {
+  id: string;
+  name_folded: string;
+  match_score: number;
 };
 
 /** Los dos conteos de una búsqueda, en una sola pasada. */
@@ -152,20 +163,25 @@ export default class PostgresArticleQueries {
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
     const tokens = searchTokens(filter.text);
+    // Con un solo token el score no discrimina: se ordena por nombre (S3, enmendada).
+    const scoreOrder = ordersByMatchScore(tokens);
 
     return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
       const window = this.windowOf(tokens, filter);
-      const page = await this.session.query<{ id: string }>(window.text, [
+      const page = await this.session.query<WindowRow>(window.text, [
         ...window.params,
       ]);
+      // Se pidió una fila de más: si vino, hay página siguiente (S5).
+      const delivered = page.rows.slice(0, filter.limit);
+      const last = delivered[delivered.length - 1];
       const count = await this.countOf(tokens);
       // Los estados salen de la misma foto que la ventana.
-      const states = await this.statesOf(page.rows.map((row) => row.id));
+      const states = await this.statesOf(delivered.map((row) => row.id));
 
       return {
         // La ventana conserva el orden de la consulta, no el del mapa.
-        items: page.rows.flatMap((row) => {
+        items: delivered.flatMap((row) => {
           const state = states.get(row.id);
 
           return state === undefined ? [] : [state.article];
@@ -174,16 +190,27 @@ export default class PostgresArticleQueries {
         total: count.total,
         // Sin filtro: cuántos artículos hay en el catálogo.
         catalogTotal: count.catalog_total,
+        // La última página no emite cursor: no hay nada después (S5).
+        nextCursor:
+          page.rows.length > filter.limit && last !== undefined
+            ? encodeArticleCursor({
+                // El score es parte de la posición sólo cuando ordena (S4).
+                matchScore: scoreOrder ? last.match_score : null,
+                nameFolded: last.name_folded,
+                id: last.id,
+              })
+            : null,
       };
     });
   }
 
   /**
-   * El SQL de la ventana: tokens, orden por coincidencias y ventana (S2, S3).
+   * El SQL de la ventana: tokens, orden por coincidencias y cursor keyset (S2-S5).
    *
-   * Los patrones de `LIKE` ocupan los primeros parámetros; después van el límite y el
-   * desplazamiento. El orden por `match_score` sólo aparece con dos o más tokens: con
-   * uno el score es constante y ordenar por él sólo cambia el plan (S3, L11).
+   * Los patrones de `LIKE` ocupan los primeros parámetros; después van los del cursor
+   * y al final el límite —y el desplazamiento, cuando no hay cursor—. La comparación
+   * keyset lleva `collate "C"` en los parámetros porque es la colación del índice:
+   * sin ella el planificador no lo usa como rango (S4, L7).
    */
   private windowOf(
     tokens: readonly string[],
@@ -191,15 +218,26 @@ export default class PostgresArticleQueries {
   ): WindowQuery {
     const patterns = tokens.map(likePatternOf);
     const scored = ordersByMatchScore(tokens);
-    const limitAt = patterns.length + 1;
-    const offsetAt = limitAt + 1;
-    const params: unknown[] = [...patterns, filter.limit, filter.offset];
+    const params: unknown[] = [...patterns];
+    const keyset =
+      filter.cursor === undefined
+        ? []
+        : [this.keysetOf(filter.cursor, scored, params)];
+    const limitAt = params.length + 1;
+    const offsetAt = filter.cursor === undefined ? limitAt + 1 : null;
+
+    params.push(filter.limit + 1);
+
+    if (offsetAt !== null) {
+      params.push(filter.offset);
+    }
 
     const text = [
-      `select id`,
+      `select id, name_folded, match_score`,
       `  from (${this.matchedOf(patterns)}) matched`,
+      ...(keyset.length === 0 ? [] : [` where ${keyset[0]}`]),
       ` order by ${scored ? "match_score desc, " : ""}name_folded collate "C", id collate "C"`,
-      ` limit $${limitAt} offset $${offsetAt}`,
+      ` limit $${limitAt}${offsetAt === null ? "" : ` offset $${offsetAt}`}`,
     ].join("\n");
 
     return { text, params };
@@ -228,6 +266,37 @@ export default class PostgresArticleQueries {
       `select id, name_folded, (${score})::int as match_score from ${this.own}.articles`,
       `       where ${any}`,
     ].join("\n");
+  }
+
+  /**
+   * La condición keyset de la posición del cursor (S4).
+   *
+   * Sin tokens la posición es `(name_folded, id)`, la comparación de fila de siempre.
+   * Con tokens el orden arranca por `match_score` descendente, así que la comparación
+   * de fila sola no alcanza: el keyset es "menos coincidencias, o las mismas y después
+   * en el nombre y el id". Un cursor que no corresponde a la búsqueda no llega acá: lo
+   * rechaza la aplicación (S11), y si llegara no devolvería filas.
+   */
+  private keysetOf(
+    cursor: ArticleCursor,
+    scored: boolean,
+    params: unknown[],
+  ): string {
+    const scoreAt = scored ? params.length + 1 : null;
+    const nameAt = params.length + (scored ? 2 : 1);
+    const idAt = nameAt + 1;
+
+    params.push(
+      ...(scoreAt === null ? [] : [cursor.matchScore]),
+      cursor.nameFolded,
+      cursor.id,
+    );
+
+    const afterName = `(name_folded, id) > ($${nameAt} collate "C", $${idAt} collate "C")`;
+
+    return scoreAt === null
+      ? afterName
+      : `(match_score < $${scoreAt} or (match_score = $${scoreAt} and ${afterName}))`;
   }
 
   /**

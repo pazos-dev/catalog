@@ -22,6 +22,8 @@ export {
   type ArticleSearchPage,
   type ArticleSearchResult,
 } from "./articleQueries.js";
+// El cursor es de la página, no de una consulta: lo comparten las dos búsquedas.
+export { InvalidCursorError } from "../shared/invalidCursorError.js";
 export type {
   ArticleValueInput,
   ArticleVariantInput,

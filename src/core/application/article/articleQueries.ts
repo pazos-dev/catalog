@@ -1,4 +1,8 @@
 import type Article from "../../domain/article/article.js";
+import {
+  decodeArticleCursor,
+  type ArticleCursor,
+} from "../../domain/article/articleCursor.js";
 import type ArticleRepository from "../../domain/article/articleRepository.js";
 import type Compatibility from "../../domain/compatibility/compatibility.js";
 import type { CompatibilityValue } from "../../domain/compatibility/compatibility.js";
@@ -8,13 +12,21 @@ import {
   resolveVerdict,
   type CompatibilityVerdict,
 } from "../../domain/compatibility/compatibilityVerdict.js";
+import {
+  ordersByMatchScore,
+  searchTokens,
+} from "../../domain/shared/searchTokens.js";
 import { resolvePage } from "../shared/searchPage.js";
+import { InvalidCursorError } from "../shared/invalidCursorError.js";
+import { InvalidPageError } from "../shared/invalidPageError.js";
 import { groupStatementsByArticle } from "../shared/compatibilityGroups.js";
 
-/** Página pedida por el llamador: las dos partes son opcionales. */
+/** Página pedida por el llamador: las tres partes son opcionales. */
 export interface ArticleSearchPage {
   readonly offset?: number;
   readonly limit?: number;
+  /** Cursor que emitió una página anterior; el llamador lo devuelve tal cual (S4). */
+  readonly cursor?: string;
 }
 
 /** Equipo sobre el que se pregunta: los pares que describen el aparato (S24). */
@@ -53,6 +65,9 @@ export interface ArticleSearchResult {
   readonly catalogTotal: number;
   readonly offset: number;
   readonly limit: number;
+  /** Cursor opaco de la página siguiente, o `null` en la última (S5). */
+  readonly nextCursor: string | null;
+  readonly hasMore: boolean;
 }
 
 /**
@@ -86,12 +101,17 @@ export default class ArticleQueries {
     const equipment =
       requested === undefined ? null : Equipment.from(requested.values);
     const page = resolvePage(input.page);
+    const tokens = searchTokens(input.text);
+    // El cursor se juzga antes de leer: uno de otra búsqueda no llega al puerto (S11).
+    const cursor = this.cursorOf(input.page?.cursor, tokens);
+    const offset = this.offsetOf(page.offset, cursor);
 
     const found = await this._articleRepository.search({
       // `text` se omite cuando no vino: ausente es "todos", no vacío.
       ...(input.text === undefined ? {} : { text: input.text }),
-      offset: page.offset,
+      offset,
       limit: page.limit,
+      ...(cursor === null ? {} : { cursor }),
     });
 
     return {
@@ -105,9 +125,66 @@ export default class ArticleQueries {
             ),
       total: found.total,
       catalogTotal: found.catalogTotal,
-      offset: page.offset,
+      offset,
       limit: page.limit,
+      nextCursor: found.nextCursor,
+      hasMore: found.nextCursor !== null,
     };
+  }
+
+  /**
+   * El desplazamiento que viaja al puerto: el pedido, o cero si hay cursor (S4).
+   *
+   * Un cursor y un desplazamiento juntos se contradicen —el cursor ya es la
+   * posición—, así que el motor lo rechaza en vez de ignorar uno de los dos: un
+   * recorte silencioso es justo lo que la página nunca hace.
+   */
+  private offsetOf(offset: number, cursor: ArticleCursor | null): number {
+    if (cursor === null) {
+      return offset;
+    }
+
+    if (offset !== 0) {
+      throw new InvalidPageError(
+        `el desplazamiento ${offset} no se combina con un cursor: el cursor ya es la posición`,
+      );
+    }
+
+    return 0;
+  }
+
+  /**
+   * El cursor pedido, ya decodificado y del tipo que corresponde a la búsqueda (S4).
+   *
+   * Un cursor de otra búsqueda es un error y no una página vacía: sin tokens el
+   * cursor lleva `(nombre, id)` y con tokens lleva `(coincidencias, nombre, id)`, así
+   * que devolverlo donde no va saltearía artículos en silencio (S11).
+   */
+  private cursorOf(
+    text: string | undefined,
+    tokens: readonly string[],
+  ): ArticleCursor | null {
+    if (text === undefined) {
+      return null;
+    }
+
+    const cursor = decodeArticleCursor(text);
+
+    if (cursor === null) {
+      throw new InvalidCursorError(`"${text}" no se puede decodificar`);
+    }
+
+    const scored = cursor.matchScore !== null;
+
+    if (scored === ordersByMatchScore(tokens)) {
+      return cursor;
+    }
+
+    throw new InvalidCursorError(
+      scored
+        ? `"${text}" lleva coincidencias y la búsqueda no ordena por coincidencias`
+        : `"${text}" no lleva coincidencias y la búsqueda ordena por coincidencias`,
+    );
   }
 
   /**
