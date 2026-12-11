@@ -1,0 +1,147 @@
+import type Article from "../../domain/article/article.js";
+import type ArticleRepository from "../../domain/article/articleRepository.js";
+import type Compatibility from "../../domain/compatibility/compatibility.js";
+import type { CompatibilityValue } from "../../domain/compatibility/compatibility.js";
+import Equipment from "../../domain/compatibility/compatibilityEquipment.js";
+import type CompatibilityRepository from "../../domain/compatibility/compatibilityRepository.js";
+import {
+  resolveVerdict,
+  type CompatibilityVerdict,
+} from "../../domain/compatibility/compatibilityVerdict.js";
+import { resolvePage } from "../shared/searchPage.js";
+import { groupStatementsByArticle } from "../shared/compatibilityGroups.js";
+
+/** Página pedida por el llamador: las dos partes son opcionales. */
+export interface ArticleSearchPage {
+  readonly offset?: number;
+  readonly limit?: number;
+}
+
+/** Equipo sobre el que se pregunta: los pares que describen el aparato (S24). */
+export interface ArticleCompatibilityRequest {
+  readonly values: readonly CompatibilityValue[];
+}
+
+/** Lo que el artículo declara sobre el equipo pedido, ya con veredicto (S24). */
+export interface ArticleCompatibility {
+  readonly verdict: CompatibilityVerdict;
+  /** Sólo los enunciados que cubren el equipo, no todos los del artículo. */
+  readonly statements: readonly Compatibility[];
+}
+
+/** Un artículo de la ventana y, si se pidió, lo que declara sobre el equipo. */
+export interface ArticleSearchItem {
+  readonly article: Article;
+  /**
+   * Ausente cuando el artículo no se pronuncia sobre el equipo: no decir nada
+   * no es lo mismo que declararse incompatible (S24).
+   */
+  readonly compatibilities?: ArticleCompatibility;
+}
+
+/** Pedido de lectura: qué buscar, qué ventana traer y de qué equipo hablar. */
+export interface ArticleSearchInput {
+  readonly text?: string;
+  readonly page?: ArticleSearchPage;
+  readonly compatibilities?: ArticleCompatibilityRequest;
+}
+
+/** Lectura resuelta: la ventana, el total del filtro y el del catálogo. */
+export interface ArticleSearchResult {
+  readonly items: readonly ArticleSearchItem[];
+  readonly total: number;
+  readonly catalogTotal: number;
+  readonly offset: number;
+  readonly limit: number;
+}
+
+/**
+ * Consultas de artículo: solo lectura, sin mutar nada.
+ *
+ * Normaliza la página, llama una sola vez al puerto de artículo y devuelve la
+ * ventana con el total del filtro y el del catálogo entero. No lee categorías
+ * ni atributos, y devuelve entidades `Article`, sin DTO ni mapper.
+ *
+ * También recibe el puerto de compatibilidad porque el llamador pidió **una**
+ * respuesta con el artículo y lo que sirve (S24): la alternativa sería una
+ * lectura por artículo, que es justo el costo que la spec evita. El puerto se
+ * lee una sola vez por página, y sólo si el pedido trae el equipo.
+ */
+export default class ArticleQueries {
+  private readonly _articleRepository: ArticleRepository;
+  private readonly _compatibilityRepository: CompatibilityRepository;
+
+  constructor(
+    articleRepository: ArticleRepository,
+    compatibilityRepository: CompatibilityRepository,
+  ) {
+    this._articleRepository = articleRepository;
+    this._compatibilityRepository = compatibilityRepository;
+  }
+
+  async search(input: ArticleSearchInput): Promise<ArticleSearchResult> {
+    // El equipo se resuelve antes de leer: un equipo inválido no llega a ningún
+    // puerto, ni siquiera para contar (S24).
+    const requested = input.compatibilities;
+    const equipment =
+      requested === undefined ? null : Equipment.from(requested.values);
+    const page = resolvePage(input.page);
+
+    const found = await this._articleRepository.search({
+      // `text` se omite cuando no vino: ausente es "todos", no vacío.
+      ...(input.text === undefined ? {} : { text: input.text }),
+      offset: page.offset,
+      limit: page.limit,
+    });
+
+    return {
+      items:
+        equipment === null || requested === undefined
+          ? found.items.map((article) => ({ article }))
+          : await this.itemsWithCompatibilities(
+              found.items,
+              equipment,
+              requested.values,
+            ),
+      total: found.total,
+      catalogTotal: found.catalogTotal,
+      offset: page.offset,
+      limit: page.limit,
+    };
+  }
+
+  /**
+   * Arma la ventana con lo que cada artículo declara sobre el equipo (S24).
+   *
+   * Una sola lectura del puerto de compatibilidad para toda la página: se pide
+   * `findMatching` con el equipo y se reparte por artículo, en vez de una
+   * lectura por artículo. Los enunciados que vuelven ya cubren el equipo; los
+   * demás no dicen nada sobre el aparato que el llamador está mirando.
+   */
+  private async itemsWithCompatibilities(
+    articles: readonly Article[],
+    equipment: Equipment,
+    values: readonly CompatibilityValue[],
+  ): Promise<ArticleSearchItem[]> {
+    const found = await this._compatibilityRepository.findMatching(values);
+    const grouped = groupStatementsByArticle(found);
+    const items: ArticleSearchItem[] = [];
+
+    for (const article of articles) {
+      const statements = grouped.get(article.id);
+      const verdict =
+        statements === undefined ? null : resolveVerdict(statements, equipment);
+
+      // Sin enunciados que cubran el equipo no hay veredicto, y sin veredicto
+      // no hay campo: el artículo simplemente no se pronuncia (S24).
+      if (statements === undefined || verdict === null) {
+        items.push({ article });
+        continue;
+      }
+
+      items.push({ article, compatibilities: { verdict, statements } });
+    }
+
+    return items;
+  }
+}

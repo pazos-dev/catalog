@@ -13,6 +13,10 @@
     "./in-memory": {
       "types": "./dist/infrastructure/index.d.ts",
       "import": "./dist/infrastructure/index.js"
+    },
+    "./postgres": {
+      "types": "./dist/postgres/index.d.ts",
+      "import": "./dist/postgres/index.js"
     }
   },
   "files": [
@@ -22,20 +26,25 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "pnpm generate:sql && tsc",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit",
     "lint": "echo \"eslint pendiente: typescript-eslint no soporta TypeScript 7\" && exit 1",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "generate:sql": "node scripts/generate-sql.mjs",
     "test": "vitest run",
     "test:affected": "vitest related --run",
-    "demo": "tsc && node dist/app.js"
+    "audit": "pnpm audit --prod"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
     "prettier": "^3.10.1",
     "skott": "^0.35.12",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
   }
 }

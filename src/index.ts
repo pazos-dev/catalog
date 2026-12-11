@@ -1,3 +1,2 @@
-// API pública del motor: core y fachada. La persistencia no entra acá.
-export * from "./core/index.js";
-export * from "./engine/index.js";
+export * from "./core/application/index.js";
+export * from "./core/domain/index.js";

@@ -1,19 +1,41 @@
 import CategoryGuard from "./categoryGuard.js";
 
-/** Agrupa productos y guarda los ids de las clasificaciones que habilita. */
+/**
+ * Agrupa artículos y declara qué atributos los describen.
+ *
+ * El constructor es la única puerta: cualquier categoría válida pasó por acá.
+ * No tiene mutadores: para cambiarla se construye otra.
+ */
 export default class Category {
-  constructor(
-    readonly id: string,
-    readonly name: string,
-    readonly classificationFieldIds: readonly string[] = [],
-  ) {
+  private readonly _id: string;
+  private readonly _name: string;
+  private readonly _attributeIds: readonly string[];
+
+  constructor(id: string, name: string, attributeIds: readonly string[] = []) {
     CategoryGuard.validId(id);
     CategoryGuard.validName(name);
-    CategoryGuard.validClassificationIds(classificationFieldIds);
+    CategoryGuard.validAttributeIds(attributeIds);
+
+    this._id = id;
+    this._name = name;
+    // Copia congelada: quien construye ya no puede romper el invariante por atrás.
+    this._attributeIds = Object.freeze([...attributeIds]);
   }
 
-  /** Indica si la categoría habilita esa clasificación. */
-  declaresClassification(classificationId: string): boolean {
-    return this.classificationFieldIds.includes(classificationId);
+  get id(): string {
+    return this._id;
+  }
+
+  get name(): string {
+    return this._name;
+  }
+
+  get attributeIds(): readonly string[] {
+    return this._attributeIds;
+  }
+
+  /** Indica si la categoría declara ese atributo. */
+  declaresAttribute(attributeId: string): boolean {
+    return this._attributeIds.includes(attributeId);
   }
 }

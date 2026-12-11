@@ -1,0 +1,162 @@
+// Decisión del dueño (B, S22): el adaptador importa los dos errores de id de la capa
+// de aplicación para poder lanzarlos. Se acepta esta dependencia antes que mover las
+// clases y romper la jerarquía pública por segunda vez.
+import {
+  ArticleAlreadyExistsError,
+  ArticleNotFoundError,
+  ArticleStaleError,
+} from "../core/application/article/articleErrors.js";
+import type Article from "../core/domain/article/article.js";
+import { SkuAlreadyExistsError } from "../core/domain/article/articleErrors.js";
+import type {
+  ArticleFilter,
+  ArticlePage,
+} from "../core/domain/article/articleQuery.js";
+import type ArticleRepository from "../core/domain/article/articleRepository.js";
+import type { ArticleState } from "../core/domain/article/articleRepository.js";
+import { foldText } from "../core/domain/shared/foldText.js";
+
+/** Artículo con su nombre ya plegado: se pliega una vez y se reusa. */
+interface FoldedArticle {
+  readonly article: Article;
+  readonly key: string;
+}
+
+/** Orden por nombre plegado, con desempate final por id: páginas estables. */
+const byFoldedName = (left: FoldedArticle, right: FoldedArticle): number => {
+  if (left.key !== right.key) {
+    return left.key < right.key ? -1 : 1;
+  }
+
+  if (left.article.id === right.article.id) {
+    return 0;
+  }
+
+  return left.article.id < right.article.id ? -1 : 1;
+};
+
+/** La revisión del alta: el primer guardado de un artículo (S2). */
+const FIRST_REVISION = 1;
+
+/** Guarda los artículos en memoria: sirve para probar el motor sin base de datos. */
+export default class InMemoryArticleRepository implements ArticleRepository {
+  /** Índice `id → artículo con su revisión`: la fila y su columna de revisión. */
+  private readonly stored = new Map<string, ArticleState>();
+  /** Índice `sku → id`: el equivalente en memoria del índice único del catálogo. */
+  private readonly skuOwner = new Map<string, string>();
+
+  async findById(id: string): Promise<Article | null> {
+    return (await this.stateOf(id))?.article ?? null;
+  }
+
+  async stateOf(id: string): Promise<ArticleState | null> {
+    return this.stored.get(id) ?? null;
+  }
+
+  async findByVariantSku(sku: string): Promise<Article | null> {
+    const articleId = this.skuOwner.get(sku);
+
+    if (articleId === undefined) {
+      return null;
+    }
+
+    return this.findById(articleId);
+  }
+
+  async insert(article: Article): Promise<void> {
+    // El chequeo y la escritura corren en el mismo tick: sin `await` en el medio,
+    // dos altas concurrentes del mismo id no pueden pasar las dos (S22).
+    if (this.stored.has(article.id)) {
+      throw new ArticleAlreadyExistsError(article.id);
+    }
+
+    this.write(article, FIRST_REVISION);
+  }
+
+  async update(article: Article, expectedRevision: number): Promise<void> {
+    // Orden de los rechazos (S6): sin artículo no hay revisión que juzgar, y con
+    // la foto vencida el sku se juzga después —puede estar tomado justamente por
+    // el cambio del otro escritor, así que mirarlo primero confunde—. Todo en el
+    // mismo tick: entre el chequeo y la escritura no entra ningún otro escritor.
+    const state = this.stored.get(article.id);
+
+    if (state === undefined) {
+      throw new ArticleNotFoundError(article.id);
+    }
+
+    if (state.revision !== expectedRevision) {
+      throw new ArticleStaleError(article.id, expectedRevision);
+    }
+
+    this.write(article, state.revision + 1);
+  }
+
+  async remove(id: string): Promise<void> {
+    this.releaseSkus(id);
+    this.stored.delete(id);
+  }
+
+  /**
+   * Chequea el sku y escribe, todo en el mismo tick, con la revisión ya decidida.
+   *
+   * La existencia del id y la revisión las miró la operación que llama, así que acá
+   * solo falta el índice de sku: primero se comprueba, porque un rechazo no puede
+   * dejar el índice a medio tocar.
+   */
+  private write(article: Article, revision: number): void {
+    this.ensureSkusAreFree(article);
+
+    // El artículo pudo dejar de usar skus: se liberan antes de reclamar los nuevos.
+    this.releaseSkus(article.id);
+
+    for (const variant of article.variants) {
+      this.skuOwner.set(variant.sku, article.id);
+    }
+
+    this.stored.set(article.id, { article, revision });
+  }
+
+  /** El sku es único en todo el catálogo: el de otro artículo es un rechazo. */
+  private ensureSkusAreFree(article: Article): void {
+    for (const variant of article.variants) {
+      const ownerId = this.skuOwner.get(variant.sku);
+
+      if (ownerId !== undefined && ownerId !== article.id) {
+        throw new SkuAlreadyExistsError(variant.sku);
+      }
+    }
+  }
+
+  /** Suelta todos los skus que el índice le atribuye a ese artículo. */
+  private releaseSkus(articleId: string): void {
+    for (const [sku, ownerId] of this.skuOwner) {
+      if (ownerId === articleId) {
+        this.skuOwner.delete(sku);
+      }
+    }
+  }
+
+  async search(filter: ArticleFilter): Promise<ArticlePage> {
+    const folded = filter.text === undefined ? null : foldText(filter.text);
+
+    // Un solo plegado por artículo: el filtro y el orden reusan la misma clave.
+    const entries: FoldedArticle[] = [...this.stored.values()].map(
+      ({ article }) => ({ article, key: foldText(article.name) }),
+    );
+
+    // Copia ordenada: el orden guardado no cambia por consultar.
+    const matches = entries
+      .filter((entry) => folded === null || entry.key.includes(folded))
+      .sort(byFoldedName);
+
+    return {
+      items: matches
+        .slice(filter.offset, filter.offset + filter.limit)
+        .map((entry) => entry.article),
+      // Total del filtro completo, no el de la ventana devuelta.
+      total: matches.length,
+      // Sin filtro: cuántos artículos hay en el catálogo.
+      catalogTotal: this.stored.size,
+    };
+  }
+}

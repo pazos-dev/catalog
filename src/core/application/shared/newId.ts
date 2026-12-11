@@ -1,4 +1,4 @@
 import { randomUUID } from "node:crypto";
 
-/** Id nuevo para una entidad que el llamador no identificó. */
+/** Genera el id de una entidad nueva cuando el llamador no lo informa. */
 export const newId = (): string => randomUUID();
