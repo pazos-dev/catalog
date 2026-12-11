@@ -1,14 +1,16 @@
+import type { QueryResult, QueryResultRow } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import Article from "../../src/core/domain/article/article.js";
-import {
-  decodeArticleCursor,
-  type ArticleCursor,
-} from "../../src/core/domain/article/articleCursor.js";
 import type { ArticlePage } from "../../src/core/domain/article/articleQuery.js";
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
-import { schemaNameOf } from "../../src/postgres/index.js";
+import {
+  Catalog,
+  schemaNameOf,
+  type SqlSession,
+  type TransactionOptions,
+} from "../../src/postgres/index.js";
 import { openHarness, type PostgresHarness } from "./postgresHarness.js";
 
 const brand = new Attribute("a-marca", "Marca");
@@ -29,24 +31,35 @@ const articleOf = (id: string, name: string): Article =>
 const idsOf = (page: ArticlePage): readonly string[] =>
   page.items.map((article) => article.id);
 
-/** El cursor que emitió el adaptador, ya decodificado para seguir leyendo. */
-const cursorOf = (page: ArticlePage): ArticleCursor => {
-  if (page.nextCursor === null) {
-    throw new Error("se esperaba un cursor de página siguiente");
+/**
+ * Una sesión que recuerda el SQL que la atraviesa.
+ *
+ * Es la única forma de mirar lo que el adaptador le manda a la base: el texto de la
+ * consulta y no su efecto, que ya cubre la suite de paridad (S4).
+ */
+class RecordingSession implements SqlSession {
+  readonly statements: string[] = [];
+
+  constructor(private readonly inner: SqlSession) {}
+
+  async query<Row extends QueryResultRow>(
+    text: string,
+    values?: readonly unknown[],
+  ): Promise<QueryResult<Row>> {
+    this.statements.push(text);
+
+    return this.inner.query<Row>(text, values);
   }
 
-  const cursor = decodeArticleCursor(page.nextCursor);
-
-  if (cursor === null) {
-    throw new Error(
-      "el adaptador emitió un cursor que no se puede decodificar",
-    );
+  transaction<T>(
+    work: () => Promise<T>,
+    options?: TransactionOptions,
+  ): Promise<T> {
+    return this.inner.transaction(work, options);
   }
+}
 
-  return cursor;
-};
-
-describe("Búsqueda de artículos en PostgreSQL", () => {
+describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S4, S9)", () => {
   let harness: PostgresHarness;
 
   beforeAll(async () => {
@@ -72,44 +85,26 @@ describe("Búsqueda de artículos en PostgreSQL", () => {
     }
   };
 
+  /** El adaptador de artículos sobre una sesión que recuerda el SQL (S4). */
+  const recordingArticles = () => {
+    const session = new RecordingSession(
+      Catalog.withPool(harness.pool, harness.catalogName).session,
+    );
+
+    return {
+      statements: session.statements,
+      articles: Catalog.withSession(session, {
+        catalogName: harness.catalogName,
+      }).articles(),
+    };
+  };
+
   const catalog = [
     ["p-1", "Disco A15"],
     ["p-2", "Disco A02"],
     ["p-3", "Funda A15"],
     ["p-4", "Cable"],
   ] as const;
-
-  it("encuentra por cualquier token y ordena por cantidad de coincidencias", async () => {
-    // Desordenados a propósito: el orden lo decide la búsqueda.
-    await seed([
-      ["p-3", "Funda A15"],
-      ["p-2", "Disco A02"],
-      ["p-1", "Disco A15"],
-      ["p-4", "Cable"],
-    ]);
-
-    const page = await harness.articles.search({
-      text: "dis a15",
-      offset: 0,
-      limit: 10,
-    });
-
-    expect(idsOf(page)).toEqual(["p-1", "p-2", "p-3"]);
-    expect(page.total).toBe(3);
-    expect(page.catalogTotal).toBe(4);
-  });
-
-  it("con un solo token mantiene el substring del nombre, sin anclaje", async () => {
-    await seed(catalog);
-
-    const page = await harness.articles.search({
-      text: "und",
-      offset: 0,
-      limit: 10,
-    });
-
-    expect(idsOf(page)).toEqual(["p-3"]);
-  });
 
   it("trata los comodines del LIKE como texto literal", async () => {
     await seed([
@@ -129,66 +124,36 @@ describe("Búsqueda de artículos en PostgreSQL", () => {
     });
 
     expect(idsOf(percent)).toEqual(["p-1"]);
+    // Sin escapar, "_" sería "cualquier carácter" y traería los dos.
     expect(idsOf(underscore)).toEqual([]);
   });
 
-  it("sin texto ordena por nombre plegado y conserva el offset", async () => {
+  it("el desplazamiento viaja al SQL y conserva el orden por nombre", async () => {
     await seed(catalog);
 
     const page = await harness.articles.search({ offset: 1, limit: 2 });
 
+    // Orden plegado: "cable", "disco a02", "disco a15", "funda a15".
     expect(idsOf(page)).toEqual(["p-2", "p-1"]);
-    expect(page.total).toBe(4);
   });
 
-  it("sigue desde el cursor keyset sin repetir ni saltear", async () => {
-    await seed([
-      ["p-1", "Disco A15"],
-      ["p-2", "Disco A15 azul"],
-      ["p-3", "Disco A15 negro"],
-      ["p-4", "Disco A02"],
-      ["p-5", "Funda A15"],
-    ]);
-    const text = "dis a15";
-
-    const first = await harness.articles.search({ text, offset: 0, limit: 2 });
-    const second = await harness.articles.search({
-      text,
-      offset: 0,
-      limit: 2,
-      cursor: cursorOf(first),
-    });
-    const third = await harness.articles.search({
-      text,
-      offset: 0,
-      limit: 2,
-      cursor: cursorOf(second),
-    });
-
-    expect(idsOf(first)).toEqual(["p-1", "p-2"]);
-    expect(idsOf(second)).toEqual(["p-3", "p-4"]);
-    expect(idsOf(third)).toEqual(["p-5"]);
-    expect(first.nextCursor).not.toBeNull();
-    expect(second.nextCursor).not.toBeNull();
-    expect(third.nextCursor).toBeNull();
-    // El cursor lleva el score de la última fila entregada (S4).
-    expect(cursorOf(first).matchScore).toBe(2);
-    expect(cursorOf(second).matchScore).toBe(1);
-  });
-
-  it("no manda las claves de conteo cuando se piden sin conteos", async () => {
+  it('la comparación del keyset lleva collate "C" en sus dos columnas', async () => {
     await seed(catalog);
+    const { articles, statements } = recordingArticles();
 
-    const page = await harness.articles.search({
-      text: "dis",
+    await articles.search({
       offset: 0,
-      limit: 2,
-      counts: "none",
+      limit: 1,
+      cursor: { matchScore: null, nameFolded: "disco a15", id: "p-1" },
     });
 
-    expect(idsOf(page)).toEqual(["p-2", "p-1"]);
-    expect(page).not.toHaveProperty("total");
-    expect(page).not.toHaveProperty("catalogTotal");
+    const keyset = statements.find((text) =>
+      text.includes("where (name_folded, id) >"),
+    );
+
+    expect(keyset).toBeDefined();
+    // Sin el `collate "C"` el planner no usa el índice como rango (S4, L7).
+    expect(keyset).toContain('($1 collate "C", $2 collate "C")');
   });
 
   it("instala pg_trgm y crea el índice trigram sobre el nombre plegado", async () => {
@@ -228,6 +193,7 @@ describe("Búsqueda de artículos en PostgreSQL", () => {
       text,
       offset: 0,
       limit: 10,
+      counts: "exact",
     });
 
     await harness.pool.query(
@@ -237,6 +203,7 @@ describe("Búsqueda de artículos en PostgreSQL", () => {
       text,
       offset: 0,
       limit: 10,
+      counts: "exact",
     });
 
     expect(idsOf(withoutIndex)).toEqual(idsOf(withIndex));
