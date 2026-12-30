@@ -2,14 +2,16 @@
 
 Reusable catalog engine.
 
-Pure TypeScript, ESM, strict. No runtime dependencies.
+Pure TypeScript, ESM, strict. The engine has no runtime dependencies; only the
+`catalog/postgres` adapter needs `pg`.
 
 The engine owns the catalog only: price and stock belong to inventory. Persistence
 is not part of the engine; it is injected through ports, one per aggregate.
 
 > **The engine is being rebuilt from the domain up.** Today it holds the attribute,
-> the category and the article aggregates — the article with its variants — and the
-> paginated category and article queries. This file describes what is here, not
+> the category, the article — with its variants — and the compatibility aggregates,
+> their use cases, and the paginated article, category and compatibility queries,
+> over an in-memory and a PostgreSQL adapter. This file describes what is here, not
 > what is planned.
 
 ## Model
@@ -131,6 +133,16 @@ A port per aggregate. Every port ships an in-memory implementation under
   index for the duplicate and the set of empty targets, so no read walks the whole
   catalog.
 
+The in-memory adapter is a double for the engine's rules, not for the schema's, and
+it does not enforce two guarantees the PostgreSQL schema adds. The first is the
+catalog-wide uniqueness of a variant `id`: in memory only `id → article` and
+`sku → id` are indexed, so a variant id repeated across two articles is accepted
+there and rejected by the primary key of `article_variants`; S9 asks the in-memory
+adapter to reproduce it as a technical failure, and today it does not. The second
+is the refusal to delete a category that still has articles, or an attribute a
+category declares: PostgreSQL rejects both through the foreign keys, and the
+in-memory adapter accepts them by decision (S13).
+
 A port returns promises: a real adapter (SQL, file, HTTP) does not answer on the
 spot, so every method is `await`ed.
 
@@ -167,58 +179,10 @@ const compatibilities = catalog.compatibilities();
 await catalog.close();
 ```
 
-`Catalog.open` builds a pool whose `search_path` holds the four schemas of the catalog.
-`Catalog.withPool(pool, { catalogName })` attaches to a pool the caller builds and does not
-close it; `Catalog.withSession(session)` mounts the catalog on somebody else's session — the
-inventory engine's, on the same database — so the catalog's writes land in that session's
-transaction instead of opening their own. `Postgres.articles(pool, catalogName)` — with its
-three siblings, the catalog name required so a wrong schema cannot be silent — still builds an
-adapter directly when that is all you need.
-
-The session is one per catalog and the four adapters share it. It keeps the active client in
-`AsyncLocalStorage`, which is why no port needed a new parameter: `query()` runs on the
-client of the open transaction, and `transaction(work)` opens one or joins the one already
-open in the same async stack — no savepoints, so a nested failure rolls back the whole
-transaction, exactly as in the inventory adapter. `catalog.transaction(work)` is the
-adapter's unit of work; the engine still does not coordinate aggregates of its own.
-
-Every statement qualifies its table with the catalog's schema — `catalog_articles.articles` —
-so nothing is resolved by the connection's `search_path` and two catalogs can share one
-session. The names are validated once, when the adapter is built, and every `.sql` in the
-package stays unqualified because `createSchema` applies the DDL inside the schema it just
-created: the DDL enters the schema, the queries name it. On a borrowed session the catalog
-touches nothing: no `search_path`, no schema reset, no pool.
-
-### One session for every engine
-
-`PostgresSession.open` is the whole opening: it creates the pool, fixes the `search_path` and
-`close()` ends only that pool. A host — a NestJS backend, for instance — opens it once, hands
-the same object to every engine and closes it on shutdown:
-
-```ts
-const session = PostgresSession.open({
-  connectionString: config.databaseUrl,
-  searchPath: catalogSearchPath("catalog", ["inventory", "public"]),
-});
-
-const catalog = Catalog.withSession(session, { catalogName: "catalog" });
-
-// inside a use case, once for the whole operation
-await session.transaction(async () => {
-  await catalog.articles().insert(article);
-  await inventory.stocks.move(movement); // the inventory adapter, on the same session
-});
-
-// onApplicationShutdown
-await session.close();
-```
-
-Sharing it comes with two rules. The transaction is the host's: it wraps the whole operation,
-every engine's write inside it lands on the same client, and there is one commit or one
-rollback. And the session can serve as many catalogs as you need — one per tenant — because
-the schema travels inside each statement instead of living in the connection: a catalog per
-tenant over the same session is the multi-tenant shape, and each one reads only its four
-schemas.
+`Catalog.open` builds a pool whose `search_path` holds the four schemas of the catalog;
+`Catalog.withPool(pool, catalogName)` does the same over a pool the caller owns, and
+`Postgres.articles(pool)` — with its three siblings — still builds an adapter directly
+when that is all you need.
 
 A catalog is **one schema per domain** — `attributes`, `categories`, `articles` and
 `compatibilities` — named `<catalogName>_<domain>`, with `catalog` as the default name.
@@ -228,15 +192,12 @@ adapters use unqualified table names, so only the pool's `search_path` knows the
 (see `odd/tasks/esquemas-por-dominio.md`).
 
 `createSchema` is the whole schema story: **there are no migrations.** It drops the four
-schemas if they exist and builds them again from the DDL shipped in the package: the
-`.sql` of each domain in `src/postgres/schemas/<domain>/` — `tables.sql`, `indexes.sql` and,
-when they are needed, `triggers.sql` and `views.sql` — compiled into one module by
+schemas if they exist and builds them again from the DDL shipped in the package — one
+`.sql` per domain in `src/postgres/schemas/`, compiled into the module by
 `pnpm generate:sql`, so the published package still carries only JavaScript. The schemas
 are created in dependency order, because a schema may only reference schemas that already
 exist. That reset is acceptable only on a test database — there is no data to preserve.
-Called on a database with real rows, it deletes them. It also needs a pool of its own:
-`createSchema()` and `pool` reject on a catalog mounted on somebody else's session, because
-that schema is not the catalog's to reset.
+Called on a database with real rows, it deletes them.
 
 Because that reset is irreversible, the name is guarded. `createSchema` accepts only
 lower-case identifiers and always refuses `public`, `pg_catalog`, `information_schema`
@@ -270,7 +231,8 @@ The schema owns the references between aggregates: `articles.category_id`
 references `categories (id)` and `category_attributes.attribute_id` references
 `attributes (id)`, both without cascade. Deleting a category that still has
 articles, or an attribute a category declares, is rejected with an error that
-names it. Lists inside an aggregate — values, variants, a variant's values and a
+names it; the in-memory adapter accepts both deletions, because the rule is the
+schema's and not the engine's (S13). Lists inside an aggregate — values, variants, a variant's values and a
 statement's target — belong to their parent and are deleted with it.
 
 The article revision is a column (see `odd/tasks/actualizacion-optimista.md`) and
@@ -283,6 +245,23 @@ Text folding is not delegated to the database. The adapter stores `foldText(name
 beside the name and filters and orders by that column, so search agrees with the
 in-memory adapter exactly and does not depend on `unaccent` or the installation's
 dictionary.
+
+`createSchema` installs the `pg_trgm` extension when it is missing, in `public` — which
+the reset never drops, so parallel catalogs share it — and the article DDL then creates
+the GIN index `articles_name_folded_trgm` over `(name_folded gin_trgm_ops)`. The opclass
+is named with the extension's **real** schema, read from `pg_extension.extnamespace`,
+instead of unqualified: `pg_trgm` may live in a schema that is not in the connection's
+`search_path` — on this machine it lives in another one — and the unqualified
+`create index` fails with `42704` there. When the extension is already installed
+anywhere, `if not exists` leaves it where it is. The index is speed only: without it the
+token search is still correct, and dropping it changes nothing but the plan.
+
+The keyset comparison carries `COLLATE "C"` on its parameters
+(`(name_folded, id) > ($1 collate "C", $2 collate "C")`). It is not decoration: without
+it the planner stops using `articles_name_folded` as a range and compares every row —
+`Index Cond` in `EXPLAIN` against a plain `Filter` — which is the difference the
+measurements in `odd/tasks/search-tokens-cursor.md` record between 3,5 ms and 93 ms per
+page at a million articles.
 
 Ids are stored and indexed as `text`, not `uuid`, and that is a deliberate
 decision with a price: at 100k rows a `uuid` column inserts about 2,8 times cheaper
@@ -605,6 +584,83 @@ that it does not fit.
 > The item shape is a package contract change: `items` used to be
 > `readonly Article[]` and is now `readonly { article, compatibilities? }[]`.
 
+### Tokens, cursor and counts
+
+The text of a search is folded with `foldText` and split by spaces: the empties are
+dropped, the repeats are dropped and the order is kept, up to eight tokens — the rest
+is ignored. A blank text is a search without text, not an empty token.
+
+An article enters when **any** of those tokens appears as a substring of the folded
+name (`name_folded LIKE '%' || token || '%'`), so a single token behaves exactly as it
+always did: a substring of the name, not anchored. With tokens the page is ordered by
+`match_score DESC, name_folded COLLATE "C", id COLLATE "C"`, where `match_score` is how
+many tokens appear in the name; without tokens the order is the plain
+`name_folded COLLATE "C", id COLLATE "C"`. Ranking by matches is the honest cost of
+this search: with a token that matches one article in ten, the database has to read
+every match to order the page, and no index avoids it. The caller who asks for tokens
+accepts that (S3, L8).
+
+```ts
+const first = await articles.search({ text: "dis a15", page: { limit: 20 } });
+first.items; // the best matches first: "Disco A15", then "Disco A02" and "Funda A15"
+first.hasMore; // true
+first.nextCursor; // an opaque string; the caller never builds it
+
+const second = await articles.search({
+  text: "dis a15",
+  page: { limit: 20, cursor: first.nextCursor ?? undefined },
+});
+second.nextCursor; // null on the last page
+```
+
+The cursor is keyset, not a displacement: the engine reads `limit + 1` rows, and the
+extra one is what makes `hasMore` true and `nextCursor` the position of the last row it
+delivered. `nextCursor` is `null` on the last page, so it is also the answer to "is
+there more". A cursor carries `(nameFolded, id)` without tokens and
+`(matchScore, nameFolded, id)` with them, so a cursor from the other kind of search — or
+one that cannot be decoded — is rejected with `CURSOR_INVALID` instead of silently
+skipping rows. `page.offset` is still there for the callers that use it, and it costs
+O(offset) over the index; it cannot travel with a cursor, because the cursor _is_ the
+position, so a non-zero offset beside it fails with `PAGE_INVALID`.
+
+Counting is opt-in, because it is the most expensive part of a page: it is one full
+pass over the relation (66–180 ms at a million articles) while the window itself uses
+the index. `counts: "none"` is the default and the two keys do not travel at all; the
+type declares them optional, so a caller that wants the number asks for it with
+`counts: "exact"` and gets exactly the contract it had before.
+
+```ts
+const plain = await articles.search({ text: "dis" });
+plain.items; // the window, unaffected
+plain.total; // undefined: nobody asked to count
+
+const counted = await articles.search({ text: "dis", counts: "exact" });
+counted.total; // the pass happened, once
+counted.catalogTotal;
+```
+
+Counting is cached by default. `ArticleQueries` builds an
+`InMemoryArticleSearchCountCache` with `DEFAULT_COUNT_TTL_SECONDS` (30 s) when the
+caller does not pass a third argument; passing `null` disables it, and passing
+`{ cache, ttlSeconds }` replaces it with any other implementation of the port
+(`catalog/in-memory` re-exports the same class, with an injectable clock).
+
+```ts
+import { InMemoryArticleSearchCountCache } from "catalog/in-memory";
+
+const fresh = new ArticleQueries(articleRepository, compatibilityRepository, null);
+const shared = new ArticleQueries(articleRepository, compatibilityRepository, {
+  cache: new InMemoryArticleSearchCountCache(),
+  ttlSeconds: 60,
+});
+```
+
+The key is the token list sorted alphabetically, because the score does not depend on
+the order in which the tokens arrived: `"dis a15"` and `"a15 dis"` share an entry.
+**There is no invalidation on write.** A new article does not refresh the number until
+the TTL expires, which is the price of counting once instead of once per page; a page
+served from the cache asks the adapter for no counts at all.
+
 ## Compatibility
 
 `CompatibilityCommands` declares and removes statements, one at a time: there is
@@ -697,6 +753,7 @@ subclass with a stable `code`, and the message says what is wrong in Spanish.
 | `VariantNotFoundError`                | `VARIANT_NOT_FOUND`            | application |
 | `SkuAlreadyExistsError`               | `SKU_ALREADY_EXISTS`           | domain      |
 | `InvalidPageError`                    | `PAGE_INVALID`                 | application |
+| `InvalidCursorError`                  | `CURSOR_INVALID`               | application |
 | `InvalidCompatibilityError`           | `COMPATIBILITY_INVALID`        | domain      |
 | `CompatibilityNotFoundError`          | `COMPATIBILITY_NOT_FOUND`      | application |
 | `CompatibilityAlreadyExistsError`     | `COMPATIBILITY_ALREADY_EXISTS` | application |
@@ -737,11 +794,20 @@ new Attribute("a-color", "  ");
 - `pnpm build` — compile `src/` to `dist/` with declarations.
 - `pnpm typecheck` — type-check source and tests without emitting.
 - `pnpm test` — run the vitest suite.
+- `pnpm test:affected` — run only the tests related to the given files.
+- `pnpm format` — format the repository with prettier.
 - `pnpm format:check` — verify prettier formatting.
+- `pnpm audit` — audit production dependencies.
 
 `pnpm lint` does not run yet: ESLint is not wired.
 
 ## Pending
+
+- The in-memory adapter does not reproduce the variant-id uniqueness S9 asks of it:
+  a variant id repeated across two articles is accepted in memory and rejected by
+  the primary key of `article_variants` in PostgreSQL. The engine does not validate
+  ids either —S9 makes that the store's rule— so nothing catches the duplicate
+  before the write, and no test pins the in-memory rejection.
 
 - Deleting an article does not clean its statements by itself: the engine has no
   unit of work across aggregates, so the caller removes them with
@@ -750,7 +816,8 @@ new Attribute("a-color", "  ");
   between the two writes cannot invent an article, and an article deleted without
   that cleanup stays counted in `total`.
 
-- Application commands for attributes; only category and article have them.
+- Application commands for attributes: the attribute has a port and a domain
+  entity, but no use-case layer. Category, article and compatibility have one.
 - Variant decisions still open (`docs/issues/005`): the format of a generated sku,
   how many variants a simple article may hold and whether renaming an article
   renames its variants.
@@ -760,6 +827,10 @@ new Attribute("a-color", "  ");
   receives attribute names as well, but it never creates them: a name the engine
   does not know is `ATTRIBUTE_NOT_FOUND`. The real integrity remains the database
   foreign key.
-- `docs/issues/001` to `004` are open domain requirements; `001` is an owner
-  decision: whether the attribute key (`attributeKey`) freezes when a category
-  declares it, or a rename has to stay forbidden.
+- Two requirements stay open in `docs/issues/`: `001` — whether the engine offers
+  a rename for an attribute at all, now that a name is a label and every stored
+  value is keyed by id — and `004` — a consumer finds out about a change only by
+  asking again. `002` (moving an article to another category) is delivered through
+  `UpdateArticleInput.categoryId`; `003` (no soft delete) is decided and
+  implemented; `005` records the four variant decisions the delivery took
+  provisionally.

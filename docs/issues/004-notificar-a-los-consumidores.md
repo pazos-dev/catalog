@@ -2,15 +2,20 @@
 
 **Estado:** pendiente · **Implementado:** no · **Decisión:** del dueño
 
+**Revisado contra el motor v2.** La versión anterior decía que `updatedAt` “ya
+existe” y que el motor escribía en “los tres puertos”. Ninguna de las dos cosas es
+cierta hoy: el campo no existe y los puertos son cuatro.
+
 ## Contexto
 
-El motor es puro: escribe en los tres puertos y no sabe quién más está mirando. Hoy, cuando una
-variante nace con su sku, aparece un artículo o se borra una categoría, **el consumidor se entera
+El motor es puro: escribe en los cuatro puertos —atributo, categoría, artículo y
+compatibilidad— y no sabe quién más está mirando. Hoy, cuando una variante nace con
+su sku, aparece un artículo o se borra una categoría, **el consumidor se entera
 sólo si vuelve a preguntar**.
 
 El caso concreto es inventario. Cuelga el stock del sku, así que necesita saber dos cosas: qué skus
-nuevos existen y qué skus desaparecieron. Sin aviso, la única salida es un barrido periódico del
-catálogo entero — justo el tipo de lectura que el motor dejó de permitir por diseño.
+nuevos existen y qué skus desaparecieron. Sin aviso, la única salida es un barrido paginado del
+catálogo entero —de a 100 artículos por página, el máximo que admite `search`—.
 
 ## Las opciones
 
@@ -30,11 +35,12 @@ Costo: cada adaptador tiene que implementarla, y no hay una sola forma de hacerl
 **C. El consumidor consulta por diferencias.** El consumidor guarda la última lectura y pide lo
 nuevo desde ahí. El motor tendría que ofrecer `search` con filtro por fecha de modificación.
 
-Costo: hay que agregar `updatedAt` como filtro (el campo ya existe), y sigue siendo un barrido.
+Costo: hay que agregar `updatedAt` como filtro —hoy no existe: habría que sumarlo a la entidad, a
+la tabla `articles` y a los dos adaptadores—, y sigue siendo un barrido.
 
 ## Lo que el motor sí puede hacer sin decidir esto
 
-- `updatedAt` en el artículo, para que un consumidor pueda pedir "lo que cambió desde X".
+- `updatedAt` en el artículo —hoy no existe—, para que un consumidor pueda pedir "lo que cambió desde X".
 - Un filtro por rango de fechas en `search`.
 
 ## Consecuencias de no decidirlo

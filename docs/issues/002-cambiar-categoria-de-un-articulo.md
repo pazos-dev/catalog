@@ -2,6 +2,10 @@
 
 **Estado:** resuelto · **Entregado en:** T11, commit `45edcbf` · **Decisión:** del dueño
 
+**Revisado contra el motor v2.** El pedido se resolvió sin una operación
+`changeCategory` (ver “Cómo quedó”) y el “registro plano” —`flatten`— ya no
+existe: los valores se guardan como `{ attributeId, value }`.
+
 ## Contexto
 
 `ArticleCommands.update` acepta `name`, `values`, `variants` y `categoryId`. El cambio de categoría está implementado: se resuelve la categoría destino **por id** y `resolve` revalida cada valor descriptivo y cada eje de cada variante contra ella.
@@ -15,19 +19,26 @@ Si el artículo se muda a una categoría que no declara alguna de esas clasifica
 
 ## Reglas propuestas
 
-- `changeCategory(articleId, { categoryId })`, **por id**. Nunca por nombre: el nombre no es único y una categoría puede renombrarse.
+- `changeCategory(articleId, { categoryId })`, **por id**. Nunca por nombre: el nombre no es único y una categoría puede renombrarse. (No se implementó así: ver “Cómo quedó”.)
 - Revalidar todo antes de escribir: cada valor descriptivo y cada eje de cada variante tiene que estar declarado por la categoría destino.
 - Todo o nada: si algo no encaja, se rechaza y no se toca nada.
 - Un artículo sin variantes con ejes puede mudarse sin más si sus valores descriptivos encajan.
-- La forma del registro plano cambia (otras columnas). Documentarlo en el error y en la respuesta, porque quien consuma `flatten` tiene que saberlo.
+- El conjunto de valores y ejes válidos cambia, porque la categoría destino declara
+  otras clasificaciones. El rechazo tiene que nombrar cuál no encaja, porque quien
+  consume necesita saber qué corregir.
 
 ## Criterio de aceptación
 
-- `changeCategory` existe y devuelve el artículo actualizado.
-- Rechaza con error tipado cuando la categoría no existe.
-- Rechaza cuando la categoría destino no declara una clasificación usada por el artículo o por sus variantes, y deja el artículo intacto.
+- `update` acepta `categoryId` y devuelve el artículo actualizado.
+- Rechaza con `CATEGORY_NOT_FOUND` cuando la categoría no existe.
+- Rechaza con `ARTICLE_INVALID` cuando la categoría destino no declara una
+  clasificación usada por el artículo o por sus variantes, y deja el artículo
+  intacto.
 - Acepta la mudanza cuando todas las clasificaciones usadas están declaradas.
-- La categoría vieja queda sin ese artículo y la nueva lo lista.
+- La categoría vieja deja de ser la del artículo y la nueva pasa a serlo. **No**
+  hay lista de artículos por categoría: la API de lectura está fuera del motor por
+  decisión del dueño (L28), así que “la nueva lo lista” lo resuelve quien consuma
+  el adaptador.
 - Test que verifique que un rechazo no modificó ni el artículo ni las dos categorías.
 
 ## Cómo quedó
