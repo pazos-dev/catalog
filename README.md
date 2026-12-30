@@ -1,5 +1,7 @@
 # catalog
 
+> **Archived.** Development moved to the private monorepo `pazos-dev/engines` (engine folder `engines/catalog`). This repository is kept read-only for reference.
+
 Reusable catalog engine.
 
 Pure TypeScript, ESM, strict. No runtime dependencies.
